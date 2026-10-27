@@ -14,6 +14,10 @@ pub enum ItemId {
     CopperIngot,
     HealthPotion,
     LeatherArmor,
+    // Special
+    /// Found in chests. Using it grants a share of the previous life's XP in one skill,
+    /// drawn from a finite pool. Design: `docs/design/past-life.md`.
+    PastKnowledgeOrb,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -25,7 +29,7 @@ pub struct ItemDef {
 }
 
 impl ItemId {
-    pub const ALL: [ItemId; 8] = [
+    pub const ALL: [ItemId; 9] = [
         ItemId::Wood,
         ItemId::Stone,
         ItemId::CopperOre,
@@ -34,6 +38,7 @@ impl ItemId {
         ItemId::CopperIngot,
         ItemId::HealthPotion,
         ItemId::LeatherArmor,
+        ItemId::PastKnowledgeOrb,
     ];
 
     pub const fn def(self) -> ItemDef {
@@ -46,6 +51,7 @@ impl ItemId {
             ItemId::CopperIngot => ItemDef { name: "Copper Ingot", max_stack: 50, tier: 1 },
             ItemId::HealthPotion => ItemDef { name: "Health Potion", max_stack: 10, tier: 1 },
             ItemId::LeatherArmor => ItemDef { name: "Leather Armor", max_stack: 1, tier: 1 },
+            ItemId::PastKnowledgeOrb => ItemDef { name: "Past Knowledge Orb", max_stack: 10, tier: 2 },
         }
     }
 }
