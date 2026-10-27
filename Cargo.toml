@@ -5,6 +5,8 @@ edition = "2024"
 
 [dependencies]
 bevy = "0.20.0"
+rand = "0.10"
+chacha20 = { version = "0.10", default-features = false, features = ["rng"] }
 
 [profile.dev]
 opt-level = 1
