@@ -1,0 +1,26 @@
+# Task 15: Map, mini-map & fog of war
+
+**Owns:** `src/map/`, `examples/map_demo.rs`.
+**Round:** 3. Read `CLAUDE.md` and `docs/design/game-design.md` ("Exploration") first.
+
+## Goal
+Players reveal floors as they explore; the map remembers; secrets stay hidden until found.
+
+## Requirements
+- Each frame (or on movement), mark tiles in line of sight (`FloorGrid::line_of_sight`, a sight
+  radius) as explored in `RunState::floor_memory[depth]` (`mark_explored`). With several
+  players, everyone's sight counts (shared map).
+- **Mini-map** (corner) and **full map** (Space toggles, Esc closes): drawn from a small `Image`
+  texture, one pixel per tile, updated as tiles are explored. Icons for seen stairs, chests,
+  NPCs, locked doors, players.
+- **Fog of war in 3D:** hide or darken tiles/entities that are unexplored or out of sight
+  (e.g. toggle `Visibility` of tile and monster entities), so secret rooms can't be seen over walls.
+- `Effect::RevealFloor` (Cartographer's Scroll): marks every tile explored and shows secret walls
+  on the map (expose a message/function for the effects task).
+- Clicking a suspicious `SecretWall` opens it (`FloorMemory::opened_tiles`, turn the tile into
+  `Floor` in the `FloorGrid`).
+- **Demo:** a generated or hand-made floor with a secret room.
+
+## Done when
+Exploring reveals the map, revisiting a floor shows the remembered map, secrets stay invisible
+until found or revealed.

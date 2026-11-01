@@ -1,0 +1,153 @@
+//! Content validation: catches content mistakes (typos in IDs, broken rune slot rules...)
+//! when the game starts, and in `cargo test` for the base content.
+
+use bevy::prelude::*;
+
+use super::biomes::BiomeDef;
+use super::ids::{ItemId, ModelId};
+use super::items::{ItemDef, ItemKind, RuneFits, armor_slots_valid, weapon_slots_valid};
+use super::models::ModelDef;
+use super::monsters::{CharacterDef, MonsterDef};
+use super::registry::Registry;
+use super::skills::{SkillCategory, SkillDef};
+use super::status::{Effect, StatusDef};
+
+/// Returns every problem found in the registered content (empty = all good).
+pub fn validate_content(world: &World) -> Vec<String> {
+    let mut errors = Vec::new();
+    let items = world.resource::<Registry<ItemDef>>();
+    let skills = world.resource::<Registry<SkillDef>>();
+    let statuses = world.resource::<Registry<StatusDef>>();
+    let monsters = world.resource::<Registry<MonsterDef>>();
+    let biomes = world.resource::<Registry<BiomeDef>>();
+    let characters = world.resource::<Registry<CharacterDef>>();
+    let models = world.resource::<Registry<ModelDef>>();
+
+    let check_model = |owner: &str, model: ModelId, errors: &mut Vec<String>| {
+        if !models.contains(model) {
+            errors.push(format!("{owner}: unknown model {model}"));
+        }
+    };
+    let check_item = |owner: &str, item: ItemId, errors: &mut Vec<String>| {
+        if !items.contains(item) {
+            errors.push(format!("{owner}: unknown item {item}"));
+        }
+    };
+    let check_effects = |owner: &str, effects: &[Effect], errors: &mut Vec<String>| {
+        for effect in effects {
+            if let Effect::ApplyStatus { status, .. } = effect
+                && !statuses.contains(*status)
+            {
+                errors.push(format!("{owner}: unknown status {status}"));
+            }
+        }
+    };
+    let is_proficiency = |skill| {
+        skills
+            .get(skill)
+            .is_some_and(|s| s.category == SkillCategory::Proficiency)
+    };
+
+    for item in items.iter() {
+        let owner = format!("item {}", item.id);
+        check_model(&owner, item.model, &mut errors);
+        match &item.kind {
+            ItemKind::Weapon(weapon) => {
+                if !weapon_slots_valid(weapon.active_slots, weapon.passive_slots) {
+                    errors.push(format!(
+                        "{owner}: weapons allow up to 2 active + 1 passive slots, with active >= passive (got {} + {})",
+                        weapon.active_slots, weapon.passive_slots
+                    ));
+                }
+                if !is_proficiency(weapon.proficiency) {
+                    errors.push(format!(
+                        "{owner}: {} is not a proficiency skill",
+                        weapon.proficiency
+                    ));
+                }
+                for upgrade in weapon.upgrades_to {
+                    check_item(&owner, *upgrade, &mut errors);
+                }
+                if item.max_stack != 1 {
+                    errors.push(format!("{owner}: weapons can't stack"));
+                }
+            }
+            ItemKind::Armor(armor) => {
+                if !armor_slots_valid(armor.active_slots, armor.passive_slots) {
+                    errors.push(format!(
+                        "{owner}: armor allows up to 2 active + 3 passive slots, with passive >= active (got {} + {})",
+                        armor.active_slots, armor.passive_slots
+                    ));
+                }
+                if item.max_stack != 1 {
+                    errors.push(format!("{owner}: armor can't stack"));
+                }
+            }
+            ItemKind::Rune(rune) => {
+                if let RuneFits::Weapon(family) = rune.fits
+                    && !is_proficiency(family)
+                {
+                    errors.push(format!("{owner}: rune fits unknown weapon family {family}"));
+                }
+            }
+            ItemKind::Potion(potion) => {
+                check_effects(&owner, potion.drink, &mut errors);
+                check_effects(&owner, potion.thrown, &mut errors);
+            }
+            ItemKind::Food { effects }
+            | ItemKind::Tool { effects, .. }
+            | ItemKind::Special { effects } => {
+                check_effects(&owner, effects, &mut errors);
+            }
+            ItemKind::Material | ItemKind::Ingredient | ItemKind::Key(_) => {}
+        }
+    }
+
+    for monster in monsters.iter() {
+        let owner = format!("monster {}", monster.id);
+        check_model(&owner, monster.model, &mut errors);
+        for drop in monster.drops {
+            check_item(&owner, *drop, &mut errors);
+        }
+    }
+
+    for biome in biomes.iter() {
+        let owner = format!("biome {}", biome.id);
+        for band in biome.bands {
+            for (monster, _) in band.monsters {
+                if !monsters.contains(*monster) {
+                    errors.push(format!("{owner}: unknown monster {monster}"));
+                }
+            }
+            for (item, _) in band.gatherables {
+                match items.get(*item).map(|def| &def.kind) {
+                    Some(ItemKind::Ingredient) => {}
+                    Some(_) => {
+                        errors.push(format!("{owner}: gatherable {item} is not an ingredient"))
+                    }
+                    None => errors.push(format!("{owner}: unknown item {item}")),
+                }
+            }
+        }
+    }
+
+    for character in characters.iter() {
+        check_model(
+            &format!("character {}", character.id),
+            character.model,
+            &mut errors,
+        );
+    }
+    if characters.is_empty() {
+        errors.push("no characters registered".into());
+    }
+
+    errors
+}
+
+/// Startup system: logs every content problem.
+pub fn log_content_errors(world: &World) {
+    for error in validate_content(world) {
+        error!("content error: {error}");
+    }
+}

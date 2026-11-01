@@ -1,19 +1,27 @@
-# Task 6: Combat + weapons
+# Task 6: Combat + abilities
 
-Owns: `src/combat/`, `examples/combat_demo.rs`.
-Read `CLAUDE.md` first.
+**Owns:** `src/combat/`, weapons section of `src/content/items.rs`, `examples/combat_demo.rs`.
+**Round:** 2. Read `CLAUDE.md` and `docs/design/game-design.md` ("Player and controls",
+"Runes and spells") first.
 
 ## Goal
-Real-time combat for both players and monsters, driven by `AttackIntent`.
+Real-time combat for players and monsters, driven by intents.
 
 ## Requirements
-- Use the shared `core::components::Weapon` (kind, damage, cooldown, range) and reduce damage by `Armor` if present.
-  Sword (and monster `Claws`): melee arc in front of the attacker. Bow: spawns a projectile that travels and hits the first valid target.
-- Hits only affect entities with a hostile relationship (`Faction` rules: Player vs Hostile/Passive, Hostile vs Player).
-- Apply damage to `Health`, write `DamageDealt`; at 0 health write `EntityDied` then despawn.
-- Player kills write `SkillXpGained` (Swords/Archery) scaled with `difficulty::xp_scale(victim Level, attacker Level)`.
-- Feedback: brief flash/scale on hit, simple swing/arrow visuals.
-- Demo: a player-like attacker controlled by keys plus a few target dummies.
+- `AttackIntent` with `AttackTarget::Entity`: move into range (send `MoveToIntent`), then attack
+  on cooldown until the target dies or another order arrives. `AttackTarget::Point`: one attack.
+- Styles from `WeaponStats::style`: `Melee` = arc check in front of the attacker;
+  `Projectile` = spawn a projectile (`Model`) that travels and hits the first valid target.
+- Valid targets by `Faction` (Player ↔ Hostile/Passive; never Neutral). Damage reduced by `Armor`.
+  Apply to `Health`, write `DamageDealt`; at 0 write `EntityDied`, then despawn (players: write
+  `RunEnded` instead of despawning).
+- Weapon proficiency XP on hits, scaled with `difficulty::xp_scale`.
+- **Abilities:** `UseAbilityIntent` looks up the rune in the equipped item's slot and runs the
+  spell behaviour by name (`RuneInfo::spell`). Provide the spell framework (cooldowns, casting)
+  and 1 basic spell per weapon for testing; task 10 adds the rest.
+- Skip entities with an `Immobilized` status; apply `DamageDealt` multipliers from statuses.
+- **Demo:** a player stand-in with Sword/Staff toggle and target dummies.
 
 ## Done when
-Both weapons hit, respect cooldowns, kill targets, and emit the right messages.
+Both weapons hit, respect cooldowns and factions, kill targets, emit the right messages; a test
+spell can be cast with Q.

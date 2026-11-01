@@ -1,21 +1,32 @@
-# Task 1: Isometric camera + player controller
+# Task 1: Isometric camera + click-to-move player
 
-Owns: `src/camera/`, `src/player/`, `examples/player_demo.rs`.
-Read `CLAUDE.md` first.
+**Owns:** `src/camera/`, `src/player/`, `src/content/characters.rs`, `examples/player_demo.rs`.
+**Round:** 2. Read `CLAUDE.md` and `docs/design/game-design.md` ("Player and controls") first.
 
 ## Goal
-A capsule player you can move around a flat plane, seen from a fixed isometric camera that follows it.
+A character you move by clicking, seen from an isometric camera that follows it.
 
 ## Requirements
-- `PlayerPlugin`: on `OnEnter(AppState::InRun)` spawn the player (capsule mesh, `Player`, `Faction::Player`,
-  `Health`, `Level(1)`, `Skills::default()`, `Inventory::default()`, `DespawnOnExit(AppState::InRun)`).
-- Input system: WASD (camera-relative, so "up" goes up the screen) writes `MoveIntent`.
-  Left mouse writes `AttackIntent` aimed at the cursor's point on the ground plane. `E` writes `InteractIntent`.
-- Movement system: reads `MoveIntent` (not the keyboard) and moves the entity with a speed constant.
-  Keep `GridPos` in sync with the world position. Face the movement direction.
-- `CameraPlugin`: `Camera3d` at a fixed isometric angle (e.g. 45° yaw, ~35-50° pitch), smoothly following
-  the player; a directional light. Mouse wheel zoom within limits is a nice bonus.
-- Demo: ground plane + a few cubes for reference, starting in `InRun`.
+- **Spawn** on `FloorGenerated`: one player at the `SpawnKind::PlayerStart` of the `FloorGrid`
+  (keep the existing player when changing floors). Components: `Player`, `Model` (from the
+  `CharacterDef`), `Faction::Player`, `Health`, `MoveSpeed`, `Level(1)`, `Skills`, `Inventory`,
+  `Equipment`, `Gold`, `StatusEffects`, `GridPos`, `DespawnOnExit(AppState::InRun)`.
+- **Mouse input** (button from `Settings::move_button`): raycast the cursor to the ground or to
+  entities (Bevy picking or a ray-plane test).
+  - ground → `MoveToIntent`;
+  - hostile/passive creature → `AttackIntent { target: AttackTarget::Entity }`;
+  - entity with `Interactable` → walk there, then `InteractIntent { target: Some(e) }`.
+- **Keyboard** (from `Settings::keys`): Q/W/E/D → `UseAbilityIntent`; 1–4 → `UseItemIntent` for
+  quick slots (read slots from inventory once task 4 exists; stub for now); F → throw mode, next
+  click → `ThrowItemIntent`.
+- **Movement system:** reads `MoveToIntent` (from players *and* AI), asks
+  `FloorGrid::find_path`, follows the path at `MoveSpeed`, faces the movement direction,
+  keeps `GridPos` in sync. Skip entities with an `Immobilized` status.
+- **Camera:** `Camera3d` at a fixed isometric angle following the (first) player smoothly,
+  directional light, scroll-wheel zoom within limits.
+- Show a small marker where the player clicked.
+- **Demo:** a hand-made `FloorGrid` with walls, starting in `InRun`.
 
 ## Done when
-Moving, aiming and interact presses log/produce the right messages; the camera follows smoothly.
+Clicking walks around walls, clicking a dummy enemy sends attack intents, keys send the right
+intents (log them), the camera follows.

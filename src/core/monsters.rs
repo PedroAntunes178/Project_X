@@ -1,0 +1,60 @@
+//! Monster and character definitions.
+
+use super::components::Faction;
+use super::ids::{CharacterId, ItemId, ModelId, MonsterId};
+use super::items::WeaponStats;
+use super::registry::Definition;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MonsterRank {
+    /// Harmless creatures (tutorial floor, wildlife). Usually `Faction::Passive`.
+    Critter,
+    Normal,
+    /// One per ~10 floors, around floor x7 (±1).
+    MiniBoss,
+    /// Around every floor x0 (±1), plus the fixed final boss on the last floor.
+    Boss,
+}
+
+#[derive(Debug, Clone)]
+pub struct MonsterDef {
+    pub id: MonsterId,
+    pub name: &'static str,
+    pub rank: MonsterRank,
+    pub faction: Faction,
+    /// Stats at depth 1; scaled by `difficulty::monster_stat_scale`.
+    pub base_health: f32,
+    pub move_speed: f32,
+    pub attack: WeaponStats,
+    /// Name of the AI behaviour implemented in the `enemies` module (e.g. `"wander_flee"`,
+    /// `"melee_chaser"`, `"stone_warden"`). Bosses use their own behaviour, which reads the
+    /// boss slot (1st boss, 2nd boss...) to pick its moveset.
+    pub behavior: &'static str,
+    /// Items this monster can drop (the `chests`/loot module decides chances).
+    pub drops: &'static [ItemId],
+    pub model: ModelId,
+}
+
+impl Definition for MonsterDef {
+    type Id = MonsterId;
+    fn id(&self) -> MonsterId {
+        self.id
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct CharacterDef {
+    pub id: CharacterId,
+    pub name: &'static str,
+    pub description: &'static str,
+    pub max_health: f32,
+    pub move_speed: f32,
+    pub model: ModelId,
+}
+
+impl Definition for CharacterDef {
+    type Id = CharacterId;
+    fn id(&self) -> CharacterId {
+        self.id
+    }
+}

@@ -1,19 +1,22 @@
 # Task 5: Skills & progression
 
-Owns: `src/progression/`, `examples/progression_demo.rs`.
-Read `CLAUDE.md` first.
+**Owns:** `src/progression/`, `src/content/skills.rs`, `examples/progression_demo.rs`.
+**Round:** 1. Read `CLAUDE.md` and `docs/design/game-design.md` ("Skills") first.
 
 ## Goal
 Learn-by-doing progression: XP messages raise skills, skills improve the character.
 
 ## Requirements
-- Pure function `apply_xp(&mut SkillProgress, amount) -> levels_gained` using `skills::xp_to_next_level`,
-  handling multiple level-ups at once (unit tested).
-- System reading `SkillXpGained`, updating the entity's `Skills`, and writing `SkillLeveledUp`.
-- Character `Level` derived from skills (e.g. average or sum of skill levels / N) and kept up to date.
-- Public helper functions other modules use for bonuses, e.g. `harvest_speed_multiplier(level)`,
-  `damage_multiplier(level)`, `craft_quality_bonus(level)`. Keep formulas here, documented.
-- Demo: keys that grant XP to different skills and print levels.
+- Pure function `apply_xp(&mut SkillProgress, amount) -> levels_gained` using
+  `skills::xp_to_next_level`, handling several level-ups at once (unit tested).
+- System: `SkillXpGained` → update `Skills`, write `SkillLeveledUp`. Keep `Level` (character
+  level) derived from skill levels (document the formula).
+- Public bonus formulas used by other modules (documented, unit tested), e.g.
+  `foraging_yield_bonus`, `potion_quality`, `cooking_quality`, `rune_reading_mishap_chance(level, tier)`,
+  `inscribing_success`, `weapon_damage_multiplier(level)`, `armor_bonus(level)`.
+- Proficiency XP: weapon proficiency from hits/kills, armor proficiency from damage taken while
+  wearing that class (listen to `DamageDealt`).
+- **Demo:** keys that grant XP to skills and print levels and bonuses.
 
 ## Done when
-Tests pass for the curve and multi-level-ups; the demo shows levels rising and `SkillLeveledUp` firing.
+Tests pass for the curve, multi-level-ups and bonus formulas; level-ups fire messages.

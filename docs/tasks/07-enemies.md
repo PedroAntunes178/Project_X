@@ -1,21 +1,26 @@
-# Task 7: Enemies + AI
+# Task 7: Enemies + bosses
 
-Owns: `src/enemies/`, `examples/enemies_demo.rs`.
-Read `CLAUDE.md` first.
+**Owns:** `src/enemies/`, `src/content/monsters.rs`, `examples/enemies_demo.rs`.
+**Round:** 3. Read `CLAUDE.md` and `docs/design/game-design.md` ("Tower structure") first.
 
 ## Goal
-Creatures and monsters that make floors alive, scaling with depth.
+Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with depth.
 
 ## Requirements
-- Enemy definitions table: passive creature (e.g. "Moss Hare": wanders, flees when hit, drops `Hide`),
-  aggressive melee monster (e.g. "Tower Rat"), one boss (e.g. "Stone Warden": two phases, faster at <50% HP).
-- Spawn helper `spawn_enemy(commands, .., kind, position, depth)` applying `difficulty::monster_level` and
-  `monster_stat_scale`; add `Faction`, `Health`, `Level`, a `core::components::Weapon` with `WeaponKind::Claws`
-  (attack by writing `AttackIntent`), and `DespawnOnExit(AppState::InRun)`.
-- AI state machine: Idle/Wander → Chase (player within aggro range) → Attack (in range) → back to Idle when the player escapes.
-  AI moves by writing `MoveIntent` (same as the player).
-- On `EntityDied` for an enemy: drop loot via `ItemGained` to the killer.
-- Demo: flat arena with a stand-in player you can move, a few of each enemy.
+- M1 content: 1 passive critter (hub/wildlife, drops a material), 2 hostile monsters (one per
+  biome), the Rat King mini-boss and the Stone Warden boss (replace placeholders freely).
+  Add their monsters to the biome bands via a note to task 2.
+- On `FloorGenerated`, spawn every `SpawnKind::Monster`: `Model`, `Faction`, `Health`/`Level`
+  scaled with `difficulty::monster_level`/`monster_stat_scale`, `Weapon(def.attack)`,
+  `MoveSpeed`, `StatusEffects`, `DespawnOnExit(AppState::InRun)`.
+- AI behaviours by name (`MonsterDef::behavior`): wander/flee (critters), melee chaser
+  (idle → chase within aggro range → attack → give up), plus the boss behaviours.
+  AI moves with `MoveToIntent` and attacks with `AttackIntent`, exactly like the player.
+- **Bosses:** behaviour depends on the **boss slot** from the `FloorPlan` (slot 0 = basic moveset,
+  slot 1+ = advanced: extra attacks, an extra phase); stats depend on the exact floor.
+  At least 2 phases for the Stone Warden.
+- On `EntityDied`: drops via `ItemGained` / `GoldGained` to the killer.
+- **Demo:** an arena with a stand-in player and one of each monster; key to switch boss slot.
 
 ## Done when
-Passive creatures wander/flee, monsters chase and attack, the boss changes phase; stats differ by depth.
+Critters flee, monsters chase and attack, the boss changes phase and plays differently in slot 1.

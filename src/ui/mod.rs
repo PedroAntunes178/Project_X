@@ -1,6 +1,6 @@
-//! Menus (main, character, weapon, game over) and the in-run HUD.
+//! Main menu with profiles, character select, HUD, pause menu with blur, leaderboard, run-over screen.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 9 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 

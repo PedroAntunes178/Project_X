@@ -1,6 +1,6 @@
-//! Seeded procedural floor generation: grid, biomes, spawn points, stairs.
+//! Seeded floor generation: hub, normal, city and boss floors, biomes, secrets, locked rooms.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 2 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 

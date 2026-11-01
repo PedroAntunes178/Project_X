@@ -1,6 +1,6 @@
-//! Learn-by-doing skills: applies `SkillXpGained`, level-ups and stat bonuses.
+//! Learn-by-doing skills: applies XP, level-ups and skill bonuses.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 5 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 

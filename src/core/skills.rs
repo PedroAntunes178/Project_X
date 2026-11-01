@@ -1,39 +1,45 @@
 //! Learn-by-doing skills: every action trains the skill it uses.
+//! Skills are adventurer skills (foraging, potion making, runes, weapon/armor proficiency),
+//! not professions like woodcutting or mining.
+
+use std::collections::HashMap;
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect)]
-pub enum SkillKind {
-    Woodcutting,
-    Mining,
-    Herbalism,
-    Swords,
-    Archery,
+use super::ids::SkillId;
+use super::registry::Definition;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillCategory {
+    /// Foraging.
+    Gathering,
+    /// Potion making, cooking.
     Crafting,
-    Alchemy,
+    /// Rune reading, rune inscribing.
+    Runes,
+    /// Weapon families (sword, staff) and armor classes (light, heavy).
+    Proficiency,
 }
 
-impl SkillKind {
-    pub const ALL: [SkillKind; 7] = [
-        SkillKind::Woodcutting,
-        SkillKind::Mining,
-        SkillKind::Herbalism,
-        SkillKind::Swords,
-        SkillKind::Archery,
-        SkillKind::Crafting,
-        SkillKind::Alchemy,
-    ];
+#[derive(Debug, Clone)]
+pub struct SkillDef {
+    pub id: SkillId,
+    pub name: &'static str,
+    pub category: SkillCategory,
+}
 
-    /// Index into `Skills::progress`.
-    pub const fn index(self) -> usize {
-        self as usize
+impl Definition for SkillDef {
+    type Id = SkillId;
+    fn id(&self) -> SkillId {
+        self.id
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Reflect, Serialize, Deserialize)]
 pub struct SkillProgress {
     pub level: u32,
-    /// XP towards the next level (resets to the leftover on level-up).
+    /// XP towards the next level (keeps the leftover on level-up).
     pub xp: f32,
 }
 
@@ -43,22 +49,23 @@ impl Default for SkillProgress {
     }
 }
 
-/// Skill levels of a character. The `progression` module applies XP and level-ups.
-#[derive(Component, Debug, Clone, Default)]
+/// Skill levels of a character. Skills not in the map are level 1 with 0 XP.
+/// The `progression` module applies XP and level-ups.
+#[derive(Component, Debug, Clone, Default, Reflect, Serialize, Deserialize)]
 pub struct Skills {
-    pub progress: [SkillProgress; SkillKind::ALL.len()],
+    pub progress: HashMap<SkillId, SkillProgress>,
 }
 
 impl Skills {
-    pub fn get(&self, skill: SkillKind) -> SkillProgress {
-        self.progress[skill.index()]
+    pub fn get(&self, skill: SkillId) -> SkillProgress {
+        self.progress.get(&skill).copied().unwrap_or_default()
     }
 
-    pub fn get_mut(&mut self, skill: SkillKind) -> &mut SkillProgress {
-        &mut self.progress[skill.index()]
+    pub fn get_mut(&mut self, skill: SkillId) -> &mut SkillProgress {
+        self.progress.entry(skill).or_default()
     }
 
-    pub fn level(&self, skill: SkillKind) -> u32 {
+    pub fn level(&self, skill: SkillId) -> u32 {
         self.get(skill).level
     }
 }
@@ -79,10 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn all_skills_start_at_level_one() {
-        let skills = Skills::default();
-        for skill in SkillKind::ALL {
-            assert_eq!(skills.level(skill), 1);
-        }
+    fn unknown_skills_start_at_level_one() {
+        assert_eq!(Skills::default().level(SkillId("foraging")), 1);
     }
 }

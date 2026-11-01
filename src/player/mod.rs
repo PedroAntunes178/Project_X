@@ -1,6 +1,6 @@
-//! Player spawning and input: turns keyboard/mouse into `MoveIntent`/`AttackIntent`/`InteractIntent` and moves the player.
+//! Player spawning and click-to-move input: turns mouse/keyboard into intents and follows paths.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 1 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 

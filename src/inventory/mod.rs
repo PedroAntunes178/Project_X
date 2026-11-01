@@ -1,6 +1,6 @@
-//! Inventory rules: stacking, capacity, equipment, consuming `ItemGained`.
+//! Inventory rules: stacking, capacity, equipment, using items, quick slots.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 4 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 

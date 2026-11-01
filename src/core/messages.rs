@@ -3,34 +3,92 @@
 //! Write with `MessageWriter<T>`, read with `MessageReader<T>`.
 //!
 //! Naming convention:
-//! - `...Intent` / `...Requested`: someone *wants* something to happen (input, AI). Gameplay
-//!   systems read these and decide. Keyboard input and (later) network input both produce intents,
-//!   which is what makes co-op possible.
+//! - `...Intent` / `...Requested`: someone *wants* something to happen (mouse/keyboard input,
+//!   AI). Gameplay systems read these and decide. Local input and (later) network input both
+//!   produce intents, which is what makes co-op possible.
 //! - Past tense (`DamageDealt`, `ItemGained`): something *already happened*. Use these for
 //!   reactions like XP, UI toasts and sounds.
 
 use bevy::prelude::*;
 
-use super::{items::ItemId, skills::SkillKind};
+use super::ids::{ItemId, SkillId, StatusId};
+use super::items::ItemInstance;
 
-/// Move `entity` in `direction` (on the XZ plane, length 0..=1). `Vec2::ZERO` means stop.
+/// Walk `entity` to `destination` (world position). Movement follows `FloorGrid::find_path`.
+/// Players send it on click; AI sends it too.
 #[derive(Message, Debug, Clone, Copy)]
-pub struct MoveIntent {
+pub struct MoveToIntent {
     pub entity: Entity,
-    pub direction: Vec2,
+    pub destination: Vec3,
 }
 
-/// `attacker` wants to use its weapon, aiming at `target` (a world position).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AttackTarget {
+    /// Clicked enemy: walk into range and keep attacking it.
+    Entity(Entity),
+    /// Attack towards a point (e.g. AI swinging at where the player is).
+    Point(Vec3),
+}
+
+/// Basic weapon attack.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct AttackIntent {
     pub attacker: Entity,
+    pub target: AttackTarget,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AbilitySlot {
+    /// Weapon active rune 0 (Q) or 1 (W).
+    Weapon(u8),
+    /// Armor active rune 0 (E) or 1 (D).
+    Armor(u8),
+}
+
+/// Cast the spell inscribed in `slot`, aimed at `target`.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct UseAbilityIntent {
+    pub caster: Entity,
+    pub slot: AbilitySlot,
     pub target: Vec3,
 }
 
-/// `actor` wants to interact with the nearest `Interactable` in range.
+/// Interact with `target` (clicked) or, if `None`, the nearest `Interactable` in range.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct InteractIntent {
     pub actor: Entity,
+    pub target: Option<Entity>,
+}
+
+/// Drink/eat/use an item from the inventory (quick slots 1-4, inventory window).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct UseItemIntent {
+    pub user: Entity,
+    pub item: ItemId,
+}
+
+/// Throw an item (F, then click) at a world position.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ThrowItemIntent {
+    pub thrower: Entity,
+    pub item: ItemId,
+    pub target: Vec3,
+}
+
+/// Pause or resume. Any player can pause; in co-op it pauses everyone.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PauseRequested {
+    pub paused: bool,
+}
+
+/// Add a status effect to `target` (from potions, spells, monster attacks, food...).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ApplyStatus {
+    pub target: Entity,
+    pub status: StatusId,
+    pub seconds: f32,
+    pub potency: f32,
+    pub source: Option<Entity>,
 }
 
 /// `target` lost `amount` health (already applied to its `Health`).
@@ -49,19 +107,51 @@ pub struct EntityDied {
     pub position: Vec3,
 }
 
-/// `entity` received items (harvesting, loot, crafting output).
-#[derive(Message, Debug, Clone, Copy)]
+/// `entity` should receive items (gathering, loot, crafting output, merchant).
+/// The `inventory` module adds them. `instance` is set for unique items (keys, gear).
+#[derive(Message, Debug, Clone)]
 pub struct ItemGained {
     pub entity: Entity,
     pub item: ItemId,
     pub amount: u32,
+    pub instance: Option<ItemInstance>,
+}
+
+impl ItemGained {
+    pub fn stack(entity: Entity, item: ItemId, amount: u32) -> Self {
+        Self {
+            entity,
+            item,
+            amount,
+            instance: None,
+        }
+    }
+}
+
+/// An item was used up (drunk, eaten, thrown, tool used). The `inventory` module removes it.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ItemConsumed {
+    pub entity: Entity,
+    pub item: ItemId,
+}
+
+#[derive(Message, Debug, Clone, Copy)]
+pub struct GoldGained {
+    pub entity: Entity,
+    pub amount: u32,
+}
+
+/// A potion type became identified for this run (drunk, thrown, brewed or paid for).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PotionIdentified {
+    pub potion: ItemId,
 }
 
 /// `entity` earned XP in `skill`. Senders should already apply `difficulty::xp_scale` if relevant.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct SkillXpGained {
     pub entity: Entity,
-    pub skill: SkillKind,
+    pub skill: SkillId,
     pub amount: f32,
 }
 
@@ -69,23 +159,34 @@ pub struct SkillXpGained {
 #[derive(Message, Debug, Clone, Copy)]
 pub struct SkillLeveledUp {
     pub entity: Entity,
-    pub skill: SkillKind,
+    pub skill: SkillId,
     pub new_level: u32,
 }
 
-/// Every hostile on floor `depth` is dead (optional bonus objective).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct FloorCleared {
-    pub depth: u32,
-}
-
-/// A player used the stairs: go to the next floor.
+/// A player used the stairs: go one floor down.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct DescendRequested;
 
-/// Floor `depth` finished generating and its entities are spawned.
-/// Modules that populate the floor (harvesting, enemies) react to this.
+/// Go to a specific floor (Returning Feather -> last city, resuming a save...).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct TravelRequested {
+    pub depth: u32,
+}
+
+/// Floor `depth` finished building and its `FloorGrid` resource is in place.
+/// Modules that populate the floor (foraging, enemies, chests, NPCs) react to this.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct FloorGenerated {
     pub depth: u32,
+}
+
+/// The run is over: the player died or beat the final boss. Leaderboard and past-life
+/// saving react to this; then the game goes to `AppState::RunOver`.
+#[derive(Message, Debug, Clone)]
+pub struct RunEnded {
+    pub victory: bool,
+    pub depth: u32,
+    pub elapsed_secs: f32,
+    /// e.g. "Slain by Stone Warden". `None` on victory.
+    pub cause: Option<String>,
 }

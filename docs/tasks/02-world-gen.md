@@ -1,23 +1,36 @@
 # Task 2: Floor generation
 
-Owns: `src/world_gen/`, `examples/world_gen_demo.rs`.
-Read `CLAUDE.md` first.
+**Owns:** `src/world_gen/`, `src/content/biomes.rs`, `examples/world_gen_demo.rs`.
+**Round:** 2. Read `CLAUDE.md` and `docs/design/game-design.md` ("Tower structure",
+"Exploration") first. Study `core/tower.rs` and `core/grid.rs`.
 
 ## Goal
-Generate a random, seeded floor each time the player enters a run or descends.
+Build every floor of the tower from the seed and the run's `TowerPlan`.
 
 ## Requirements
-- Pure generation function (no ECS) `generate_floor(rng, depth) -> FloorLayout` with a tile grid
-  (`Floor`, `Wall`), size from `difficulty::floor_size(depth)`. Use rooms-and-corridors or cellular-automata caves.
-- Two biomes (e.g. Forest, Caverns) chosen per floor from the RNG; biome affects colors and
-  which resource spawn points are produced.
-- `FloorLayout` includes spawn points: player start, stairs, resource nodes (with `NodeKind`), enemies.
-  All floor tiles must be reachable from the player start (test it with a flood fill).
-- Store the layout as a `Resource` so other modules can check walkability (`is_walkable(IVec2)`).
-- On `OnEnter(AppState::InRun)` and on `DescendRequested`: despawn the old floor, increase `RunState.depth`
-  on descend, generate, spawn tile meshes + `Stairs`, then write `FloorGenerated`.
-- Unit tests: same seed + depth ⇒ identical layout; different seed ⇒ different layout; reachability.
-- Demo: free-flying or top-down camera; press `R` to regenerate with a new seed, `N` to descend.
+- Pure function `generate_floor(rng: &RunRng, plan: &TowerPlan, depth: u32) -> FloorGrid`
+  (no ECS), registered as `FloorGenerator(generate_floor)` resource so `core` validates every
+  floor of a new seed. Use `rng.for_floor(depth, "...")` streams only.
+- By `FloorKind`:
+  - **Hub (0):** fixed hand-made layout: greeter NPC, cauldron, rune desk, campfire, a few
+    passive critters, stairs (`Stairs` needs the Tower Key; chests task handles the lock).
+  - **Normal / MiniBoss:** rooms and corridors (or caves), size from `difficulty::floor_size`.
+    Spawns from the floor biome's `BiomeBand` at this depth: monsters, gatherables, chests.
+    Optional **secret rooms** (`Tile::SecretWall` entrance) and **locked rooms**
+    (`Tile::LockedDoor` + an Iron Key spawn elsewhere). Mini-boss floors spawn the plan's boss.
+  - **City:** hand-made template(s) with random stall placement: NPC spawns (`"merchant"`,
+    `"healer"`, `"rune_teacher"`, `"tavern_keeper"`), cauldron, rune desk. No monsters.
+  - **Boss:** an arena with the plan's boss; ominous-looking stairs on the floor *above*
+    (mark them, e.g. a `BossStairs` component). The final floor has no stairs down.
+- Everything must pass `core::grid::validate_floor` (stairs reachable without secrets/keys,
+  every key reachable without its own door). Unit test: 1,000 seeds × all floors pass.
+- **ECS side:** on `OnEnter(AppState::InRun)`, `DescendRequested` and `TravelRequested`:
+  despawn the old floor, update `RunState.depth` (and `last_city` on cities), generate, insert
+  the `FloorGrid` resource, spawn tile meshes (biome colors) and `Stairs`, apply `FloorMemory`
+  (opened doors/secrets), then write `FloorGenerated`.
+- Add 1–2 more biomes or bands as needed for M1 (2 biomes total).
+- **Demo:** top-down view; `R` = new seed, `N` = next floor, shows floor kind + biome.
 
 ## Done when
-Floors look varied, are always connected, and are deterministic per seed.
+Floors are varied, deterministic per seed, always pass validation, and cities/boss floors look
+distinct.

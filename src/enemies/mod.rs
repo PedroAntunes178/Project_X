@@ -1,6 +1,6 @@
-//! Creatures, monsters and bosses, plus their AI.
+//! Creatures, monsters, mini-bosses and bosses, plus their AI.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 7 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 

@@ -5,19 +5,29 @@ pub fn monster_level(depth: u32) -> u32 {
     depth.max(1) * 2 - 1
 }
 
-/// Resource/loot tier on floor `depth`: a new tier every 5 floors.
-pub fn resource_tier(depth: u32) -> u32 {
-    1 + depth.saturating_sub(1) / 5
-}
-
-/// Side length of the floor grid, in tiles. Deeper floors are bigger.
-pub fn floor_size(depth: u32) -> u32 {
-    (32 + depth * 2).min(96)
-}
-
 /// Monster stat multiplier (health and damage) on floor `depth`.
 pub fn monster_stat_scale(depth: u32) -> f32 {
     1.0 + 0.15 * depth.saturating_sub(1) as f32
+}
+
+/// Item tier found on floor `depth`: a new tier every 5 floors.
+pub fn loot_tier(depth: u32) -> u32 {
+    1 + depth.saturating_sub(1) / 5
+}
+
+/// Chance multiplier for rare loot (better chests, runes, orbs) on floor `depth`.
+pub fn loot_rarity_bonus(depth: u32) -> f32 {
+    1.0 + 0.1 * depth as f32
+}
+
+/// Merchant price for an item with base `value` in a city at `depth`.
+pub fn price(value: u32, depth: u32) -> u32 {
+    (value as f32 * (1.0 + 0.08 * depth as f32)).round() as u32
+}
+
+/// Side length of a normal floor grid, in tiles. Deeper floors are bigger.
+pub fn floor_size(depth: u32) -> u32 {
+    (32 + depth * 2).min(96)
 }
 
 /// Multiplier for XP earned from something of `source_level` by a character of `player_level`.
@@ -39,9 +49,10 @@ mod tests {
     }
 
     #[test]
-    fn deeper_is_harder() {
+    fn deeper_is_harder_and_richer() {
         assert!(monster_level(10) > monster_level(1));
-        assert_eq!(resource_tier(1), 1);
-        assert_eq!(resource_tier(6), 2);
+        assert_eq!(loot_tier(1), 1);
+        assert_eq!(loot_tier(6), 2);
+        assert!(price(100, 15) > price(100, 5));
     }
 }

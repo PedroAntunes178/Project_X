@@ -1,13 +1,17 @@
 //! Components shared by several modules.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+use super::ids::{ItemId, ModelId};
+use super::items::WeaponStats;
 
 /// Marks a player-controlled character. Query with `With<Player>` and loop,
 /// so co-op (several players) works later without rewrites.
-#[derive(Component, Debug, Default)]
+#[derive(Component, Debug, Default, Reflect)]
 pub struct Player;
 
-#[derive(Component, Debug, Clone, Copy)]
+#[derive(Component, Debug, Clone, Copy, Reflect, Serialize, Deserialize)]
 pub struct Health {
     pub current: f32,
     pub max: f32,
@@ -24,66 +28,66 @@ impl Health {
 }
 
 /// Who is friends with whom. Combat uses this to decide valid targets.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub enum Faction {
     Player,
     /// Attacks players on sight.
     Hostile,
-    /// Never attacks; can be hunted for resources (tutorial-floor creatures).
+    /// Never attacks; can be hunted (tutorial-floor creatures, wildlife).
     Passive,
+    /// NPCs in the hub and cities. Can't be attacked.
+    Neutral,
 }
 
 /// Character/creature level. Used for XP scaling (see `difficulty::xp_scale`).
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub struct Level(pub u32);
 
-/// Integer tile coordinate on the floor grid (x, z in world space).
-/// World position of a tile = `Vec3::new(x as f32 * TILE_SIZE, 0.0, y as f32 * TILE_SIZE)`.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct GridPos(pub IVec2);
-
-/// Size of one floor tile in world units.
+/// Size of one floor tile in world units (1 unit = 1 meter).
 pub const TILE_SIZE: f32 = 1.0;
 
-/// Kinds of harvestable resource nodes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NodeKind {
-    Tree,
-    Rock,
-    CopperVein,
-    HerbPatch,
+/// Integer tile coordinate on the floor grid. See `FloorGrid::to_world` / `to_tile`.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
+pub struct GridPos(pub IVec2);
+
+/// Index of the `FloorGrid::spawns` entry this entity came from. Lets `FloorMemory`
+/// remember opened chests and gathered plants across visits.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub struct SpawnIndex(pub u32);
+
+/// A plant (herb, berry, mushroom...) that gives `item` when gathered. One click, no long harvest.
+#[derive(Component, Debug, Clone, Copy, Reflect)]
+pub struct Gatherable {
+    pub item: ItemId,
+    pub amount: u32,
 }
 
-/// A resource node that can be harvested `remaining` more times before it is depleted.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct Harvestable {
-    pub node: NodeKind,
-    pub remaining: u32,
-}
-
-/// Something the player can interact with (chest, crafting station, stairs, resource node...).
-/// `radius` is how close the player must be, in world units.
-#[derive(Component, Debug, Clone, Copy)]
+/// Something the player can interact with by clicking it (chest, NPC, station, stairs, plant...).
+/// `radius` is how close the player must walk before the interaction happens.
+#[derive(Component, Debug, Clone, Copy, Reflect)]
 pub struct Interactable {
     pub radius: f32,
 }
 
 /// The stairs down to the next floor. Interacting sends `DescendRequested`.
-#[derive(Component, Debug, Default)]
+/// On floor 0 they need the Tower Key.
+#[derive(Component, Debug, Default, Reflect)]
 pub struct Stairs;
 
-/// The weapon an entity attacks with. Players and monsters both use this,
-/// so the combat module can resolve every attack the same way.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct Weapon {
-    pub kind: super::states::WeaponKind,
-    pub damage: f32,
-    /// Seconds between attacks.
-    pub cooldown: f32,
-    /// Reach in world units (melee) or max travel distance (projectiles).
-    pub range: f32,
-}
+/// The resolved stats an entity attacks with. For players, the `inventory` module keeps it
+/// in sync with the equipped weapon; monsters get it from their `MonsterDef`.
+#[derive(Component, Debug, Clone, Copy, Reflect)]
+pub struct Weapon(pub WeaponStats);
 
-/// Flat damage reduction from equipped armor. Set by the inventory module, read by combat.
-#[derive(Component, Debug, Clone, Copy, Default)]
+/// Flat damage reduction. Set by the `inventory` module from equipped armor, read by combat.
+#[derive(Component, Debug, Clone, Copy, Default, Reflect)]
 pub struct Armor(pub f32);
+
+/// Base movement speed in tiles per second (status effects can modify it).
+#[derive(Component, Debug, Clone, Copy, Reflect)]
+pub struct MoveSpeed(pub f32);
+
+/// What this entity looks like. Gameplay code only adds this; the `art` module attaches the
+/// actual mesh (placeholder shape or Blender model) as a child entity.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub struct Model(pub ModelId);

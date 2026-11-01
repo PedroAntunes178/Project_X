@@ -1,20 +1,22 @@
-# Task 8: Crafting
+# Task 8: Crafting (potions + cooking)
 
-Owns: `src/crafting/`, `examples/crafting_demo.rs`.
-Read `CLAUDE.md` first.
+**Owns:** `src/crafting/`, `src/content/food.rs` (new; add it to `content/mod.rs`),
+`examples/crafting_demo.rs`.
+**Round:** 4. Read `CLAUDE.md` and `docs/design/game-design.md` ("Items and economy") first.
 
 ## Goal
-Recipes and crafting stations so resources become gear and potions.
+Turn gathered ingredients into potions (cauldron) and food (campfire).
 
 ## Requirements
-- Recipe table: `CopperIngot` (2 CopperOre), `HealthPotion` (2 Herb, Alchemy), `LeatherArmor` (3 Hide, Crafting),
-  plus "Enhance weapon" (Wood + CopperIngot) that raises a `WeaponLevel` component defined in this module.
-- Pure function `can_craft(&Inventory, &Recipe)` and `craft(&mut Inventory, &Recipe)` (unit tested;
-  use the `Inventory` fields directly — keep it simple, the inventory module will provide richer helpers later).
-- `CraftingStation` component + spawn helper (anvil/cauldron look). `InteractIntent` near a station opens a
-  simple list (or, for now, crafts the first craftable recipe with number keys 1-4).
-- Crafting writes `ItemGained` for the output and `SkillXpGained` (Crafting/Alchemy).
-- Demo: a station and a player with starter resources.
+- A `RecipeDef` registry defined in this module (station, inputs, output, skill, min level),
+  registered from this module. M1: 2–3 potion recipes, 2 food recipes (ingredients from task 3).
+- Food items (`ItemKind::Food`) with long, mild status effects (e.g. "well fed": heal over time).
+  Add statuses you need via a note to task 17, or reuse existing ones.
+- On `FloorGenerated`, spawn `SpawnKind::Station` entities (`Model`, `Interactable`).
+  `InteractIntent` on a station opens a simple recipe list (UI inside this module is fine).
+- Crafting: pure `can_craft` / `craft` functions (unit tested), then `ItemGained` for the output,
+  `SkillXpGained` (potion_making / cooking), and `PotionIdentified` for brewed potions.
+- **Demo:** a station and a player with starter ingredients.
 
 ## Done when
-Recipes consume inputs, produce outputs and XP; tests cover missing ingredients.
+Recipes consume inputs, produce outputs, give XP, and brewing identifies the potion type.

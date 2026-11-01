@@ -1,56 +1,87 @@
 //! Game flow states and the per-run data that lives for one attempt at the tower.
 
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
 
-/// Top-level screen/flow of the game.
+use super::ids::{CharacterId, ItemId};
+use super::items::PotionKnowledge;
+use super::memory::FloorMemory;
+use super::tower::TowerPlan;
+
+/// Top-level flow of the game.
 ///
-/// Flow: `MainMenu -> CharacterSelect -> WeaponSelect -> InRun -> GameOver -> MainMenu`.
+/// `MainMenu` (profiles, continue, leaderboard) -> `CharacterSelect` -> `InRun` -> `RunOver`
+/// -> `MainMenu`. There is no weapon menu: the weapon is chosen on floor 0 with the greeter NPC.
+///
 /// Spawn entities with `DespawnOnExit(AppState::X)` so they are cleaned up automatically.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AppState {
     #[default]
     MainMenu,
     CharacterSelect,
-    WeaponSelect,
     InRun,
-    GameOver,
+    /// Death or victory screen. See `RunEnded` for the result.
+    RunOver,
 }
 
-/// Playable characters. Start with one; add more once the loop is fun.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
-pub enum CharacterClass {
+/// Paused or not, only exists while in `AppState::InRun`.
+///
+/// This is a *sub-state*: Bevy creates it when entering `InRun` and removes it on exit.
+/// Entering `Paused` also pauses `Time<Virtual>`, so gameplay timers stop.
+/// Use `.run_if(in_state(PauseState::Running))` on gameplay systems.
+#[derive(SubStates, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[source(AppState = AppState::InRun)]
+pub enum PauseState {
     #[default]
-    Wanderer,
+    Running,
+    Paused,
 }
 
-/// Starting weapons the player can pick.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
-pub enum WeaponKind {
-    #[default]
-    Sword,
-    Bow,
-    /// Natural melee attack used by monsters; not selectable by players.
-    Claws,
-}
-
-/// Everything that defines the current run. Reset when a new run starts.
-#[derive(Resource, Debug, Clone, Reflect)]
+/// Everything that defines the current run. Saved on every floor entry.
+#[derive(Resource, Debug, Clone, Reflect, Serialize, Deserialize)]
 pub struct RunState {
     /// Seed for all randomness in this run. Same seed => same tower.
     pub seed: u64,
-    /// Current floor. Depth 1 is the tutorial floor; it increases as you go down.
+    /// Current floor. 0 is the hub (tutorial / greeter NPC).
     pub depth: u32,
-    pub character: CharacterClass,
-    pub weapon: WeaponKind,
+    pub character: CharacterId,
+    /// Chosen with the greeter on floor 0; `None` until then.
+    pub weapon: Option<ItemId>,
+    /// Run time in seconds, excluding pauses. Used by the leaderboard.
+    pub elapsed_secs: f32,
+    /// Deepest city visited (Returning Feather destination).
+    pub last_city: Option<u32>,
+    pub plan: TowerPlan,
+    pub potions: PotionKnowledge,
+    /// What the player discovered on each floor, indexed by depth.
+    pub floor_memory: Vec<FloorMemory>,
 }
 
 impl RunState {
-    pub fn new(seed: u64) -> Self {
+    pub fn new(
+        seed: u64,
+        character: CharacterId,
+        plan: TowerPlan,
+        potions: PotionKnowledge,
+    ) -> Self {
         Self {
             seed,
-            depth: 1,
-            character: CharacterClass::default(),
-            weapon: WeaponKind::default(),
+            depth: 0,
+            character,
+            weapon: None,
+            elapsed_secs: 0.0,
+            last_city: None,
+            floor_memory: vec![FloorMemory::default(); plan.floors.len()],
+            plan,
+            potions,
         }
+    }
+
+    pub fn memory(&self, depth: u32) -> Option<&FloorMemory> {
+        self.floor_memory.get(depth as usize)
+    }
+
+    pub fn memory_mut(&mut self, depth: u32) -> Option<&mut FloorMemory> {
+        self.floor_memory.get_mut(depth as usize)
     }
 }

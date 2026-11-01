@@ -1,0 +1,30 @@
+//! Playable characters. Owned by: player (task 1).
+
+use bevy::prelude::*;
+
+use crate::core::ids::{CharacterId, ModelId};
+use crate::core::models::{ModelDef, PlaceholderShape};
+use crate::core::monsters::CharacterDef;
+use crate::core::registry::RegisterContent;
+
+pub const WANDERER: CharacterId = CharacterId("wanderer");
+
+pub fn register(app: &mut App) {
+    app.register_content(ModelDef {
+        id: ModelId("wanderer"),
+        shape: PlaceholderShape::Capsule {
+            radius: 0.3,
+            height: 1.1,
+        },
+        color: Color::srgb(0.2, 0.45, 0.8),
+        gltf: None,
+    })
+    .register_content(CharacterDef {
+        id: WANDERER,
+        name: "Wanderer",
+        description: "A climber with nothing but curiosity and a long way down.",
+        max_health: 100.0,
+        move_speed: 4.0,
+        model: ModelId("wanderer"),
+    });
+}

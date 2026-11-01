@@ -1,6 +1,6 @@
-//! Weapons, attacks, damage and death.
+//! Basic attacks (sword, staff), projectiles, damage, death, ability execution.
 //!
-//! Stub created in Phase 0. The task that owns this folder fills it in.
+//! Stub created in Phase 0. Task 6 fills it in: see `docs/tasks/`.
 
 use bevy::prelude::*;
 
