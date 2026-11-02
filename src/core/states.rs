@@ -3,7 +3,9 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::ids::{CharacterId, ItemId};
+use std::collections::HashSet;
+
+use super::ids::{AbilityId, CharacterId, ItemId};
 use super::items::PotionKnowledge;
 use super::memory::FloorMemory;
 use super::tower::TowerPlan;
@@ -53,6 +55,9 @@ pub struct RunState {
     pub last_city: Option<u32>,
     pub plan: TowerPlan,
     pub potions: PotionKnowledge,
+    /// Abilities learned this run (from reading runes, the rune teacher, NPCs...).
+    /// Only known abilities can be inscribed safely.
+    pub known_abilities: HashSet<AbilityId>,
     /// What the player discovered on each floor, indexed by depth.
     pub floor_memory: Vec<FloorMemory>,
 }
@@ -74,6 +79,7 @@ impl RunState {
             floor_memory: vec![FloorMemory::default(); plan.floors.len()],
             plan,
             potions,
+            known_abilities: HashSet::new(),
         }
     }
 

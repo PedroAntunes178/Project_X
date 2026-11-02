@@ -1,12 +1,15 @@
-//! Item definitions, weapons/armor/runes, inventory data and potion identification.
+//! Item definitions (weapons, armor, backpacks, runes, potions...), inventory data,
+//! weight and potion identification.
 
 use std::collections::HashSet;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::ids::{ItemId, ModelId, SkillId};
+use super::abilities::Inscription;
+use super::ids::{AbilityId, ItemId, ModelId, SkillId};
 use super::registry::Definition;
+use super::stats::{Requirement, Stat};
 use super::status::Effect;
 
 #[derive(Debug, Clone)]
@@ -21,6 +24,13 @@ pub struct ItemDef {
     pub tier: u32,
     /// Base merchant price in gold (scaled by depth, see `difficulty::price`).
     pub value: u32,
+    /// Weight of one item (roughly kg). Carrying more than your capacity slows you down.
+    pub weight: f32,
+    /// Needed for the item to work (checked continuously against effective stats). Unmet =
+    /// the item is equipped but inactive: no bonuses, no abilities, no backpack capacity.
+    pub requirements: &'static [Requirement],
+    /// Stat bonuses while equipped and requirements are met (e.g. heavy armor: +Toughness).
+    pub stat_bonuses: &'static [(Stat, f32)],
     pub model: ModelId,
     pub kind: ItemKind,
 }
@@ -52,6 +62,11 @@ pub enum ItemKind {
     Key(KeyKind),
     Weapon(WeaponInfo),
     Armor(ArmorInfo),
+    /// Equipped in the backpack slot; adds carrying capacity.
+    Backpack {
+        capacity: f32,
+    },
+    /// Teaches an ability when read (see `abilities.rs`).
     Rune(RuneInfo),
     /// Items whose behaviour lives in code (e.g. Past Knowledge Orb uses `Effect::RecallPastLife`).
     Special {
@@ -128,28 +143,14 @@ pub struct ArmorInfo {
     pub passive_slots: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Reflect, Serialize, Deserialize)]
-pub enum RuneSlotKind {
-    Active,
-    Passive,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuneFits {
-    /// Weapons of this family (proficiency skill), e.g. `SkillId("staff")`.
-    Weapon(SkillId),
-    Armor,
-}
-
 #[derive(Debug, Clone)]
 pub struct RuneInfo {
-    pub slot: RuneSlotKind,
-    pub fits: RuneFits,
-    /// Reading a rune above your Rune Reading level risks a mishap.
-    pub tier: u32,
-    /// Name of the spell behaviour implemented in code (`runes`/`combat` modules).
-    pub spell: &'static str,
+    /// The ability this rune teaches. Its tier decides the reading/blind-inscribing risk.
+    pub ability: AbilityId,
 }
+
+/// Name shown for runes whose ability the player doesn't know yet in this run.
+pub const UNREAD_RUNE_NAME: &str = "Unread Rune";
 
 /// Rune slot limits. Weapons lean active, armor leans passive.
 pub const WEAPON_MAX_ACTIVE: u32 = 2;
@@ -168,15 +169,15 @@ pub fn armor_slots_valid(active: u32, passive: u32) -> bool {
 }
 
 /// An item with its own data, which therefore can't stack (keys bound to a floor,
-/// weapons/armor with inscribed runes).
+/// weapons/armor with inscribed abilities).
 #[derive(Debug, Clone, PartialEq, Reflect, Serialize, Deserialize)]
 pub struct ItemInstance {
     pub item: ItemId,
     /// Iron keys only work on the floor they were found on.
     pub bound_floor: Option<u32>,
-    /// Inscribed runes, `None` = empty slot. Lengths match the item's slot counts.
-    pub active_runes: Vec<Option<ItemId>>,
-    pub passive_runes: Vec<Option<ItemId>>,
+    /// Inscribed abilities. Lengths match the item's `active_slots` / `passive_slots`.
+    pub active_inscriptions: Vec<Inscription>,
+    pub passive_inscriptions: Vec<Inscription>,
 }
 
 impl ItemInstance {
@@ -184,8 +185,22 @@ impl ItemInstance {
         Self {
             item,
             bound_floor: None,
-            active_runes: Vec::new(),
-            passive_runes: Vec::new(),
+            active_inscriptions: Vec::new(),
+            passive_inscriptions: Vec::new(),
+        }
+    }
+
+    /// A new instance with empty rune slots sized from its definition (weapons and armor).
+    pub fn from_def(def: &ItemDef) -> Self {
+        let (active, passive) = match &def.kind {
+            ItemKind::Weapon(w) => (w.active_slots, w.passive_slots),
+            ItemKind::Armor(a) => (a.active_slots, a.passive_slots),
+            _ => (0, 0),
+        };
+        Self {
+            active_inscriptions: vec![Inscription::Empty; active as usize],
+            passive_inscriptions: vec![Inscription::Empty; passive as usize],
+            ..Self::new(def.id)
         }
     }
 }
@@ -220,11 +235,13 @@ impl Inventory {
     }
 }
 
-/// Equipped weapon and armor (one armor piece). Rune spells come from these instances.
+/// Equipped weapon, armor (one piece) and backpack. Abilities come from the inscriptions on
+/// these instances.
 #[derive(Component, Debug, Clone, Default, Reflect, Serialize, Deserialize)]
 pub struct Equipment {
     pub weapon: Option<ItemInstance>,
     pub armor: Option<ItemInstance>,
+    pub backpack: Option<ItemInstance>,
 }
 
 #[derive(Component, Debug, Clone, Copy, Default, Reflect, Serialize, Deserialize)]

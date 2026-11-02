@@ -22,5 +22,9 @@ Everything that survives closing the game, stored as `.ron` files (serde + ron).
 - Version field in every file; unknown/old files are reported, not crashed on.
 - Unit tests: round-trips for every file type, leaderboard sorting.
 
+## Stats and abilities
+- Save `Stats` with the player components; `RunState` already includes `known_abilities`.
+- The `PastLife` record includes stat XP too (see `past-life.md`).
+
 ## Done when
 Profiles, run saves, leaderboard, settings and past life persist across restarts (demo shows it).

@@ -22,6 +22,15 @@ Real-time combat for players and monsters, driven by intents.
 - Skip entities with an `Immobilized` status; apply `DamageDealt` multipliers from statuses.
 - **Demo:** a player stand-in with Sword/Staff toggle and target dummies.
 
+## Stats and requirements
+- Basic attack damage scales with effective Strength (melee) or Dexterity/Magic (staff);
+  attack cooldown shortens with Agility; ability power/cooldown with Magic. Use progression's
+  formulas.
+- Abilities: an inscription only works if the ability's `requirements` are met **right now**
+  (`stats::requirements_met`, effective stats) and the item itself is active. Otherwise the
+  ability is unavailable (the UI greys it out). Same for passives.
+- Send `StatXpGained`: Strength for melee hits, Dexterity for projectile hits, Magic for casts.
+
 ## Done when
 Both weapons hit, respect cooldowns and factions, kill targets, emit the right messages; a test
 spell can be cast with Q.

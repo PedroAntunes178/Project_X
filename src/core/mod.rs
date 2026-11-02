@@ -4,6 +4,7 @@
 //! Other modules should only *use* this module. Changing it affects everyone,
 //! so propose changes instead of editing it from a feature task.
 
+pub mod abilities;
 pub mod biomes;
 pub mod components;
 pub mod difficulty;
@@ -19,6 +20,7 @@ pub mod rng;
 pub mod settings;
 pub mod skills;
 pub mod states;
+pub mod stats;
 pub mod status;
 pub mod tower;
 pub mod validation;
@@ -26,6 +28,7 @@ pub mod validation;
 use bevy::prelude::*;
 use rand::seq::SliceRandom;
 
+use abilities::AbilityDef;
 use biomes::BiomeDef;
 use grid::{FloorGenerator, validate_floor};
 use ids::CharacterId;
@@ -51,6 +54,7 @@ impl Plugin for CorePlugin {
             // Registries exist even when empty, so systems can always read them.
             .init_resource::<Registry<ItemDef>>()
             .init_resource::<Registry<SkillDef>>()
+            .init_resource::<Registry<AbilityDef>>()
             .init_resource::<Registry<StatusDef>>()
             .init_resource::<Registry<MonsterDef>>()
             .init_resource::<Registry<BiomeDef>>()
@@ -72,6 +76,8 @@ impl Plugin for CorePlugin {
             .add_message::<PotionIdentified>()
             .add_message::<SkillXpGained>()
             .add_message::<SkillLeveledUp>()
+            .add_message::<StatXpGained>()
+            .add_message::<AbilityLearned>()
             .add_message::<DescendRequested>()
             .add_message::<TravelRequested>()
             .add_message::<FloorGenerated>()

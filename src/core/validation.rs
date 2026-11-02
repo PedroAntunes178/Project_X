@@ -3,13 +3,15 @@
 
 use bevy::prelude::*;
 
+use super::abilities::{AbilityDef, AbilityFits};
 use super::biomes::BiomeDef;
 use super::ids::{ItemId, ModelId};
-use super::items::{ItemDef, ItemKind, RuneFits, armor_slots_valid, weapon_slots_valid};
+use super::items::{ItemDef, ItemKind, armor_slots_valid, weapon_slots_valid};
 use super::models::ModelDef;
 use super::monsters::{CharacterDef, MonsterDef};
 use super::registry::Registry;
 use super::skills::{SkillCategory, SkillDef};
+use super::stats::Requirement;
 use super::status::{Effect, StatusDef};
 
 /// Returns every problem found in the registered content (empty = all good).
@@ -22,6 +24,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
     let biomes = world.resource::<Registry<BiomeDef>>();
     let characters = world.resource::<Registry<CharacterDef>>();
     let models = world.resource::<Registry<ModelDef>>();
+    let abilities = world.resource::<Registry<AbilityDef>>();
 
     let check_model = |owner: &str, model: ModelId, errors: &mut Vec<String>| {
         if !models.contains(model) {
@@ -84,10 +87,13 @@ pub fn validate_content(world: &World) -> Vec<String> {
                 }
             }
             ItemKind::Rune(rune) => {
-                if let RuneFits::Weapon(family) = rune.fits
-                    && !is_proficiency(family)
-                {
-                    errors.push(format!("{owner}: rune fits unknown weapon family {family}"));
+                if !abilities.contains(rune.ability) {
+                    errors.push(format!("{owner}: unknown ability {}", rune.ability));
+                }
+            }
+            ItemKind::Backpack { .. } => {
+                if item.max_stack != 1 {
+                    errors.push(format!("{owner}: backpacks can't stack"));
                 }
             }
             ItemKind::Potion(potion) => {
@@ -101,6 +107,25 @@ pub fn validate_content(world: &World) -> Vec<String> {
             }
             ItemKind::Material | ItemKind::Ingredient | ItemKind::Key(_) => {}
         }
+    }
+
+    for item in items.iter() {
+        check_requirements(
+            &format!("item {}", item.id),
+            item.requirements,
+            skills,
+            &mut errors,
+        );
+    }
+
+    for ability in abilities.iter() {
+        let owner = format!("ability {}", ability.id);
+        if let AbilityFits::Weapon(family) = ability.fits
+            && !is_proficiency(family)
+        {
+            errors.push(format!("{owner}: fits unknown weapon family {family}"));
+        }
+        check_requirements(&owner, ability.requirements, skills, &mut errors);
     }
 
     for monster in monsters.iter() {
@@ -143,6 +168,21 @@ pub fn validate_content(world: &World) -> Vec<String> {
     }
 
     errors
+}
+
+fn check_requirements(
+    owner: &str,
+    requirements: &[Requirement],
+    skills: &Registry<SkillDef>,
+    errors: &mut Vec<String>,
+) {
+    for requirement in requirements {
+        if let Requirement::Skill(skill, _) = requirement
+            && !skills.contains(*skill)
+        {
+            errors.push(format!("{owner}: requires unknown skill {skill}"));
+        }
+    }
 }
 
 /// Startup system: logs every content problem.

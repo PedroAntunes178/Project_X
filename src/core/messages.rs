@@ -11,8 +11,9 @@
 
 use bevy::prelude::*;
 
-use super::ids::{ItemId, SkillId, StatusId};
+use super::ids::{AbilityId, ItemId, SkillId, StatusId};
 use super::items::ItemInstance;
+use super::stats::Stat;
 
 /// Walk `entity` to `destination` (world position). Movement follows `FloorGrid::find_path`.
 /// Players send it on click; AI sends it too.
@@ -153,6 +154,22 @@ pub struct SkillXpGained {
     pub entity: Entity,
     pub skill: SkillId,
     pub amount: f32,
+}
+
+/// `entity` trained `stat` (e.g. Toughness from taking damage). Progression applies it.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct StatXpGained {
+    pub entity: Entity,
+    pub stat: Stat,
+    pub amount: f32,
+}
+
+/// `entity` learned an ability this run (read a rune, rune teacher, NPC...).
+/// The `runes` module adds it to `RunState::known_abilities`.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct AbilityLearned {
+    pub entity: Entity,
+    pub ability: AbilityId,
 }
 
 /// `entity` reached `new_level` in `skill`.

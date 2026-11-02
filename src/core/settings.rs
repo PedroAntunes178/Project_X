@@ -33,6 +33,8 @@ pub struct Keybindings {
     /// Potion/food quick slots.
     pub quick_slots: [KeyCode; 4],
     pub map: KeyCode,
+    /// Inventory / character window.
+    pub inventory: KeyCode,
     /// Closes the open window first; pauses if nothing is open.
     pub pause: KeyCode,
     pub bug_report: KeyCode,
@@ -53,6 +55,7 @@ impl Default for Keybindings {
                 KeyCode::Digit4,
             ],
             map: KeyCode::Space,
+            inventory: KeyCode::KeyI,
             pause: KeyCode::Escape,
             bug_report: KeyCode::F9,
         }

@@ -1,25 +1,37 @@
-# Task 10: Runes & spells
+# Task 10: Runes, abilities & inscription
 
-**Owns:** `src/runes/`, `src/content/runes.rs` (new; add it to `content/mod.rs`),
+**Owns:** `src/runes/`, `src/content/abilities.rs`, runes section of `src/content/items.rs`,
 `examples/runes_demo.rs`.
-**Round:** 4. Read `CLAUDE.md` and `docs/design/game-design.md` ("Runes and spells") first.
+**Round:** 4. Read `CLAUDE.md` and `docs/design/game-design.md` ("Abilities, runes and
+inscription", "Stats") first. Study `core/abilities.rs` and `core/stats.rs`.
 
 ## Goal
-Learn spells from runes (with risk), inscribe them into weapon/armor slots, cast them.
+Runes teach abilities; abilities work only when inscribed into equipment with Rune Ink.
 
 ## Requirements
-- M1 runes (`ItemKind::Rune`): 1–2 per weapon family (sword techniques, staff spells) and 1
-  armor rune; at least one passive. Each names its spell behaviour (`RuneInfo::spell`).
-- **Reading:** using an unread rune rolls a mishap chance from Rune Reading level vs rune tier
-  (formula from progression). Mishaps: backfire damage, a curse status, the wrong spell, or the
-  rune shatters. Success marks the spell as known (a `KnownSpells` component in this module).
-  Rune teacher (NPC task) can read safely for a fee: expose a function/message for it.
-- **Inscribing** at a rune desk: put a known spell into a matching empty slot of the equipped
-  weapon or armor (`ItemInstance::active_runes` / `passive_runes`), respecting `RuneFits` and
-  slot kind. Gives Rune Inscribing XP.
-- **Spells:** implement the spell behaviours in the framework from task 6 (actives) and apply
-  passives while equipped. Use `ApplyStatus` for effects like burning.
-- **Demo:** a player with runes, a desk, and dummies.
+- **Content:** M1 abilities (1–2 per weapon family, 1 armor passive, at least 1 curse) and a rune
+  item per non-curse ability. Placeholders exist: replace or extend them.
+- **Knowledge:** `RunState::known_abilities`. Write/handle `AbilityLearned`.
+  Items show `UNREAD_RUNE_NAME` (+ tier and what it fits) until their ability is known.
+- **Reading** (use a rune): mishap chance from progression's formula (Rune Reading vs tier).
+  Mishaps: backfire damage, a negative status, or the rune shatters. Success: the ability is
+  learned; the rune is **not** consumed. Expose a safe-reading function/message for the rune
+  teacher NPC (task 13), who charges a fee.
+- **Inscribing** at a rune desk (`SpawnKind::Station(RuneDesk)`, `InteractIntent`): choose a known
+  ability and an empty matching slot (`AbilityFits`, active/passive kind) on the equipped weapon
+  or armor; pay `rune_ink_cost(tier, Rune Inscribing level)` Rune Ink; write
+  `Inscription::Ability` into the `ItemInstance`; Rune Inscribing XP. Overwriting a slot is
+  allowed (with confirmation). A simple window inside this module is fine.
+- **Blind inscribing** an unread rune: costs ink, consumes the rune, rolls
+  `blind_inscribe_chances`. Outcomes: success (inscribed and learned), shattered, backfire,
+  or `Inscription::Cursed(curse)` in the slot. Expose a curse-removal function for the rune
+  teacher.
+- **Behaviours:** implement the M1 ability behaviours in combat's ability framework (task 6):
+  actives on Q/W/E/D, passives while equipped. Curses apply their harmful passive.
+  Requirements are checked at use against effective stats (combat does the gating).
+- Unit tests: slot matching, ink cost, blind outcome distribution for a fixed seed.
+- **Demo:** player with runes, ink, a desk and dummies.
 
 ## Done when
-Reading can fail in each mishap way, inscribing respects slot rules, Q/W/E/D cast inscribed spells.
+Reading teaches abilities (sometimes with mishaps), inscribing costs ink and respects slot
+rules, blind inscribing can succeed or curse, and inscribed abilities cast with Q/W/E/D.

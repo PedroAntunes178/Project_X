@@ -26,6 +26,13 @@ One system for every buff and debuff, and for using items: drink, eat, throw, us
   fire), plus the feather and scroll.
 - **Demo:** a player with potions and dummies; keys to drink, throw, eat.
 
+## Stat boosts
+- `StatusBehavior::StatBoost(stat)` adds `potency` to `Stats::status` while active (recompute
+  `Stats::status` from all active statuses each frame). This is how a strength potion can
+  temporarily unlock an ability.
+- Add a strength potion (or food) to the M1 content to demonstrate it.
+- Throwing sends `StatXpGained` (Dexterity).
+
 ## Done when
 Statuses tick and expire, drinking and throwing apply the right effects and identify potions,
 the feather channel works and can be interrupted.

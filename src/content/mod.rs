@@ -6,6 +6,7 @@
 //!
 //! Every file also registers the placeholder models (`ModelDef`) for its content.
 
+pub mod abilities;
 pub mod biomes;
 pub mod characters;
 pub mod items;
@@ -20,6 +21,7 @@ pub struct BaseContentPlugin;
 impl Plugin for BaseContentPlugin {
     fn build(&self, app: &mut App) {
         skills::register(app);
+        abilities::register(app);
         statuses::register(app);
         items::register(app);
         monsters::register(app);

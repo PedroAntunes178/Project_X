@@ -1,14 +1,16 @@
-//! Items: weapons, armor, keys, potions and special items.
+//! Items: weapons, armor, backpacks, runes, keys, potions, materials and special items.
 //! Owned by several tasks; each section says which. M1 placeholders for now.
 
 use bevy::prelude::*;
 
+use super::abilities::{ARCANE_BOLT, POWER_STRIKE, STONESKIN};
 use super::skills::{STAFF, SWORD};
 use super::statuses::FROZEN;
 use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::*;
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
+use crate::core::stats::{Requirement, Stat};
 use crate::core::status::Effect;
 
 pub const SWORD_ITEM: ItemId = ItemId("sword");
@@ -23,8 +25,17 @@ pub const FREEZING_POTION: ItemId = ItemId("freezing_potion");
 pub const RETURNING_FEATHER: ItemId = ItemId("returning_feather");
 pub const CARTOGRAPHERS_SCROLL: ItemId = ItemId("cartographers_scroll");
 pub const PAST_KNOWLEDGE_ORB: ItemId = ItemId("past_knowledge_orb");
+pub const BASIC_BACKPACK: ItemId = ItemId("basic_backpack");
+pub const WARRIORS_PACK: ItemId = ItemId("warriors_pack");
+pub const MAGIC_POCKET: ItemId = ItemId("magic_pocket");
+pub const RUNE_INK: ItemId = ItemId("rune_ink");
+pub const RUNE_POWER_STRIKE: ItemId = ItemId("rune_power_strike");
+pub const RUNE_ARCANE_BOLT: ItemId = ItemId("rune_arcane_bolt");
+pub const RUNE_STONESKIN: ItemId = ItemId("rune_stoneskin");
 
-/// An item definition with the common defaults (tier 1, no description).
+/// An item definition with the common defaults: tier 1, no description, no requirements or
+/// bonuses, and a typical weight for its kind. Override fields with struct update syntax:
+/// `ItemDef { weight: 8.0, ..item(...) }`.
 fn item(id: ItemId, name: &'static str, max_stack: u32, value: u32, kind: ItemKind) -> ItemDef {
     ItemDef {
         id,
@@ -33,8 +44,24 @@ fn item(id: ItemId, name: &'static str, max_stack: u32, value: u32, kind: ItemKi
         max_stack,
         tier: 1,
         value,
+        weight: default_weight(&kind),
+        requirements: &[],
+        stat_bonuses: &[],
         model: ModelId(id.0),
         kind,
+    }
+}
+
+/// Typical weights (roughly kg). Keys, runes and special items weigh nothing.
+fn default_weight(kind: &ItemKind) -> f32 {
+    match kind {
+        ItemKind::Weapon(_) => 2.0,
+        ItemKind::Armor(_) => 4.0,
+        ItemKind::Backpack { .. } => 1.0,
+        ItemKind::Material => 0.5,
+        ItemKind::Potion(_) | ItemKind::Food { .. } => 0.3,
+        ItemKind::Ingredient | ItemKind::Tool { .. } => 0.1,
+        ItemKind::Key(_) | ItemKind::Rune(_) | ItemKind::Special { .. } => 0.0,
     }
 }
 
@@ -148,18 +175,98 @@ pub fn register(app: &mut App) {
         app,
         small,
         Color::srgb(0.45, 0.45, 0.5),
+        ItemDef {
+            weight: 8.0,
+            requirements: &[Requirement::Stat(Stat::Strength, 12)],
+            stat_bonuses: &[(Stat::Toughness, 5.0), (Stat::Agility, -3.0)],
+            ..item(
+                IRON_MAIL,
+                "Iron Mail",
+                1,
+                30,
+                ItemKind::Armor(ArmorInfo {
+                    class: ArmorClass::Heavy,
+                    armor: 3.0,
+                    active_slots: 0,
+                    passive_slots: 1,
+                }),
+            )
+        },
+    );
+
+    // --- Backpacks. Owned by: inventory (task 4). ---
+    let pack = PlaceholderShape::Cuboid {
+        size: Vec3::new(0.4, 0.5, 0.25),
+    };
+    add(
+        app,
+        pack,
+        Color::srgb(0.5, 0.38, 0.25),
         item(
-            IRON_MAIL,
-            "Iron Mail",
+            BASIC_BACKPACK,
+            "Basic Backpack",
             1,
-            30,
-            ItemKind::Armor(ArmorInfo {
-                class: ArmorClass::Heavy,
-                armor: 3.0,
-                active_slots: 0,
-                passive_slots: 0,
-            }),
+            25,
+            ItemKind::Backpack { capacity: 10.0 },
         ),
+    );
+    add(
+        app,
+        pack,
+        Color::srgb(0.45, 0.2, 0.15),
+        ItemDef {
+            weight: 3.0,
+            requirements: &[Requirement::Stat(Stat::Strength, 30)],
+            ..item(
+                WARRIORS_PACK,
+                "Warrior's Pack",
+                1,
+                90,
+                ItemKind::Backpack { capacity: 25.0 },
+            )
+        },
+    );
+    add(
+        app,
+        pack,
+        Color::srgb(0.45, 0.3, 0.7),
+        ItemDef {
+            weight: 0.0,
+            requirements: &[Requirement::Stat(Stat::Magic, 30)],
+            ..item(
+                MAGIC_POCKET,
+                "Magic Pocket",
+                1,
+                110,
+                ItemKind::Backpack { capacity: 20.0 },
+            )
+        },
+    );
+
+    // --- Runes. Owned by: runes (task 10). ---
+    let rune = PlaceholderShape::Cuboid {
+        size: Vec3::new(0.2, 0.05, 0.2),
+    };
+    let runes = [
+        (RUNE_POWER_STRIKE, "Rune of Power Strike", POWER_STRIKE),
+        (RUNE_ARCANE_BOLT, "Rune of Arcane Bolt", ARCANE_BOLT),
+        (RUNE_STONESKIN, "Rune of Stoneskin", STONESKIN),
+    ];
+    for (id, name, ability) in runes {
+        add(
+            app,
+            rune,
+            Color::srgb(0.35, 0.35, 0.45),
+            item(id, name, 1, 40, ItemKind::Rune(RuneInfo { ability })),
+        );
+    }
+
+    // --- Materials. Rune Ink owned by: crafting (task 8). ---
+    add(
+        app,
+        bottle,
+        Color::srgb(0.1, 0.1, 0.25),
+        item(RUNE_INK, "Rune Ink", 20, 15, ItemKind::Material),
     );
 
     // --- Keys. Owned by: chests (task 16). ---

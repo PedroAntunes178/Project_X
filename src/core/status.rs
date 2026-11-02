@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ids::StatusId;
 use super::registry::Definition;
+use super::stats::Stat;
 
 /// What a status does while active. The `effects` module implements each variant.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -23,6 +24,8 @@ pub enum StatusBehavior {
     MoveSpeed,
     /// Damage dealt multiplied by `potency`.
     DamageDealt,
+    /// Adds `potency` to a stat while active (e.g. a strength potion). Counts for requirements.
+    StatBoost(Stat),
 }
 
 #[derive(Debug, Clone)]

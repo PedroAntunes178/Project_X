@@ -25,6 +25,7 @@ pub fn register(app: &mut App) {
         description: "A climber with nothing but curiosity and a long way down.",
         max_health: 100.0,
         move_speed: 4.0,
+        starting_stats: [10; 5],
         model: ModelId("wanderer"),
     });
 }

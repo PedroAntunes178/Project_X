@@ -51,6 +51,7 @@ potion appearances.
   | F | throw (then click a target) |
   | 1–4 | potion/food quick slots |
   | Space | map |
+  | I | inventory / character window |
   | Esc | close open window, otherwise pause |
   | F9 | bug report |
 - **Pause:** any time. In co-op, any player pausing pauses everyone. Game time stops
@@ -61,12 +62,39 @@ Learn by doing. Foraging, Potion Making, Cooking, Rune Reading, Rune Inscribing,
 proficiencies: Sword, Staff, Light Armor, Heavy Armor.
 No woodcutting/mining. Out of scope: reading stars/nature, animal handling.
 
+## Stats (grow from use, Danmachi-style)
+Skills are what you *do*; stats are what your *body* becomes from doing it.
+
+| Stat | Grows from | Affects |
+|---|---|---|
+| Strength | melee hits, carrying heavy loads | melee damage, carrying capacity |
+| Toughness | taking damage | max health, damage reduction |
+| Agility | dodging, moving in combat | move speed, attack speed |
+| Dexterity | ranged hits, throwing | projectile/throw accuracy and range, critical hits |
+| Magic | casting spells | spell power, shorter spell cooldowns |
+
+- Values 0–999, shown with a grade every 100 points: I, H, G, F, E, D, C, B, A, S (900+).
+- Growth uses level scaling and diminishing returns per source (no farming weak critters).
+  Stats reset each run, like skills.
+- **Effective stat** = trained + gear bonuses + temporary status bonuses (potions, food).
+- **Requirements** (items and abilities) are checked continuously against effective stats.
+  Unmet = inactive: an ability is greyed out, an item gives no bonuses/abilities/capacity.
+  Potions and food can therefore temporarily unlock an advanced ability.
+- No mana or stamina for now: abilities and attacks use cooldowns only. A cost field can be
+  added later if combat feels like cooldown spam.
+
 ## Items and economy
 - **Gathering:** herbs, berries, mushrooms and biome-specific plants; one click to pick up.
   Some recipes need biome-specific ingredients.
 - **Materials** come from monsters, chests, ruins and merchants. No wood/stone/ore.
 - **Armor and weapons** come from loot and merchants (no armor crafting); upgraded with runes.
 - **Gold** is the currency.
+- **Weight:** every item has a weight (keys, runes and gold ≈ 0). Capacity = base + Strength bonus
+  + backpack. Above capacity you're encumbered (slower); above 1.5× you can't pick things up.
+- **Backpacks:** an equipment slot (weapon, armor, backpack). Found or bought; some have
+  requirements (Warrior's Pack: Strength; Magic Pocket: Magic).
+- **Inventory / character window (I):** equipment, items with stats and weights, weight vs
+  capacity, stats with grades, skills, known abilities. Unmet requirements shown in red.
 - **Potions** (cauldron, hub/cities): strong, instant. **Food** (campfire, anywhere; also sold in
   taverns): long, mild buffs.
 - **Unidentified potions:** shown as "Unknown Potion" with grey liquid. Same types stack.
@@ -90,16 +118,29 @@ No woodcutting/mining. Out of scope: reading stars/nature, animal handling.
 - **Unique items** (floor-bound keys, weapons/armor with inscribed runes) carry their own data;
   everything else stacks.
 
-## Runes and spells
-- **Rune Reading:** reading a rune above your skill risks a mishap (backfire, curse, wrong spell,
-  shattered rune); chance depends on skill vs rune tier. The rune teacher reads safely for a fee.
-- **Rune Inscribing:** put a learned spell into an item's rune slot. Runes fit a weapon family
-  (staff spells, sword techniques) or armor.
+## Abilities, runes and inscription
+- **Abilities** (spells, sword techniques, passives) are definitions with: active or passive,
+  what they fit (a weapon family, armor, or any for curses), tier, cooldown, requirements.
+- **Runes are knowledge.** Reading a rune teaches its ability for this run ("known abilities").
+  Reading above your Rune Reading level risks a mishap; the rune teacher reads safely for a fee.
+  Reading doesn't consume the rune (sell it, or give it to a co-op friend).
+  Unread runes show as "Unread Rune" with their tier and what they fit, not the ability.
+- Other sources (NPCs, weapon-tree upgrades) can also teach abilities, never grant them directly.
+- **Abilities only work when inscribed** into a matching empty slot of a weapon or armor, at a
+  rune desk, paying **Rune Ink**. They belong to that item: a new weapon must be inscribed again.
+  Overwriting a slot loses it on that item, but you still know the ability.
+- **Rune Ink:** brewed at the cauldron (Potion Making XP), also sold in cities at a mark-up.
+  Cost per inscription = base by ability tier, reduced by Rune Inscribing skill (minimum 1).
+  Deeper biomes can provide better inks for higher-tier abilities later.
+- **Blind inscribing** an unread rune: costs ink and consumes the rune. Chance depends on
+  Rune Reading + Rune Inscribing vs tier. Outcomes: success (ability inscribed and now known),
+  rune shatters, backfire (damage or a negative status), or **cursed slot** (a harmful passive
+  until the rune teacher removes it for a fee).
 - **Slots** (each item definition states its active and passive counts):
   - Weapons: up to 2 active + 1 passive, never more passive than active.
   - Armor (one piece): up to 2 active + 3 passive, never more active than passive.
     Basic armor has 0 slots.
-- Max per character: 4 active spells (Q W weapon, E D armor) and 4 passives.
+- Max per character: 4 active abilities (Q W weapon, E D armor) and 4 passives.
 
 ## Exploration
 - **Map:** mini-map + full map (Space), from an explored-tiles bitmask per floor. Tiles are
@@ -151,7 +192,8 @@ spells) lives in code and is named by the definition. Definitions may move to `.
 | Monsters | 2 hostile + passive | 4 hostile + 1–2 passive |
 | Biomes | 2 | 2 |
 | Character / weapons | Wanderer / Sword + Staff | same |
-| Runes | 1–2 per weapon, 1 armor rune | 3 per weapon + 2–3 armor runes |
+| Runes | 1–2 per weapon, 1 armor rune, 1 curse | 3 per weapon + 2–3 armor runes |
+| Backpacks | basic, warrior's pack, magic pocket | + 1–2 more |
 | Consumables | a few potions (throw + identify) | 3 potions, 3 dishes, 2–3 gatherables per biome |
 | Armor | 1 light, 1 heavy | light + heavy, 2 tiers each |
 | NPCs | greeter, merchant, healer, rune teacher, tavern keeper | same |

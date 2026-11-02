@@ -21,5 +21,8 @@ Chests, locked doors and keys, and what drops where.
   death depth (leave a documented function).
 - Unit tests: loot determinism, key rules.
 
+## More loot
+- Runes (always found unread) and backpacks in loot tables, by depth tier.
+
 ## Done when
 Chests give deterministic loot, keys open exactly what they should, and nothing respawns on revisit.

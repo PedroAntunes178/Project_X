@@ -18,5 +18,9 @@ Turn gathered ingredients into potions (cauldron) and food (campfire).
   `SkillXpGained` (potion_making / cooking), and `PotionIdentified` for brewed potions.
 - **Demo:** a station and a player with starter ingredients.
 
+## Rune Ink
+- Add the Rune Ink recipe (`content::items::RUNE_INK`, a material) at the cauldron; it gives
+  Potion Making XP. The runes task spends it.
+
 ## Done when
 Recipes consume inputs, produce outputs, give XP, and brewing identifies the potion type.

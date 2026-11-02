@@ -30,6 +30,13 @@ A character you move by clicking, seen from an isometric camera that follows it.
   (find it by `Name` once the scene has spawned) and swap it when `Equipment` changes.
 - **Demo:** a hand-made `FloorGrid` with walls, starting in `InRun`.
 
+## Stats and weight
+- Also give the player `Stats::new(def.starting_stats)`.
+- Movement speed scales with effective Agility (formula from progression) and is multiplied by
+  `stats::ENCUMBERED_SPEED_MULTIPLIER` while the entity has `Encumbered`.
+- Moving while enemies are near sends `StatXpGained` (Agility); keep it small.
+- The I key (inventory window) belongs to the UI task, not here.
+
 ## Done when
 Clicking walks around walls, clicking a dummy enemy sends attack intents, keys send the right
 intents (log them), the camera follows.

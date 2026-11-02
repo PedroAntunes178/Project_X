@@ -49,6 +49,8 @@ pub struct CharacterDef {
     pub description: &'static str,
     pub max_health: f32,
     pub move_speed: f32,
+    /// Starting stat values, indexed by `Stat::index()`.
+    pub starting_stats: [u32; 5],
     pub model: ModelId,
 }
 

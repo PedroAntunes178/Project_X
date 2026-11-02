@@ -16,5 +16,8 @@ Buying, selling and identification in cities (and the hub).
 - Opened via a message/function the NPC task calls when the player picks "Trade".
 - Unit tests: stock determinism, prices, buy/sell gold math.
 
+## More stock
+- Rune Ink (mark-up compared to brewing), backpacks, and runes (sold unread).
+
 ## Done when
 Buying, selling and identification work with correct gold, and stock is stable per seed.

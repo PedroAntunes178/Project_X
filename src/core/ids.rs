@@ -87,6 +87,10 @@ content_id!(
     CharacterId
 );
 content_id!(
+    /// An ability (spell, technique or passive) that can be inscribed into equipment.
+    AbilityId
+);
+content_id!(
     /// A visual model. The `art` module turns it into a mesh (placeholder shapes now, glTF later).
     ModelId
 );

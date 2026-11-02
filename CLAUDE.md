@@ -19,7 +19,7 @@ When unsure, check the matching Bevy source and examples in
 ## Architecture
 - `src/lib.rs` registers every plugin (`GamePlugin`). `src/main.rs` only builds the app.
 - `src/core/`: shared contracts. States, content IDs and registries, components, messages,
-  tower plan, floor grid (walkability, line of sight, A*, fairness check), RNG, difficulty.
+  stats and requirements, abilities, tower plan, floor grid (walkability, line of sight, A*, fairness check), RNG, difficulty.
 - `src/content/`: the base game's content pack (definitions registered into registries).
   A DLC would be another pack. Each content file is owned by one task (table below).
 - `src/art/`: turns `Model(ModelId)` components into meshes. Gameplay code never creates meshes
@@ -52,13 +52,13 @@ Rules everyone follows:
 | 1 Camera + player | `camera/`, `player/` | `content/characters.rs` |
 | 2 Floor generation | `world_gen/` | `content/biomes.rs` |
 | 3 Foraging | `foraging/` | `content/gatherables.rs` (new) |
-| 4 Inventory + equipment | `inventory/` | armor section of `content/items.rs` |
+| 4 Inventory + equipment | `inventory/` | armor and backpacks sections of `content/items.rs` |
 | 5 Progression | `progression/` | `content/skills.rs` |
 | 6 Combat + abilities | `combat/` | weapons section of `content/items.rs` |
 | 7 Enemies + bosses | `enemies/` | `content/monsters.rs` |
-| 8 Crafting | `crafting/` | `content/food.rs` (new) |
+| 8 Crafting | `crafting/` | `content/food.rs` (new), Rune Ink in `content/items.rs` |
 | 9 UI | `ui/` | — |
-| 10 Runes + spells | `runes/` | `content/runes.rs` (new) |
+| 10 Runes + abilities | `runes/` | `content/abilities.rs`, runes section of `content/items.rs` |
 | 11 Persistence | `persistence/` | — |
 | 12 Bug report | `bug_report/` | — |
 | 13 NPCs + dialogue | `npcs/` | — |

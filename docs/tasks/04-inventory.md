@@ -23,5 +23,17 @@ Gameplay rules for `Inventory`, `Equipment` and `Gold`.
   with rune slots following the rules (`armor_slots_valid`).
 - **Demo:** keys to grant items/gold, equip, and print inventory.
 
+## Weight, backpacks and requirements
+- Total carried weight from `ItemDef::weight`. Capacity = `stats::carry_capacity(effective
+  Strength, backpack capacity)`. Above capacity add the `Encumbered` component; above
+  `ENCUMBERED_LIMIT` × capacity refuse new items (log; dropping on the ground is a bonus).
+- Backpack slot in `Equipment` (`ItemKind::Backpack { capacity }`).
+- Requirements are checked **continuously** against effective stats (`stats::requirements_met`).
+  Equipping is always allowed; an equipped item whose requirements aren't met is *inactive*:
+  no `stat_bonuses`, no backpack capacity, no `Weapon`/`Armor` values from it, and its abilities
+  don't work. Keep `Stats::gear` in sync with the active items' `stat_bonuses`.
+- Create weapon/armor instances with `ItemInstance::from_def` so inscription slots exist.
+- Unit tests: weight math, encumbrance thresholds, requirement switching on and off.
+
 ## Done when
 Tests cover stacking, capacity, uniques and removal; equipping updates `Weapon`/`Armor`.

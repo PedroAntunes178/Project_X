@@ -18,5 +18,18 @@ Learn-by-doing progression: XP messages raise skills, skills improve the charact
   wearing that class (listen to `DamageDealt`).
 - **Demo:** keys that grant XP to skills and print levels and bonuses.
 
+## Stats
+- `StatXpGained` → `Stats::trained` using `stats::stat_xp_to_next_point`, capped at `MAX_STAT`.
+  Diminishing returns per source (e.g. less XP from the same weak enemy over and over), and
+  `difficulty::xp_scale` where a source level exists.
+- Listen to `DamageDealt` yourself for Toughness (damage taken). Other modules send
+  `StatXpGained` for their actions (combat: Strength/Dexterity, runes/combat: Magic,
+  effects: Dexterity for throws, player: Agility).
+- Stat formulas (documented, tested): max health from Toughness, damage reduction from
+  Toughness, move/attack speed from Agility, melee damage from Strength, spell power and
+  cooldown reduction from Magic, accuracy/crits from Dexterity.
+- `rune_ink_cost(ability_tier, rune_inscribing_level) -> u32` (minimum 1) and
+  `blind_inscribe_chances(tier, rune_reading, rune_inscribing)`.
+
 ## Done when
 Tests pass for the curve, multi-level-ups and bonus formulas; level-ups fire messages.

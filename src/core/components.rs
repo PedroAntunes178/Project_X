@@ -95,3 +95,8 @@ pub struct MoveSpeed(pub f32);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
 #[require(Transform, Visibility)]
 pub struct Model(pub ModelId);
+
+/// Carrying more than the carry capacity. Set by the `inventory` module; movement multiplies
+/// speed by `stats::ENCUMBERED_SPEED_MULTIPLIER` while it's present.
+#[derive(Component, Debug, Clone, Copy, Default, Reflect)]
+pub struct Encumbered;
