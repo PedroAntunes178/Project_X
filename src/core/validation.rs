@@ -4,15 +4,16 @@
 use bevy::prelude::*;
 
 use super::abilities::{AbilityDef, AbilityFits};
-use super::biomes::BiomeDef;
+use super::biomes::{BiomeDef, GatherableDef, Habitat};
 use super::ids::{ItemId, ModelId};
 use super::items::{ItemDef, ItemKind, armor_slots_valid, weapon_slots_valid};
 use super::models::ModelDef;
-use super::monsters::{CharacterDef, MonsterDef};
+use super::monsters::{CharacterDef, MonsterDef, MonsterRank, monsters_for};
 use super::registry::Registry;
 use super::skills::{SkillCategory, SkillDef};
 use super::stats::Requirement;
-use super::status::{Effect, StatusDef};
+use super::status::{Effect, StatusBehavior, StatusDef};
+use super::tower::TOTAL_FLOORS;
 
 /// Returns every problem found in the registered content (empty = all good).
 pub fn validate_content(world: &World) -> Vec<String> {
@@ -25,6 +26,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
     let characters = world.resource::<Registry<CharacterDef>>();
     let models = world.resource::<Registry<ModelDef>>();
     let abilities = world.resource::<Registry<AbilityDef>>();
+    let gatherables = world.resource::<Registry<GatherableDef>>();
 
     let check_model = |owner: &str, model: ModelId, errors: &mut Vec<String>| {
         if !models.contains(model) {
@@ -99,6 +101,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
             ItemKind::Potion(potion) => {
                 check_effects(&owner, potion.drink, &mut errors);
                 check_effects(&owner, potion.thrown, &mut errors);
+                check_effects(&owner, potion.coating, &mut errors);
             }
             ItemKind::Food { effects }
             | ItemKind::Tool { effects, .. }
@@ -106,6 +109,19 @@ pub fn validate_content(world: &World) -> Vec<String> {
                 check_effects(&owner, effects, &mut errors);
             }
             ItemKind::Material | ItemKind::Ingredient | ItemKind::Key(_) => {}
+        }
+    }
+
+    for status in statuses.iter() {
+        if let StatusBehavior::OnHitApply {
+            status: applied, ..
+        } = status.behavior
+            && !statuses.contains(applied)
+        {
+            errors.push(format!(
+                "status {}: applies unknown status {applied}",
+                status.id
+            ));
         }
     }
 
@@ -136,22 +152,41 @@ pub fn validate_content(world: &World) -> Vec<String> {
         }
     }
 
-    for biome in biomes.iter() {
-        let owner = format!("biome {}", biome.id);
-        for band in biome.bands {
-            for (monster, _) in band.monsters {
-                if !monsters.contains(*monster) {
-                    errors.push(format!("{owner}: unknown monster {monster}"));
-                }
+    let check_habitats = |owner: &str, habitats: &[Habitat], errors: &mut Vec<String>| {
+        for habitat in habitats {
+            if !biomes.contains(habitat.biome) {
+                errors.push(format!("{owner}: lives in unknown biome {}", habitat.biome));
             }
-            for (item, _) in band.gatherables {
-                match items.get(*item).map(|def| &def.kind) {
-                    Some(ItemKind::Ingredient) => {}
-                    Some(_) => {
-                        errors.push(format!("{owner}: gatherable {item} is not an ingredient"))
-                    }
-                    None => errors.push(format!("{owner}: unknown item {item}")),
-                }
+        }
+    };
+    for monster in monsters.iter() {
+        check_habitats(
+            &format!("monster {}", monster.id),
+            monster.habitats,
+            &mut errors,
+        );
+    }
+    for gatherable in gatherables.iter() {
+        let owner = format!("gatherable {}", gatherable.item);
+        check_habitats(&owner, gatherable.habitats, &mut errors);
+        check_model(&owner, gatherable.model, &mut errors);
+        match items.get(gatherable.item).map(|def| &def.kind) {
+            Some(ItemKind::Ingredient) => {}
+            Some(_) => errors.push(format!("{owner}: item is not an ingredient")),
+            None => errors.push(format!("{owner}: unknown item")),
+        }
+    }
+
+    // Every biome needs at least one normal monster on every floor it can appear on.
+    for biome in biomes.iter().filter(|b| !b.arena_only) {
+        let last = biome.max_depth.unwrap_or(TOTAL_FLOORS).min(TOTAL_FLOORS);
+        for depth in biome.min_depth.max(1)..=last {
+            if monsters_for(monsters, biome.id, depth, &[MonsterRank::Normal]).is_empty() {
+                errors.push(format!(
+                    "biome {}: no monsters live there on floor {depth}",
+                    biome.id
+                ));
+                break;
             }
         }
     }

@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::abilities::{ARCANE_BOLT, POWER_STRIKE, STONESKIN};
 use super::skills::{STAFF, SWORD};
-use super::statuses::FROZEN;
+use super::statuses::{FROZEN, POISON, POISONED_BLADE};
 use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::*;
 use crate::core::models::{ModelDef, PlaceholderShape};
@@ -22,6 +22,7 @@ pub const IRON_KEY: ItemId = ItemId("iron_key");
 pub const GOLD_KEY: ItemId = ItemId("gold_key");
 pub const HEALING_POTION: ItemId = ItemId("healing_potion");
 pub const FREEZING_POTION: ItemId = ItemId("freezing_potion");
+pub const SPOILED_BREW: ItemId = ItemId("spoiled_brew");
 pub const RETURNING_FEATHER: ItemId = ItemId("returning_feather");
 pub const CARTOGRAPHERS_SCROLL: ItemId = ItemId("cartographers_scroll");
 pub const PAST_KNOWLEDGE_ORB: ItemId = ItemId("past_knowledge_orb");
@@ -304,6 +305,7 @@ pub fn register(app: &mut App) {
                 drink: &[Effect::Heal(40.0)],
                 thrown: &[Effect::Heal(25.0)],
                 splash_radius: 2.0,
+                coating: &[],
             }),
         ),
     );
@@ -322,13 +324,51 @@ pub fn register(app: &mut App) {
                     status: FROZEN,
                     seconds: 3.0,
                     potency: 1.0,
+                    charges: None,
                 }],
                 thrown: &[Effect::ApplyStatus {
                     status: FROZEN,
                     seconds: 4.0,
                     potency: 1.0,
+                    charges: None,
                 }],
                 splash_radius: 2.5,
+                coating: &[],
+            }),
+        ),
+    );
+    // What a failed brew turns into (owned by crafting, task 8): a weak poison that can be
+    // thrown, used to coat a weapon, or sold for a few coins.
+    add(
+        app,
+        bottle,
+        Color::srgb(0.35, 0.4, 0.15),
+        item(
+            SPOILED_BREW,
+            "Spoiled Brew",
+            10,
+            3,
+            ItemKind::Potion(PotionInfo {
+                color: Color::srgb(0.35, 0.4, 0.15),
+                drink: &[Effect::ApplyStatus {
+                    status: POISON,
+                    seconds: 6.0,
+                    potency: 2.0,
+                    charges: None,
+                }],
+                thrown: &[Effect::ApplyStatus {
+                    status: POISON,
+                    seconds: 5.0,
+                    potency: 1.5,
+                    charges: None,
+                }],
+                splash_radius: 1.5,
+                coating: &[Effect::ApplyStatus {
+                    status: POISONED_BLADE,
+                    seconds: 120.0,
+                    potency: 1.0,
+                    charges: Some(5),
+                }],
             }),
         ),
     );

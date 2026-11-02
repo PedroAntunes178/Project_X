@@ -33,6 +33,14 @@ One system for every buff and debuff, and for using items: drink, eat, throw, us
 - Add a strength potion (or food) to the M1 content to demonstrate it.
 - Throwing sends `StatXpGained` (Dexterity).
 
+## Poison, charges and coating
+- Status DoT damage sends `DamageDealt { kind: DamageKind::Status, .. }`.
+- `ActiveStatus::charges`: hit-based statuses end at 0 charges (or when time runs out).
+- `StatusBehavior::OnHitApply`: on each `DamageDealt` of kind `Attack` whose source has such a
+  status, apply the listed status to the target and use up one charge.
+- `CoatWeaponIntent`: apply the potion's `coating` effects to the user (e.g. Poisoned Blade,
+  5 charges), then write `ItemConsumed`. Potions with an empty `coating` can't be used this way.
+
 ## Done when
 Statuses tick and expire, drinking and throwing apply the right effects and identify potions,
 the feather channel works and can be interrupted.

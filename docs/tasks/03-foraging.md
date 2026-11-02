@@ -10,8 +10,8 @@ Biome plants (herbs, berries, mushrooms) that the player gathers with one click.
 ## Requirements
 - Ingredient items (`ItemKind::Ingredient`) with placeholder models: 2–3 per M1 biome, e.g.
   Verdant Ruins: moss herb, sunberry; Frost Caverns: frost berry, pale cap mushroom.
-  Add them to the biome bands in `content/biomes.rs` only via a note to task 2 (or a PR comment);
-  your file exports the IDs.
+  Register a `GatherableDef` for each (item, plant model, habitats: which biomes, from which
+  depth, how common) in your `content/gatherables.rs`.
 - On `FloorGenerated`, spawn an entity per `SpawnKind::Gatherable` spawn that isn't in
   `FloorMemory::used_spawns`: `Gatherable`, `Interactable`, `Model`, `SpawnIndex`, `GridPos`.
 - On `InteractIntent` targeting a gatherable within range: write `ItemGained` (amount bonus from

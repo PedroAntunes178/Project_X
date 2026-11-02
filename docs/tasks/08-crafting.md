@@ -29,5 +29,10 @@ Turn gathered ingredients into potions (cauldron) and food (campfire).
 - Put `ModalWindow` on your recipe window's root. Don't open it while a hostile is within
   `STATION_HOSTILE_RADIUS` (show "You can't do that with enemies near").
 
+## Failed brews
+- Brewing rolls `brew_failure_chance` (progression). On failure the ingredients are used up and
+  the output is `content::items::SPOILED_BREW` instead, with a clear message ("The brew turns
+  murky…"). Write `PotionIdentified` for the Spoiled Brew too: you know what you made.
+
 ## Done when
 Recipes consume inputs, produce outputs, give XP, and brewing identifies the potion type.

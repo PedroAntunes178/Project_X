@@ -31,5 +31,8 @@ Learn-by-doing progression: XP messages raise skills, skills improve the charact
 - `rune_ink_cost(ability_tier, rune_inscribing_level) -> u32` (minimum 1) and
   `blind_inscribe_chances(tier, rune_reading, rune_inscribing)`.
 
+## Brewing
+- `brew_failure_chance(potion_making_level, recipe_tier) -> f32` (documented, tested).
+
 ## Done when
 Tests pass for the curve, multi-level-ups and bonus formulas; level-ups fire messages.

@@ -76,6 +76,14 @@ pub struct ThrowItemIntent {
     pub target: Vec3,
 }
 
+/// Coat the equipped weapon with a potion (e.g. a Spoiled Brew -> Poisoned Blade).
+/// Only potions with a non-empty `PotionInfo::coating` can be used this way.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct CoatWeaponIntent {
+    pub user: Entity,
+    pub item: ItemId,
+}
+
 /// Pause or resume. Any player can pause; in co-op it pauses everyone.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct PauseRequested {
@@ -89,7 +97,21 @@ pub struct ApplyStatus {
     pub status: StatusId,
     pub seconds: f32,
     pub potency: f32,
+    /// `Some(n)` for hit-based statuses (weapon coatings): the status ends after `n` hits.
+    pub charges: Option<u32>,
     pub source: Option<Entity>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DamageKind {
+    /// A basic weapon attack. Triggers on-hit statuses (weapon coatings).
+    Attack,
+    /// An inscribed ability.
+    Ability,
+    /// A thrown item.
+    Thrown,
+    /// Damage over time from a status (burning, poison).
+    Status,
 }
 
 /// `target` lost `amount` health (already applied to its `Health`).
@@ -98,6 +120,7 @@ pub struct DamageDealt {
     pub source: Option<Entity>,
     pub target: Entity,
     pub amount: f32,
+    pub kind: DamageKind,
 }
 
 /// `entity` reached 0 health. Sent before it is despawned.

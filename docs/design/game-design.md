@@ -3,7 +3,7 @@
 The single source of truth for *what* the game is. Task briefs in `docs/tasks/` describe *how*
 each piece gets built. When they disagree, this document wins; flag the conflict.
 
-Inspirations: Albion Online, Pixel Dungeon, Tower of God, Danmachi.
+Inspirations: Albion Online, Pixel Dungeon, Hades, Tower of God, Danmachi.
 
 ## Core idea
 Descend an inverted tower of randomly generated floors as an adventurer: gather, brew, cook,
@@ -25,10 +25,19 @@ potion appearances.
   - **Streaks:** a biome lasts 1–3 floors before a new one is rolled.
   - **Depth limits:** some biomes only appear within a range of floors.
   - **Depth changes contents, not the biome:** monsters, item rarity/strength, gatherables,
-    hazards, via depth bands in the biome definition.
-- **Bosses and mini-bosses:** random per boss floor, no repeats in a run until the pool runs out.
+    hazards.
+- **Habitats:** monsters and gatherable plants declare where they live (biome, from which
+  depth, how common). A floor spawns only what lives in its biome at its depth, so a mermaid
+  never shows up in a volcano. Declaring it on the monster (not the biome) lets a DLC add
+  creatures to existing biomes.
+- **Bosses and mini-bosses:** the boss is picked first (random, no repeats in a run until the
+  pool runs out), among those with a habitat allowed at that depth; the floor then takes one of
+  the boss's biomes. A mini-boss next to a boss prefers the boss's biome. If no boss fits, any
+  boss is used in a neutral **Tower Arena**.
   Behaviour follows the **boss slot** (1st boss = basic moveset, 2nd = advanced...);
-  stats follow the exact floor. The arena uses the floor's biome.
+  stats follow the exact floor.
+- **Foreshadowing:** a boss floor doesn't look displaced: its biome starts 1–2 floors earlier,
+  so the boss ends a 2–3 floor streak.
 - **Boss warnings:** stairs down to a boss floor look ominous; the tavern hints roughly where the
   boss waits.
 - **Cities (safe zones, save points):** take the biome of the floor below them. Contain:
@@ -105,7 +114,11 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
   each with its own tunable chance (start ~15%), preferring side rooms and secret rooms.
   Field stations are slightly worse: +1 Rune Ink per inscription, riskier blind inscribing,
   and half the crafting XP. Campfires can appear anywhere.
-- **Potions** (cauldron): strong, instant. **Food** (campfire, anywhere; also sold in
+- **Potions** (cauldron): strong, instant. Brewing can fail (Potion Making vs recipe tier);
+  a failed brew becomes a **Spoiled Brew**, a weak poison you know you made: throw it, coat your
+  weapon with it, sell it, or (unwisely) drink it.
+- **Weapon coating:** some potions can coat your weapon instead of being drunk or thrown.
+  A Spoiled Brew gives "Poisoned Blade": your next 5 weapon hits poison the target. **Food** (campfire, anywhere; also sold in
   taverns): long, mild buffs.
 - **Unidentified potions:** shown as "Unknown Potion" with grey liquid. Same types stack.
   Each run, bottle shapes are shuffled among potion types, so unknown types can be told apart.

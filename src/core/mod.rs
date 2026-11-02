@@ -29,7 +29,7 @@ use bevy::prelude::*;
 use rand::seq::SliceRandom;
 
 use abilities::AbilityDef;
-use biomes::BiomeDef;
+use biomes::{BiomeDef, GatherableDef};
 use components::ModalWindow;
 use grid::{FloorGenerator, validate_floor};
 use ids::CharacterId;
@@ -61,6 +61,7 @@ impl Plugin for CorePlugin {
             .init_resource::<Registry<StatusDef>>()
             .init_resource::<Registry<MonsterDef>>()
             .init_resource::<Registry<BiomeDef>>()
+            .init_resource::<Registry<GatherableDef>>()
             .init_resource::<Registry<CharacterDef>>()
             .init_resource::<Registry<ModelDef>>()
             .add_message::<MoveToIntent>()
@@ -69,6 +70,7 @@ impl Plugin for CorePlugin {
             .add_message::<InteractIntent>()
             .add_message::<UseItemIntent>()
             .add_message::<ThrowItemIntent>()
+            .add_message::<CoatWeaponIntent>()
             .add_message::<PauseRequested>()
             .add_message::<ApplyStatus>()
             .add_message::<DamageDealt>()
@@ -170,7 +172,7 @@ fn build_run_unchecked(world: &World, seed: u64) -> RunState {
         monsters
             .iter()
             .filter(|m| m.rank == rank)
-            .map(|m| m.id)
+            .map(|m| (m.id, m.habitats))
             .collect::<Vec<_>>()
     };
     let plan = generate_plan(

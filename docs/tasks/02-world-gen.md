@@ -15,7 +15,8 @@ Build every floor of the tower from the seed and the run's `TowerPlan`.
   - **Hub (0):** fixed hand-made layout: greeter NPC, cauldron, rune desk, campfire, a few
     passive critters, stairs (`Stairs` needs the Tower Key; chests task handles the lock).
   - **Normal / MiniBoss:** rooms and corridors (or caves), size from `difficulty::floor_size`.
-    Spawns from the floor biome's `BiomeBand` at this depth: monsters, gatherables, chests.
+    Spawns from habitats: `core::monsters::monsters_for(registry, biome, depth, ranks)` and
+    `core::biomes::gatherables_for(...)` give weighted spawn tables; plus chests.
     Optional **secret rooms** (`Tile::SecretWall` entrance) and **locked rooms**
     (`Tile::LockedDoor` + an Iron Key spawn elsewhere). Mini-boss floors spawn the plan's boss.
   - **City:** hand-made template(s) with random stall placement: NPC spawns (`"merchant"`,
@@ -28,7 +29,9 @@ Build every floor of the tower from the seed and the run's `TowerPlan`.
   despawn the old floor, update `RunState.depth` (and `last_city` on cities), generate, insert
   the `FloorGrid` resource, spawn tile meshes (biome colors) and `Stairs`, apply `FloorMemory`
   (opened doors/secrets), then write `FloorGenerated`.
-- Add 1–2 more biomes or bands as needed for M1 (2 biomes total).
+- Biome definitions only describe looks and depth limits; what lives there comes from
+  habitats. The plan already picks each boss floor's biome (boss's habitat, or the
+  `arena_only` Tower Arena) and foreshadows it on the floors before.
 - **Demo:** top-down view; `R` = new seed, `N` = next floor, shows floor kind + biome.
 
 ## Stations

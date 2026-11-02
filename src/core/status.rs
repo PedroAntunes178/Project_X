@@ -26,6 +26,13 @@ pub enum StatusBehavior {
     DamageDealt,
     /// Adds `potency` to a stat while active (e.g. a strength potion). Counts for requirements.
     StatBoost(Stat),
+    /// Each hit the bearer lands applies `status` to the target and uses up one charge
+    /// (e.g. "Poisoned Blade" from coating a weapon).
+    OnHitApply {
+        status: StatusId,
+        seconds: f32,
+        potency: f32,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -50,6 +57,8 @@ pub struct ActiveStatus {
     pub status: StatusId,
     pub remaining_secs: f32,
     pub potency: f32,
+    /// For hit-based statuses: uses left. The status ends at 0 or when time runs out.
+    pub charges: Option<u32>,
 }
 
 /// Statuses currently affecting an entity.
@@ -73,6 +82,8 @@ pub enum Effect {
         status: StatusId,
         seconds: f32,
         potency: f32,
+        /// `Some(n)` for hit-based statuses (weapon coatings).
+        charges: Option<u32>,
     },
     /// Reveals the whole floor on the map, including secret entrances (Cartographer's Scroll).
     RevealFloor,

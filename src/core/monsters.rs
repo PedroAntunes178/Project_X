@@ -1,9 +1,10 @@
 //! Monster and character definitions.
 
+use super::biomes::{Habitat, habitat_weight};
 use super::components::Faction;
-use super::ids::{CharacterId, ItemId, ModelId, MonsterId};
+use super::ids::{BiomeId, CharacterId, ItemId, ModelId, MonsterId};
 use super::items::WeaponStats;
-use super::registry::Definition;
+use super::registry::{Definition, Registry};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MonsterRank {
@@ -30,6 +31,8 @@ pub struct MonsterDef {
     /// `"melee_chaser"`, `"stone_warden"`). Bosses use their own behaviour, which reads the
     /// boss slot (1st boss, 2nd boss...) to pick its moveset.
     pub behavior: &'static str,
+    /// Where it lives. Bosses also decide their boss floor's biome from these.
+    pub habitats: &'static [Habitat],
     /// Items this monster can drop (the `chests`/loot module decides chances).
     pub drops: &'static [ItemId],
     pub model: ModelId,
@@ -40,6 +43,20 @@ impl Definition for MonsterDef {
     fn id(&self) -> MonsterId {
         self.id
     }
+}
+
+/// Spawn table for monsters of `ranks` on a floor: `(monster, weight)` in registry order.
+pub fn monsters_for(
+    registry: &Registry<MonsterDef>,
+    biome: BiomeId,
+    depth: u32,
+    ranks: &[MonsterRank],
+) -> Vec<(MonsterId, u32)> {
+    registry
+        .iter()
+        .filter(|m| ranks.contains(&m.rank))
+        .filter_map(|m| habitat_weight(m.habitats, biome, depth).map(|w| (m.id, w)))
+        .collect()
 }
 
 #[derive(Debug, Clone)]

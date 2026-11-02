@@ -82,6 +82,8 @@ pub struct PotionInfo {
     /// Applied to everything in `splash_radius` where the potion shatters.
     pub thrown: &'static [Effect],
     pub splash_radius: f32,
+    /// Applied to the user when coating their weapon with it. Empty = can't be used as a coating.
+    pub coating: &'static [Effect],
 }
 
 /// Name shown for potions the player hasn't identified yet in this run.

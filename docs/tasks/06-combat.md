@@ -31,6 +31,11 @@ Real-time combat for players and monsters, driven by intents.
   ability is unavailable (the UI greys it out). Same for passives.
 - Send `StatXpGained`: Strength for melee hits, Dexterity for projectile hits, Magic for casts.
 
+## Damage kinds
+- Set `DamageDealt::kind` (`Attack` for basic attacks, `Ability`, `Thrown`). On-hit statuses
+  like Poisoned Blade are handled by the effects module from `Attack` hits; combat doesn't need
+  to know about them.
+
 ## Done when
 Both weapons hit, respect cooldowns and factions, kill targets, emit the right messages; a test
 spell can be cast with Q.

@@ -9,7 +9,10 @@ Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with
 ## Requirements
 - M1 content: 1 passive critter (hub/wildlife, drops a material), 2 hostile monsters (one per
   biome), the Rat King mini-boss and the Stone Warden boss (replace placeholders freely).
-  Add their monsters to the biome bands via a note to task 2.
+  Every monster declares its `habitats` (biome, from depth, weight). Bosses' habitats also decide
+  their boss floor's biome. Placeholders exist (Moss Hare, Moss Crawler, Frost Wisp, Rat King,
+  Stone Warden): replace or extend them. Validation requires at least one normal monster in
+  every biome on every floor it can appear on.
 - On `FloorGenerated`, spawn every `SpawnKind::Monster`: `Model`, `Faction`, `Health`/`Level`
   scaled with `difficulty::monster_level`/`monster_stat_scale`, `Weapon(def.attack)`,
   `MoveSpeed`, `StatusEffects`, `DespawnOnExit(AppState::InRun)`.
