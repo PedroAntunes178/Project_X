@@ -37,12 +37,21 @@ impl Tile {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
 pub enum StationKind {
-    /// Potion making (hub and cities).
+    /// Potion making.
     Cauldron,
-    /// Cooking (anywhere).
+    /// Cooking (can appear anywhere).
     Campfire,
-    /// Rune inscribing (hub and cities).
+    /// Rune inscribing.
     RuneDesk,
+}
+
+/// City stations (hub and cities, always there) are better than field stations found on some
+/// normal floors (an "ancient rune stone", an "abandoned cauldron").
+/// See `difficulty::FIELD_*` for the chances and penalties.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
+pub enum StationQuality {
+    City,
+    Field,
 }
 
 /// What `world_gen` wants spawned on a tile. Other modules spawn the actual entities.
@@ -58,7 +67,10 @@ pub enum SpawnKind {
     Monster(MonsterId),
     /// NPC by name, e.g. `"greeter"`, `"merchant"`, `"healer"`.
     Npc(&'static str),
-    Station(StationKind),
+    Station {
+        kind: StationKind,
+        quality: StationQuality,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Reflect)]

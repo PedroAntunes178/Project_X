@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::grid::{StationKind, StationQuality};
 use super::ids::{ItemId, ModelId};
 use super::items::WeaponStats;
 
@@ -100,3 +101,19 @@ pub struct Model(pub ModelId);
 /// speed by `stats::ENCUMBERED_SPEED_MULTIPLIER` while it's present.
 #[derive(Component, Debug, Clone, Copy, Default, Reflect)]
 pub struct Encumbered;
+
+/// A crafting station entity (cauldron, campfire, rune desk / rune stone).
+/// Station windows can't be opened while a hostile is within `STATION_HOSTILE_RADIUS`.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub struct Station {
+    pub kind: StationKind,
+    pub quality: StationQuality,
+}
+
+/// Station windows are blocked while a hostile is closer than this (world units).
+pub const STATION_HOSTILE_RADIUS: f32 = 8.0;
+
+/// Put this on the root entity of every window (inventory, crafting, shop, dialogue, map...).
+/// In single-player, the game freezes while any `ModalWindow` exists; in co-op it doesn't.
+#[derive(Component, Debug, Clone, Copy, Default, Reflect)]
+pub struct ModalWindow;

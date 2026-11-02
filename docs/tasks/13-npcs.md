@@ -21,5 +21,8 @@ Talkable NPCs, starting with the floor-0 greeter who frames the whole run.
   dialogue + actions. Food/drink selling goes through the merchants task's shop.
 - **Demo:** floor-0 mock with the greeter and other NPCs.
 
+## Windows
+- The dialogue box gets `ModalWindow` (freezes single-player, not co-op).
+
 ## Done when
 Both greeter paths end with a weapon and the Tower Key; other NPCs talk and perform their actions.

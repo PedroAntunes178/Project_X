@@ -36,7 +36,9 @@ Rules everyone follows:
   never `rand::rng()`. Floor layouts must depend only on the seed, never on player actions.
 - All depth-based balance numbers live in `core/difficulty.rs`.
 - Gameplay systems run only when `in_state(PauseState::Running)`; spawn run entities with
-  `DespawnOnExit(AppState::InRun)`.
+  `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
+  `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
+  then freezes in single-player and keeps running in co-op).
 - No physics crate: movement is grid-based (`FloorGrid`), hits use distance checks.
 
 ## Rules for task agents

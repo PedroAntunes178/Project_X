@@ -12,7 +12,9 @@ Turn gathered ingredients into potions (cauldron) and food (campfire).
   registered from this module. M1: 2–3 potion recipes, 2 food recipes (ingredients from task 3).
 - Food items (`ItemKind::Food`) with long, mild status effects (e.g. "well fed": heal over time).
   Add statuses you need via a note to task 17, or reuse existing ones.
-- On `FloorGenerated`, spawn `SpawnKind::Station` entities (`Model`, `Interactable`).
+- On `FloorGenerated`, spawn `SpawnKind::Station { kind: Cauldron | Campfire, quality }`
+  entities (`Station`, `Model`, `Interactable`). Field-quality cauldrons ("abandoned cauldron")
+  give `difficulty::FIELD_STATION_XP_MULTIPLIER` XP.
   `InteractIntent` on a station opens a simple recipe list (UI inside this module is fine).
 - Crafting: pure `can_craft` / `craft` functions (unit tested), then `ItemGained` for the output,
   `SkillXpGained` (potion_making / cooking), and `PotionIdentified` for brewed potions.
@@ -21,6 +23,10 @@ Turn gathered ingredients into potions (cauldron) and food (campfire).
 ## Rune Ink
 - Add the Rune Ink recipe (`content::items::RUNE_INK`, a material) at the cauldron; it gives
   Potion Making XP. The runes task spends it.
+
+## Windows
+- Put `ModalWindow` on your recipe window's root. Don't open it while a hostile is within
+  `STATION_HOSTILE_RADIUS` (show "You can't do that with enemies near").
 
 ## Done when
 Recipes consume inputs, produce outputs, give XP, and brewing identifies the potion type.

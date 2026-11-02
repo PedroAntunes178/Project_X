@@ -17,7 +17,11 @@ Runes teach abilities; abilities work only when inscribed into equipment with Ru
   Mishaps: backfire damage, a negative status, or the rune shatters. Success: the ability is
   learned; the rune is **not** consumed. Expose a safe-reading function/message for the rune
   teacher NPC (task 13), who charges a fee.
-- **Inscribing** at a rune desk (`SpawnKind::Station(RuneDesk)`, `InteractIntent`): choose a known
+- **Stations:** spawn `SpawnKind::Station { kind: RuneDesk, quality }` entities (`Station`,
+  `Model`, `Interactable`). Field quality = "ancient rune stone": `FIELD_EXTRA_INK` more ink,
+  `FIELD_BLIND_INSCRIBE_RISK` extra blind failure chance, `FIELD_STATION_XP_MULTIPLIER` XP.
+  Windows get `ModalWindow` and are blocked with a hostile within `STATION_HOSTILE_RADIUS`.
+- **Inscribing** at a rune desk/stone (`InteractIntent`): choose a known
   ability and an empty matching slot (`AbilityFits`, active/passive kind) on the equipped weapon
   or armor; pay `rune_ink_cost(tier, Rune Inscribing level)` Rune Ink; write
   `Inscription::Ability` into the `ItemInstance`; Rune Inscribing XP. Overwriting a slot is

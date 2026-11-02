@@ -26,10 +26,14 @@ pub enum AppState {
     RunOver,
 }
 
-/// Paused or not, only exists while in `AppState::InRun`.
+/// Whether the game simulation is running. Only exists while in `AppState::InRun`.
 ///
 /// This is a *sub-state*: Bevy creates it when entering `InRun` and removes it on exit.
-/// Entering `Paused` also pauses `Time<Virtual>`, so gameplay timers stop.
+/// `core` sets it; don't set it yourself:
+/// - `Paused`: someone opened the pause menu (`PauseRequested`). In co-op, everyone sees it.
+/// - `Frozen`: single-player only, a window with `ModalWindow` is open (inventory, crafting...).
+///
+/// In both cases `Time<Virtual>` is paused, so gameplay timers and the run timer stop.
 /// Use `.run_if(in_state(PauseState::Running))` on gameplay systems.
 #[derive(SubStates, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[source(AppState = AppState::InRun)]
@@ -37,7 +41,20 @@ pub enum PauseState {
     #[default]
     Running,
     Paused,
+    Frozen,
 }
+
+/// Single-player or co-op. Decides whether open windows freeze the game.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default, Reflect)]
+pub enum GameMode {
+    #[default]
+    SinglePlayer,
+    Coop,
+}
+
+/// Whether the pause menu is open (set from `PauseRequested`, reset at the start of each run).
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct PauseMenuOpen(pub bool);
 
 /// Everything that defines the current run. Saved on every floor entry.
 #[derive(Resource, Debug, Clone, Reflect, Serialize, Deserialize)]

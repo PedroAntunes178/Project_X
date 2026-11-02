@@ -21,6 +21,9 @@ Players reveal floors as they explore; the map remembers; secrets stay hidden un
   `Floor` in the `FloorGrid`).
 - **Demo:** a generated or hand-made floor with a secret room.
 
+## Windows
+- The full map gets `ModalWindow`; the mini-map doesn't.
+
 ## Done when
 Exploring reveals the map, revisiting a floor shows the remembered map, secrets stay invisible
 until found or revealed.

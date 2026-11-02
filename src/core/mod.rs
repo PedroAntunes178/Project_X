@@ -30,6 +30,7 @@ use rand::seq::SliceRandom;
 
 use abilities::AbilityDef;
 use biomes::BiomeDef;
+use components::ModalWindow;
 use grid::{FloorGenerator, validate_floor};
 use ids::CharacterId;
 use items::{BottleShape, ItemDef, ItemKind, PotionKnowledge};
@@ -40,7 +41,7 @@ use registry::Registry;
 use rng::{RunRng, initial_seed};
 use settings::Settings;
 use skills::SkillDef;
-use states::{AppState, PauseState, RunState};
+use states::{AppState, GameMode, PauseMenuOpen, PauseState, RunState};
 use status::StatusDef;
 use tower::{TOTAL_FLOORS, generate_plan, validate_plan};
 
@@ -51,6 +52,8 @@ impl Plugin for CorePlugin {
         app.init_state::<AppState>()
             .add_sub_state::<PauseState>()
             .init_resource::<Settings>()
+            .init_resource::<GameMode>()
+            .init_resource::<PauseMenuOpen>()
             // Registries exist even when empty, so systems can always read them.
             .init_resource::<Registry<ItemDef>>()
             .init_resource::<Registry<SkillDef>>()
@@ -88,16 +91,19 @@ impl Plugin for CorePlugin {
             )
             .add_systems(OnEnter(AppState::CharacterSelect), start_new_run)
             .add_systems(
+                OnEnter(AppState::InRun),
+                |mut menu: ResMut<PauseMenuOpen>| menu.0 = false,
+            )
+            .add_systems(
                 Update,
-                apply_pause_requests.run_if(in_state(AppState::InRun)),
+                (update_pause_state, sync_virtual_time)
+                    .chain()
+                    .run_if(in_state(AppState::InRun)),
             )
             .add_systems(Update, tick_run_time.run_if(in_state(PauseState::Running)))
+            // Leaving a run (e.g. "save & quit" from the pause menu) must not leave time paused.
             .add_systems(
-                OnEnter(PauseState::Paused),
-                |mut time: ResMut<Time<Virtual>>| time.pause(),
-            )
-            .add_systems(
-                OnExit(PauseState::Paused),
+                OnExit(AppState::InRun),
                 |mut time: ResMut<Time<Virtual>>| time.unpause(),
             );
     }
@@ -204,20 +210,100 @@ fn build_run_unchecked(world: &World, seed: u64) -> RunState {
     )
 }
 
-fn apply_pause_requests(
+/// Decides between `Running`, `Paused` (pause menu) and `Frozen` (single-player window open).
+fn update_pause_state(
     mut requests: MessageReader<PauseRequested>,
+    mut menu: ResMut<PauseMenuOpen>,
+    mode: Res<GameMode>,
+    windows: Query<(), With<ModalWindow>>,
+    state: Option<Res<State<PauseState>>>,
     mut next: ResMut<NextState<PauseState>>,
 ) {
     if let Some(request) = requests.read().last() {
-        next.set(if request.paused {
-            PauseState::Paused
-        } else {
-            PauseState::Running
-        });
+        menu.0 = request.paused;
+    }
+    let desired = if menu.0 {
+        PauseState::Paused
+    } else if *mode == GameMode::SinglePlayer && !windows.is_empty() {
+        PauseState::Frozen
+    } else {
+        PauseState::Running
+    };
+    if state.is_some_and(|s| *s.get() != desired) {
+        next.set(desired);
+    }
+}
+
+/// Stops gameplay time whenever the game isn't `Running`.
+fn sync_virtual_time(state: Option<Res<State<PauseState>>>, mut time: ResMut<Time<Virtual>>) {
+    let running = state.is_none_or(|s| *s.get() == PauseState::Running);
+    if running && time.is_paused() {
+        time.unpause();
+    } else if !running && !time.is_paused() {
+        time.pause();
     }
 }
 
 /// Run time for the leaderboard. Uses virtual time, which stops while paused.
 fn tick_run_time(time: Res<Time>, mut run: ResMut<RunState>) {
     run.elapsed_secs += time.delta_secs();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::BaseContentPlugin;
+
+    fn app_in_run(mode: GameMode) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .add_plugins((CorePlugin, BaseContentPlugin))
+            .insert_resource(mode)
+            .insert_state(AppState::InRun);
+        app.update();
+        app
+    }
+
+    fn pause_state(app: &App) -> PauseState {
+        *app.world().resource::<State<PauseState>>().get()
+    }
+
+    fn settle(app: &mut App) {
+        for _ in 0..3 {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn windows_freeze_single_player_only() {
+        let mut solo = app_in_run(GameMode::SinglePlayer);
+        let window = solo.world_mut().spawn(ModalWindow).id();
+        settle(&mut solo);
+        assert_eq!(pause_state(&solo), PauseState::Frozen);
+        assert!(solo.world().resource::<Time<Virtual>>().is_paused());
+
+        solo.world_mut().despawn(window);
+        settle(&mut solo);
+        assert_eq!(pause_state(&solo), PauseState::Running);
+        assert!(!solo.world().resource::<Time<Virtual>>().is_paused());
+
+        let mut coop = app_in_run(GameMode::Coop);
+        coop.world_mut().spawn(ModalWindow);
+        settle(&mut coop);
+        assert_eq!(pause_state(&coop), PauseState::Running);
+    }
+
+    #[test]
+    fn pause_menu_pauses_everyone() {
+        let mut coop = app_in_run(GameMode::Coop);
+        coop.world_mut()
+            .write_message(PauseRequested { paused: true });
+        settle(&mut coop);
+        assert_eq!(pause_state(&coop), PauseState::Paused);
+
+        coop.world_mut()
+            .write_message(PauseRequested { paused: false });
+        settle(&mut coop);
+        assert_eq!(pause_state(&coop), PauseState::Running);
+    }
 }

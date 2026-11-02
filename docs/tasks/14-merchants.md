@@ -19,5 +19,8 @@ Buying, selling and identification in cities (and the hub).
 ## More stock
 - Rune Ink (mark-up compared to brewing), backpacks, and runes (sold unread).
 
+## Windows
+- The shop window gets `ModalWindow` (freezes single-player, not co-op).
+
 ## Done when
 Buying, selling and identification work with correct gold, and stock is stable per seed.

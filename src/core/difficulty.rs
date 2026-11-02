@@ -25,6 +25,17 @@ pub fn price(value: u32, depth: u32) -> u32 {
     (value as f32 * (1.0 + 0.08 * depth as f32)).round() as u32
 }
 
+/// Chance (0..1) that a normal floor has a field rune stone. Tune while playtesting.
+pub const FIELD_RUNE_STONE_CHANCE: f32 = 0.15;
+/// Chance (0..1) that a normal floor has an abandoned cauldron. Tune while playtesting.
+pub const FIELD_CAULDRON_CHANCE: f32 = 0.15;
+/// Extra Rune Ink needed when inscribing at a field rune stone.
+pub const FIELD_EXTRA_INK: u32 = 1;
+/// Added failure chance (0..1) for blind inscribing at a field rune stone.
+pub const FIELD_BLIND_INSCRIBE_RISK: f32 = 0.1;
+/// Skill XP multiplier for crafting at field stations.
+pub const FIELD_STATION_XP_MULTIPLIER: f32 = 0.5;
+
 /// Side length of a normal floor grid, in tiles. Deeper floors are bigger.
 pub fn floor_size(depth: u32) -> u32 {
     (32 + depth * 2).min(96)

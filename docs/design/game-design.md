@@ -54,8 +54,13 @@ potion appearances.
   | I | inventory / character window |
   | Esc | close open window, otherwise pause |
   | F9 | bug report |
-- **Pause:** any time. In co-op, any player pausing pauses everyone. Game time stops
-  (leaderboard time too). Background blurred (custom post-process shader; dark overlay fallback).
+- **Pause:** any time. In co-op, any player pausing pauses everyone, and everyone sees the pause
+  screen. Game time stops (leaderboard time too). Background blurred (custom post-process
+  shader; dark overlay fallback).
+- **Windows freeze the game in single-player** (inventory, crafting, inscribing, shop, dialogue,
+  full map): time and the leaderboard timer stop while one is open. In co-op, windows never
+  freeze; only the pause menu does. Station windows (cauldron, campfire, rune desk/stone) can't
+  be opened with a hostile nearby; the inventory works anywhere.
 
 ## Skills (adventurer, not professions)
 Learn by doing. Foraging, Potion Making, Cooking, Rune Reading, Rune Inscribing, and
@@ -95,7 +100,12 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
   requirements (Warrior's Pack: Strength; Magic Pocket: Magic).
 - **Inventory / character window (I):** equipment, items with stats and weights, weight vs
   capacity, stats with grades, skills, known abilities. Unmet requirements shown in red.
-- **Potions** (cauldron, hub/cities): strong, instant. **Food** (campfire, anywhere; also sold in
+- **Crafting stations:** the hub and every city always have a cauldron and a rune desk.
+  Some normal floors have **field stations** (an ancient rune stone, an abandoned cauldron),
+  each with its own tunable chance (start ~15%), preferring side rooms and secret rooms.
+  Field stations are slightly worse: +1 Rune Ink per inscription, riskier blind inscribing,
+  and half the crafting XP. Campfires can appear anywhere.
+- **Potions** (cauldron): strong, instant. **Food** (campfire, anywhere; also sold in
   taverns): long, mild buffs.
 - **Unidentified potions:** shown as "Unknown Potion" with grey liquid. Same types stack.
   Each run, bottle shapes are shuffled among potion types, so unknown types can be told apart.

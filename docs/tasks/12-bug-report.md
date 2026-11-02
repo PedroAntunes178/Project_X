@@ -8,7 +8,7 @@ Press F9 anywhere, type what went wrong, and get a folder an AI agent can work f
 
 ## Requirements
 - F9 (`Settings::keys.bug_report`): take a screenshot first (Bevy `Screenshot::primary_window()`
-  + `save_to_disk`), then pause (`PauseRequested`) and open a small text box (Bevy UI text input,
+  + `save_to_disk`), then open a small text box with `ModalWindow` (freezes single-player) (Bevy UI text input,
   see `bevy_ui_widgets`). Enter saves, Esc cancels.
 - Saves `bug_reports/<timestamp>/`:
   - `screenshot.png`;

@@ -31,6 +31,13 @@ Build every floor of the tower from the seed and the run's `TowerPlan`.
 - Add 1–2 more biomes or bands as needed for M1 (2 biomes total).
 - **Demo:** top-down view; `R` = new seed, `N` = next floor, shows floor kind + biome.
 
+## Stations
+- Hub and cities: `SpawnKind::Station { kind, quality: StationQuality::City }` for a cauldron
+  and a rune desk (hub also a campfire).
+- Normal floors: roll `difficulty::FIELD_RUNE_STONE_CHANCE` and `FIELD_CAULDRON_CHANCE`
+  separately (with a `for_floor` stream) for `StationQuality::Field` stations; prefer side rooms
+  and secret rooms. Campfires may appear on any floor.
+
 ## Done when
 Floors are varied, deterministic per seed, always pass validation, and cities/boss floors look
 distinct.
