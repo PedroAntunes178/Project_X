@@ -131,7 +131,10 @@ No woodcutting/mining. Out of scope: reading stars/nature, animal handling.
 
 ## Art
 Gameplay code only attaches a `Model(ModelId)`; the `art` module turns it into a placeholder
-primitive now and a Blender glTF later. Conventions: 1 unit = 1 m, Y up, origin at the feet.
+primitive now and a Blender glTF (`ModelDef::gltf`) when one exists.
+Conventions: 1 unit = 1 m, Y up, origin at the feet; held items (weapons) have their origin at
+the grip. Characters expose `HandRightSocket` / `HandLeftSocket` nodes for held items.
+`cargo run --example model_viewer` shows every registered model side by side.
 
 ## Content architecture
 All content is definitions in registries, referred to by small IDs (`ItemId("sword")`). The base

@@ -25,6 +25,9 @@ A character you move by clicking, seen from an isometric camera that follows it.
 - **Camera:** `Camera3d` at a fixed isometric angle following the (first) player smoothly,
   directional light, scroll-wheel zoom within limits.
 - Show a small marker where the player clicked.
+- **Held weapon:** the Wanderer model (`assets/models/human.glb`) has `HandRightSocket` and
+  `HandLeftSocket` nodes. Attach the equipped weapon's `Model` as a child of `HandRightSocket`
+  (find it by `Name` once the scene has spawned) and swap it when `Equipment` changes.
 - **Demo:** a hand-made `FloorGrid` with walls, starting in `InRun`.
 
 ## Done when

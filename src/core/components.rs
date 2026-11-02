@@ -89,5 +89,9 @@ pub struct MoveSpeed(pub f32);
 
 /// What this entity looks like. Gameplay code only adds this; the `art` module attaches the
 /// actual mesh (placeholder shape or Blender model) as a child entity.
+///
+/// `#[require(...)]` makes Bevy add `Transform` and `Visibility` automatically when `Model` is
+/// added: the visual child needs both on its parent to be positioned and shown.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+#[require(Transform, Visibility)]
 pub struct Model(pub ModelId);

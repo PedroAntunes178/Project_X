@@ -17,7 +17,7 @@ pub fn register(app: &mut App) {
             height: 1.1,
         },
         color: Color::srgb(0.2, 0.45, 0.8),
-        gltf: None,
+        gltf: Some("models/human.glb"),
     })
     .register_content(CharacterDef {
         id: WANDERER,

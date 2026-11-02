@@ -40,11 +40,22 @@ fn item(id: ItemId, name: &'static str, max_stack: u32, value: u32, kind: ItemKi
 
 /// Registers an item together with a placeholder model of the same name.
 fn add(app: &mut App, shape: PlaceholderShape, color: Color, def: ItemDef) {
+    add_with_gltf(app, None, shape, color, def);
+}
+
+/// Like `add`, but with a real model file under `assets/` (the placeholder is the fallback).
+fn add_with_gltf(
+    app: &mut App,
+    gltf: Option<&'static str>,
+    shape: PlaceholderShape,
+    color: Color,
+    def: ItemDef,
+) {
     app.register_content(ModelDef {
         id: def.model,
         shape,
         color,
-        gltf: None,
+        gltf,
     })
     .register_content(def);
 }
@@ -59,15 +70,17 @@ pub fn register(app: &mut App) {
     };
 
     // --- Weapons. Owned by: combat (task 6). ---
-    add(
+    // Held items: model origin at the grip (the art convention for things held in a hand).
+    add_with_gltf(
         app,
+        Some("models/wooden_sword.glb"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.08, 0.08, 0.9),
         },
         Color::srgb(0.75, 0.75, 0.8),
         item(
             SWORD_ITEM,
-            "Sword",
+            "Wooden Sword",
             1,
             20,
             ItemKind::Weapon(WeaponInfo {
@@ -84,8 +97,9 @@ pub fn register(app: &mut App) {
             }),
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/wooden_staff.glb"),
         PlaceholderShape::Cylinder {
             radius: 0.04,
             height: 1.4,
@@ -93,7 +107,7 @@ pub fn register(app: &mut App) {
         Color::srgb(0.5, 0.35, 0.2),
         item(
             STAFF_ITEM,
-            "Staff",
+            "Wooden Staff",
             1,
             20,
             ItemKind::Weapon(WeaponInfo {
