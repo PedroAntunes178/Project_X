@@ -13,7 +13,8 @@ Turn gathered ingredients into potions (cauldron) and food (campfire).
 - Food items (`ItemKind::Food`) with long, mild status effects (e.g. "well fed": heal over time).
   Add statuses you need via a note to task 17, or reuse existing ones.
 - On `FloorGenerated`, spawn `SpawnKind::Station { kind: Cauldron | Campfire, quality }`
-  entities (`Station`, `Model`, `Interactable`). Field-quality cauldrons ("abandoned cauldron")
+  entities (`Station`, `Model(content::stations::station_model(kind, quality))`, `Interactable`).
+  The cauldron already uses `assets/models/cauldron.glb`. Field-quality cauldrons ("abandoned cauldron")
   give `difficulty::FIELD_STATION_XP_MULTIPLIER` XP.
   `InteractIntent` on a station opens a simple recipe list (UI inside this module is fine).
 - Crafting: pure `can_craft` / `craft` functions (unit tested), then `ItemGained` for the output,

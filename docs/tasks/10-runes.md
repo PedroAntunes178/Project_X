@@ -18,7 +18,7 @@ Runes teach abilities; abilities work only when inscribed into equipment with Ru
   learned; the rune is **not** consumed. Expose a safe-reading function/message for the rune
   teacher NPC (task 13), who charges a fee.
 - **Stations:** spawn `SpawnKind::Station { kind: RuneDesk, quality }` entities (`Station`,
-  `Model`, `Interactable`). Field quality = "ancient rune stone": `FIELD_EXTRA_INK` more ink,
+  `Model(content::stations::station_model(kind, quality))`, `Interactable`). Field quality = "ancient rune stone": `FIELD_EXTRA_INK` more ink,
   `FIELD_BLIND_INSCRIBE_RISK` extra blind failure chance, `FIELD_STATION_XP_MULTIPLIER` XP.
   Windows get `ModalWindow` and are blocked with a hostile within `STATION_HOSTILE_RADIUS`.
 - **Inscribing** at a rune desk/stone (`InteractIntent`): choose a known

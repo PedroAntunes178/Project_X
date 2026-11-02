@@ -12,6 +12,7 @@ pub mod characters;
 pub mod items;
 pub mod monsters;
 pub mod skills;
+pub mod stations;
 pub mod statuses;
 
 use bevy::prelude::*;
@@ -27,6 +28,7 @@ impl Plugin for BaseContentPlugin {
         monsters::register(app);
         biomes::register(app);
         characters::register(app);
+        stations::register(app);
     }
 }
 
