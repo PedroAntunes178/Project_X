@@ -45,6 +45,27 @@ potion appearances.
   cauldron and rune desk, tavern (food, drinks, boss hints), rune teacher (safe rune reading
   for a fee), healer.
 
+## Floor shape and look
+- **Floating islands:** each floor is an island hanging in the tower's dark central shaft; its
+  edges and chasms drop into the abyss, which fades into fog.
+- **Irregular grid ("dual grid", as in Townscaper / Bad North):** the floor is a grid of points
+  pushed around by smooth noise and relaxed, so no cell is square. Points carry the gameplay
+  data (height level, terrain); the four-sided cells between them carry the visuals.
+- **Height levels:** points have height levels (one level = a 1.6 m cliff). Walking between
+  levels needs a ramp/stairs point; otherwise a level change is a cliff that blocks movement.
+  Higher ground blocks line of sight; standing on it lets you see over lower ground.
+- **Terrain kinds:** ground, ramp, shallow water (slow), deep water and void/chasm (block
+  movement, not sight), walls/ruins/pillars (block both), secret walls, locked doors, stairs.
+- **Blender blocks:** each biome has a block set modelled in Blender as unit cubes: 5 shapes
+  (one corner, edge, diagonal, inner corner, full) plus ramps, water and variants. For each cell
+  and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the
+  block is bent into the cell's irregular shape. Wave function collapse picks variants and props
+  for variety (looks only, never walkability). Starter blocks: `tools/blender/terrain_blocks.py`.
+- **Layout comes from gameplay, looks from blocks:** a seeded generator decides heights, terrain
+  and spawns (and must pass the fairness check); blocks and WFC only decide how it looks.
+- Currently the grid keeps 4 neighbours per point (a distorted square grid). Gameplay code only
+  uses the point graph, so a more irregular Townscaper-style grid can replace it later.
+
 ## Player and controls
 - 1 character (Wanderer). Weapons: **Sword** and basic **Staff**. Later, weapons branch into
   trees (Staff → Fire / Frost / Arcane Staff...); Bow later too.
@@ -166,11 +187,11 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
 - Max per character: 4 active abilities (Q W weapon, E D armor) and 4 passives.
 
 ## Exploration
-- **Map:** mini-map + full map (Space), from an explored-tiles bitmask per floor. Tiles are
+- **Map:** mini-map + full map (Space), from an explored-points bitmask per floor. Points are
   revealed by line of sight. Icons for seen stairs, chests, NPCs, doors.
 - **Fog of war in 3D:** unexplored / out-of-sight areas are hidden or darkened in the world, so
   the isometric camera can't see into secret rooms.
-- **Floor memory** (per floor, saved): explored tiles, opened chests/doors, found secrets,
+- **Floor memory** (per floor, saved): explored points, opened chests/doors, found secrets,
   gathered plants.
 - **Secret rooms:** wall with a subtle hint; found by clicking it, the scroll, or (later) a rune.
 - **Locked rooms** (Iron Key) and **locked chests** (Gold Key) hold better loot: orbs, runes.

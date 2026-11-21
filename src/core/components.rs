@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::grid::{StationKind, StationQuality};
+use super::grid::{PointId, StationKind, StationQuality};
 use super::ids::{ItemId, ModelId};
 use super::items::WeaponStats;
 
@@ -44,12 +44,10 @@ pub enum Faction {
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 pub struct Level(pub u32);
 
-/// Size of one floor tile in world units (1 unit = 1 meter).
-pub const TILE_SIZE: f32 = 1.0;
-
-/// Integer tile coordinate on the floor grid. See `FloorGrid::to_world` / `to_tile`.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Reflect)]
-pub struct GridPos(pub IVec2);
+/// The floor point an entity stands on (see `core::grid`). Movement keeps it in sync with the
+/// entity's `Transform`; use `FloorGrid::nearest_point` to find it from a world position.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect)]
+pub struct FloorPos(pub PointId);
 
 /// Index of the `FloorGrid::spawns` entry this entity came from. Lets `FloorMemory`
 /// remember opened chests and gathered plants across visits.

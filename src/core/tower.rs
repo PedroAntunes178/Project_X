@@ -463,6 +463,7 @@ mod tests {
             weight: 1,
             floor_color: Color::WHITE,
             wall_color: Color::BLACK,
+            block_set: "",
             arena_only: false,
         }
     }

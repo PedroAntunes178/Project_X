@@ -10,9 +10,10 @@ A character you move by clicking, seen from an isometric camera that follows it.
 - **Spawn** on `FloorGenerated`: one player at the `SpawnKind::PlayerStart` of the `FloorGrid`
   (keep the existing player when changing floors). Components: `Player`, `Model` (from the
   `CharacterDef`), `Faction::Player`, `Health`, `MoveSpeed`, `Level(1)`, `Skills`, `Inventory`,
-  `Equipment`, `Gold`, `StatusEffects`, `GridPos`, `DespawnOnExit(AppState::InRun)`.
-- **Mouse input** (button from `Settings::move_button`): raycast the cursor to the ground or to
-  entities (Bevy picking or a ray-plane test).
+  `Equipment`, `Gold`, `StatusEffects`, `FloorPos`, `DespawnOnExit(AppState::InRun)`.
+- **Mouse input** (button from `Settings::move_button`): raycast the cursor against the terrain
+  mesh and entities (Bevy picking). The terrain has height, so a flat-plane test isn't enough;
+  `FloorGrid::nearest_point` turns the hit into a point.
   - ground → `MoveToIntent`;
   - hostile/passive creature → `AttackIntent { target: AttackTarget::Entity }`;
   - entity with `Interactable` → walk there, then `InteractIntent { target: Some(e) }`.
@@ -20,15 +21,17 @@ A character you move by clicking, seen from an isometric camera that follows it.
   quick slots (read slots from inventory once task 4 exists; stub for now); F → throw mode, next
   click → `ThrowItemIntent`.
 - **Movement system:** reads `MoveToIntent` (from players *and* AI), asks
-  `FloorGrid::find_path`, follows the path at `MoveSpeed`, faces the movement direction,
-  keeps `GridPos` in sync. Skip entities with an `Immobilized` status.
+  `FloorGrid::find_path` (from the entity's point to the point nearest the destination), follows the path at `MoveSpeed`, faces the movement direction,
+  keeps `FloorPos` in sync (`FloorGrid::nearest_point`). Skip entities with an `Immobilized` status.
 - **Camera:** `Camera3d` at a fixed isometric angle following the (first) player smoothly,
   directional light, scroll-wheel zoom within limits.
 - Show a small marker where the player clicked.
 - **Held weapon:** the Wanderer model (`assets/models/human.glb`) has `HandRightSocket` and
   `HandLeftSocket` nodes. Attach the equipped weapon's `Model` as a child of `HandRightSocket`
   (find it by `Name` once the scene has spawned) and swap it when `Equipment` changes.
-- **Demo:** a hand-made `FloorGrid` with walls, starting in `InRun`.
+- Walk along the path smoothly at the points' heights (`FloorGrid::world_pos`); entities stay on
+  the terrain surface. Slow down on `ShallowWater`.
+- **Demo:** a `FloorGrid::lattice` floor with hand-set heights, a ramp and walls, starting in `InRun`.
 
 ## Stats and weight
 - Also give the player `Stats::new(def.starting_stats)`.

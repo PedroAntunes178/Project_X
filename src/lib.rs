@@ -26,6 +26,7 @@ pub mod persistence;
 pub mod player;
 pub mod progression;
 pub mod runes;
+pub mod terrain;
 pub mod ui;
 pub mod world_gen;
 
@@ -41,6 +42,7 @@ impl Plugin for GamePlugin {
                 camera::CameraPlugin,
                 player::PlayerPlugin,
                 world_gen::WorldGenPlugin,
+                terrain::TerrainPlugin,
                 foraging::ForagingPlugin,
                 inventory::InventoryPlugin,
                 progression::ProgressionPlugin,

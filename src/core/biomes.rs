@@ -21,6 +21,9 @@ pub struct BiomeDef {
     pub weight: u32,
     pub floor_color: Color,
     pub wall_color: Color,
+    /// The Blender block set (under `assets/`) the `terrain` module builds this biome from,
+    /// e.g. `"models/terrain_blocks.glb"`. See `tools/blender/terrain_blocks.py`.
+    pub block_set: &'static str,
     /// Only used as the neutral arena for bosses with no fitting biome; never picked otherwise.
     pub arena_only: bool,
 }

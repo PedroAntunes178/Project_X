@@ -1,5 +1,18 @@
-//! The floor as a grid of tiles, plus the shared algorithms on it:
+//! The floor as an irregular grid of points, plus the shared algorithms on it:
 //! walkability, line of sight, A* path-finding and the floor fairness check.
+//!
+//! ## Points and quads (the "dual grid")
+//! A floor is a mesh of **points** connected into **quads** (four-sided cells). The quads are
+//! irregular: the grid is distorted so nothing looks blocky (see `examples/terrain_prototype.rs`).
+//!
+//! - **Points carry the gameplay data**: height level and terrain kind. Players, monsters, chests
+//!   and plants stand on points; paths go from point to point.
+//! - **Quads carry the visuals**: `world_gen` picks a Blender block for each quad from its four
+//!   corner points and bends it into the quad's shape.
+//!
+//! Code outside `world_gen` should never assume a regular layout: use `neighbors`, `steps`,
+//! `nearest_point` and the positions stored on each point, never `(x, y)` arithmetic. That keeps
+//! the door open to more irregular grids (Townscaper-style) without touching gameplay code.
 //!
 //! `world_gen` builds a `FloorGrid` for each floor and inserts it as a resource.
 //! Player movement, monster AI, the map and fog of war all read it.
@@ -10,29 +23,71 @@ use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::components::TILE_SIZE;
 use super::ids::{ItemId, MonsterId};
 use super::items::KeyKind;
 
+/// Distance between neighbouring points before distortion, in meters.
+pub const POINT_SPACING: f32 = 2.0;
+/// Height of one terrain level in meters (a cliff between two neighbouring levels).
+pub const LAYER_HEIGHT: f32 = 1.6;
+
+/// Index of a point in its `FloorGrid`. Stable for a given seed, so `FloorMemory` and spawns
+/// can refer to it.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Reflect, Serialize, Deserialize,
+)]
+pub struct PointId(pub u32);
+
+impl PointId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// What is at a point.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
-pub enum Tile {
-    Floor,
+pub enum Terrain {
+    /// No ground: the abyss around the island, or a chasm. Blocks movement, not sight.
+    Void,
+    Ground,
+    /// Ground that connects to neighbours one level higher or lower (stairs, slopes).
+    Ramp,
+    /// Walkable, slows movement.
+    ShallowWater,
+    /// Blocks movement, not sight.
+    DeepWater,
+    /// Ruin walls, rock pillars, dense trees. Blocks movement and sight.
     Wall,
-    /// Looks like a wall (with a subtle hint) until found; then it becomes `Floor`.
+    /// Looks like a wall (with a subtle hint) until found; then it becomes `Ground`.
     SecretWall,
-    /// Needs an Iron Key from this floor; then it becomes `Floor`.
+    /// Needs an Iron Key from this floor; then it becomes `Ground`.
     LockedDoor,
     StairsDown,
 }
 
-impl Tile {
+impl Terrain {
     pub fn is_walkable(self) -> bool {
-        matches!(self, Tile::Floor | Tile::StairsDown)
+        matches!(
+            self,
+            Terrain::Ground | Terrain::Ramp | Terrain::ShallowWater | Terrain::StairsDown
+        )
     }
 
     pub fn blocks_sight(self) -> bool {
-        matches!(self, Tile::Wall | Tile::SecretWall | Tile::LockedDoor)
+        matches!(
+            self,
+            Terrain::Wall | Terrain::SecretWall | Terrain::LockedDoor
+        )
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct FloorPoint {
+    /// Position on the ground plane (world x, z).
+    pub pos: Vec2,
+    /// Height level. World height = `height * LAYER_HEIGHT`.
+    pub height: u8,
+    pub terrain: Terrain,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
@@ -54,7 +109,7 @@ pub enum StationQuality {
     Field,
 }
 
-/// What `world_gen` wants spawned on a tile. Other modules spawn the actual entities.
+/// What `world_gen` wants spawned on a point. Other modules spawn the actual entities.
 /// (Not saved: floors are rebuilt from the seed.)
 #[derive(Debug, Clone, Copy, PartialEq, Reflect)]
 pub enum SpawnKind {
@@ -75,186 +130,301 @@ pub enum SpawnKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Reflect)]
 pub struct Spawn {
-    pub pos: IVec2,
+    pub point: PointId,
     pub kind: SpawnKind,
 }
 
-#[derive(Resource, Debug, Clone, PartialEq, Reflect)]
-pub struct FloorGrid {
-    pub depth: u32,
-    pub width: u32,
-    pub height: u32,
-    /// Row-major: index = `y * width + x`.
-    pub tiles: Vec<Tile>,
-    /// Spawn points. Their index is stable for a given seed, so `FloorMemory` can refer to them.
-    pub spawns: Vec<Spawn>,
+/// A diagonal move across a quad, and the two quad corners it passes between.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Diagonal {
+    to: PointId,
+    sides: [PointId; 2],
 }
 
-/// The 8 neighbour directions, used for movement and flood fills.
-const NEIGHBOURS: [IVec2; 8] = [
-    IVec2::new(1, 0),
-    IVec2::new(-1, 0),
-    IVec2::new(0, 1),
-    IVec2::new(0, -1),
-    IVec2::new(1, 1),
-    IVec2::new(1, -1),
-    IVec2::new(-1, 1),
-    IVec2::new(-1, -1),
-];
+#[derive(Resource, Debug, Clone, Reflect)]
+#[reflect(from_reflect = false)]
+pub struct FloorGrid {
+    pub depth: u32,
+    pub points: Vec<FloorPoint>,
+    /// Points sharing a quad edge with each point (indexed like `points`).
+    pub neighbors: Vec<Vec<PointId>>,
+    /// The quads, corners in the block order: 0 = (-x, -z), 1 = (+x, -z), 2 = (+x, +z),
+    /// 3 = (-x, +z) in the block's own space (counter-clockwise seen from below, i.e. the same
+    /// order as `tools/blender/terrain_blocks.py`).
+    pub quads: Vec<[PointId; 4]>,
+    /// Spawn points. Their index is stable for a given seed, so `FloorMemory` can refer to them.
+    pub spawns: Vec<Spawn>,
+    /// Built by `finish`.
+    #[reflect(ignore)]
+    diagonals: Vec<Vec<Diagonal>>,
+    #[reflect(ignore)]
+    buckets: HashMap<(i32, i32), Vec<PointId>>,
+}
 
 impl FloorGrid {
-    pub fn new(depth: u32, width: u32, height: u32, fill: Tile) -> Self {
-        Self {
+    /// A regular grid of `columns × rows` points (all `Void`, height 0), centred on the origin.
+    ///
+    /// This is a convenient starting point for generators (and tests): change terrain and
+    /// heights, move points around to distort the grid, then call `finish`.
+    pub fn lattice(depth: u32, columns: u32, rows: u32) -> Self {
+        let half = Vec2::new(columns as f32 - 1.0, rows as f32 - 1.0) * POINT_SPACING / 2.0;
+        let id = |x: u32, z: u32| PointId(z * columns + x);
+
+        let mut points = Vec::new();
+        let mut neighbors = Vec::new();
+        for z in 0..rows {
+            for x in 0..columns {
+                points.push(FloorPoint {
+                    pos: Vec2::new(x as f32, z as f32) * POINT_SPACING - half,
+                    height: 0,
+                    terrain: Terrain::Void,
+                });
+                let mut around = Vec::new();
+                if x > 0 {
+                    around.push(id(x - 1, z));
+                }
+                if x + 1 < columns {
+                    around.push(id(x + 1, z));
+                }
+                if z > 0 {
+                    around.push(id(x, z - 1));
+                }
+                if z + 1 < rows {
+                    around.push(id(x, z + 1));
+                }
+                neighbors.push(around);
+            }
+        }
+        let mut quads = Vec::new();
+        for z in 0..rows.saturating_sub(1) {
+            for x in 0..columns.saturating_sub(1) {
+                quads.push([id(x, z), id(x + 1, z), id(x + 1, z + 1), id(x, z + 1)]);
+            }
+        }
+
+        let mut grid = Self {
             depth,
-            width,
-            height,
-            tiles: vec![fill; (width * height) as usize],
+            points,
+            neighbors,
+            quads,
             spawns: Vec::new(),
+            diagonals: Vec::new(),
+            buckets: HashMap::new(),
+        };
+        grid.finish();
+        grid
+    }
+
+    /// The id of point `(x, z)` in a grid made by `lattice(_, columns, _)`.
+    /// Only meaningful while building a lattice; gameplay code must not use it.
+    pub fn lattice_id(columns: u32, x: u32, z: u32) -> PointId {
+        PointId(z * columns + x)
+    }
+
+    /// Rebuilds the derived data (diagonal moves, the lookup used by `nearest_point`).
+    /// Call it after moving points or changing `neighbors` / `quads`.
+    pub fn finish(&mut self) {
+        self.diagonals = vec![Vec::new(); self.points.len()];
+        for quad in &self.quads {
+            for i in 0..4 {
+                let (from, to) = (quad[i], quad[(i + 2) % 4]);
+                let sides = [quad[(i + 1) % 4], quad[(i + 3) % 4]];
+                self.diagonals[from.index()].push(Diagonal { to, sides });
+            }
+        }
+        self.buckets.clear();
+        for (i, point) in self.points.iter().enumerate() {
+            self.buckets
+                .entry(bucket(point.pos))
+                .or_default()
+                .push(PointId(i as u32));
         }
     }
 
-    pub fn in_bounds(&self, pos: IVec2) -> bool {
-        pos.x >= 0 && pos.y >= 0 && (pos.x as u32) < self.width && (pos.y as u32) < self.height
+    pub fn len(&self) -> usize {
+        self.points.len()
     }
 
-    pub fn get(&self, pos: IVec2) -> Option<Tile> {
-        self.in_bounds(pos)
-            .then(|| self.tiles[(pos.y as u32 * self.width + pos.x as u32) as usize])
+    pub fn is_empty(&self) -> bool {
+        self.points.is_empty()
     }
 
-    pub fn set(&mut self, pos: IVec2, tile: Tile) {
-        if self.in_bounds(pos) {
-            let index = (pos.y as u32 * self.width + pos.x as u32) as usize;
-            self.tiles[index] = tile;
-        }
+    pub fn ids(&self) -> impl Iterator<Item = PointId> + '_ {
+        (0..self.points.len() as u32).map(PointId)
     }
 
-    pub fn is_walkable(&self, pos: IVec2) -> bool {
-        self.get(pos).is_some_and(Tile::is_walkable)
+    pub fn point(&self, id: PointId) -> &FloorPoint {
+        &self.points[id.index()]
     }
 
-    /// Tile -> world position (centre of the tile, on the ground).
-    pub fn to_world(pos: IVec2) -> Vec3 {
-        Vec3::new(pos.x as f32 * TILE_SIZE, 0.0, pos.y as f32 * TILE_SIZE)
+    pub fn point_mut(&mut self, id: PointId) -> &mut FloorPoint {
+        &mut self.points[id.index()]
     }
 
-    /// World position -> tile.
-    pub fn to_tile(world: Vec3) -> IVec2 {
-        IVec2::new(
-            (world.x / TILE_SIZE).round() as i32,
-            (world.z / TILE_SIZE).round() as i32,
-        )
+    pub fn terrain(&self, id: PointId) -> Terrain {
+        self.points[id.index()].terrain
     }
 
-    /// Positions of all tiles of a kind.
-    pub fn positions_of(&self, tile: Tile) -> impl Iterator<Item = IVec2> + '_ {
-        (0..self.tiles.len())
-            .filter(move |&i| self.tiles[i] == tile)
-            .map(|i| {
-                IVec2::new(
-                    (i as u32 % self.width) as i32,
-                    (i as u32 / self.width) as i32,
-                )
+    pub fn is_walkable(&self, id: PointId) -> bool {
+        self.terrain(id).is_walkable()
+    }
+
+    /// World position of a point (on top of its terrain).
+    pub fn world_pos(&self, id: PointId) -> Vec3 {
+        let p = self.point(id);
+        Vec3::new(p.pos.x, p.height as f32 * LAYER_HEIGHT, p.pos.y)
+    }
+
+    /// The point closest to a world position (ignoring height), e.g. where the player clicked.
+    pub fn nearest_point(&self, world: Vec3) -> Option<PointId> {
+        let target = Vec2::new(world.x, world.z);
+        let (bx, bz) = bucket(target);
+        (-2..=2)
+            .flat_map(|dx| (-2..=2).map(move |dz| (bx + dx, bz + dz)))
+            .filter_map(|key| self.buckets.get(&key))
+            .flatten()
+            .copied()
+            .min_by(|a, b| {
+                let da = self.point(*a).pos.distance_squared(target);
+                let db = self.point(*b).pos.distance_squared(target);
+                da.total_cmp(&db)
             })
     }
 
-    /// Can you move diagonally from `from` by `dir` without cutting a wall corner?
-    fn can_step(&self, from: IVec2, dir: IVec2, passable: &impl Fn(Tile) -> bool) -> bool {
-        let ok = |p: IVec2| self.get(p).is_some_and(passable);
-        ok(from + dir)
-            && (dir.x == 0
-                || dir.y == 0
-                || (ok(from + IVec2::new(dir.x, 0)) && ok(from + IVec2::new(0, dir.y))))
+    /// Ids of all points with this terrain.
+    pub fn points_with(&self, terrain: Terrain) -> impl Iterator<Item = PointId> + '_ {
+        self.ids().filter(move |&id| self.terrain(id) == terrain)
     }
 
-    /// True if nothing blocks sight between the centres of `a` and `b` (Bresenham line).
-    pub fn line_of_sight(&self, a: IVec2, b: IVec2) -> bool {
-        let (mut x, mut y) = (a.x, a.y);
-        let (dx, dy) = ((b.x - a.x).abs(), -(b.y - a.y).abs());
-        let (sx, sy) = ((b.x - a.x).signum(), (b.y - a.y).signum());
-        let mut err = dx + dy;
-        loop {
-            let pos = IVec2::new(x, y);
-            if pos == b {
-                return true;
-            }
-            if pos != a && self.get(pos).is_none_or(Tile::blocks_sight) {
-                return false;
-            }
-            let e2 = 2 * err;
-            if e2 >= dy {
-                err += dy;
-                x += sx;
-            }
-            if e2 <= dx {
-                err += dx;
-                y += sy;
-            }
-        }
+    /// Can you walk directly from `a` to its neighbour `b`? Both must be walkable, on the same
+    /// level, or one level apart with a ramp at either end.
+    pub fn can_step(&self, a: PointId, b: PointId) -> bool {
+        step_allowed(self, a, b, &|id| self.is_walkable(id))
     }
 
-    /// Shortest walkable path from `start` to `goal` (A*, 8 directions, no corner cutting).
-    /// Returns the tiles after `start`, ending at `goal`; `None` if unreachable.
-    pub fn find_path(&self, start: IVec2, goal: IVec2) -> Option<Vec<IVec2>> {
+    /// Where you can walk from `a`, with the cost (distance) of each step. Includes diagonal
+    /// moves across a quad when both of the quad's other corners are walkable too.
+    pub fn steps(&self, a: PointId) -> impl Iterator<Item = (PointId, f32)> + '_ {
+        let straight = self.neighbors[a.index()]
+            .iter()
+            .copied()
+            .filter(move |&b| self.can_step(a, b));
+        let diagonal = self.diagonals[a.index()]
+            .iter()
+            .filter(move |d| {
+                self.can_step(a, d.to) && d.sides.iter().all(|&side| self.can_step(a, side))
+            })
+            .map(|d| d.to);
+        straight
+            .chain(diagonal)
+            .map(move |b| (b, self.point(a).pos.distance(self.point(b).pos)))
+    }
+
+    /// Shortest walkable path from `start` to `goal` (A*). Returns the points after `start`,
+    /// ending at `goal`; `None` if unreachable.
+    pub fn find_path(&self, start: PointId, goal: PointId) -> Option<Vec<PointId>> {
         if !self.is_walkable(goal) {
             return None;
         }
-        // Costs: 10 for straight steps, 14 for diagonals (≈ 10·√2).
-        let heuristic = |p: IVec2| {
-            let d = (p - goal).abs();
-            10 * d.x.max(d.y) + 4 * d.x.min(d.y)
-        };
-        let mut open = BinaryHeap::new();
-        let mut came_from: HashMap<IVec2, IVec2> = HashMap::new();
-        let mut cost: HashMap<IVec2, i32> = HashMap::from([(start, 0)]);
-        open.push(Reverse((heuristic(start), start.x, start.y)));
+        let goal_pos = self.point(goal).pos;
+        // The heap needs a total order, so costs are kept in millimeters as integers.
+        let mm = |meters: f32| (meters * 1000.0) as u64;
+        let heuristic = |id: PointId| mm(self.point(id).pos.distance(goal_pos));
 
-        while let Some(Reverse((_, x, y))) = open.pop() {
-            let current = IVec2::new(x, y);
+        let mut open = BinaryHeap::from([Reverse((heuristic(start), start))]);
+        let mut came_from: HashMap<PointId, PointId> = HashMap::new();
+        let mut cost: HashMap<PointId, u64> = HashMap::from([(start, 0)]);
+
+        while let Some(Reverse((_, current))) = open.pop() {
             if current == goal {
-                let mut path = vec![current];
-                let mut node = current;
-                while let Some(&prev) = came_from.get(&node) {
-                    if prev == start {
+                let mut path = vec![goal];
+                let mut node = goal;
+                while let Some(&previous) = came_from.get(&node) {
+                    if previous == start {
                         break;
                     }
-                    path.push(prev);
-                    node = prev;
+                    path.push(previous);
+                    node = previous;
                 }
                 path.reverse();
                 return Some(path);
             }
-            for dir in NEIGHBOURS {
-                if !self.can_step(current, dir, &|t: Tile| t.is_walkable()) {
-                    continue;
-                }
-                let next = current + dir;
-                let step = if dir.x != 0 && dir.y != 0 { 14 } else { 10 };
-                let new_cost = cost[&current] + step;
+            for (next, step) in self.steps(current) {
+                let new_cost = cost[&current] + mm(step);
                 if cost.get(&next).is_none_or(|&c| new_cost < c) {
                     cost.insert(next, new_cost);
                     came_from.insert(next, current);
-                    open.push(Reverse((new_cost + heuristic(next), next.x, next.y)));
+                    open.push(Reverse((new_cost + heuristic(next), next)));
                 }
             }
         }
         None
     }
 
-    /// All tiles reachable from `start` through tiles where `passable` is true.
-    pub fn flood_fill(&self, start: IVec2, passable: impl Fn(Tile) -> bool) -> HashSet<IVec2> {
+    /// True if nothing blocks sight between points `a` and `b`: no wall-like terrain and no
+    /// ground higher than both ends. Samples the straight line between them.
+    pub fn line_of_sight(&self, a: PointId, b: PointId) -> bool {
+        let (pa, pb) = (self.point(a), self.point(b));
+        let eye = pa.height.max(pb.height);
+        let length = pa.pos.distance(pb.pos);
+        let samples = (length / (POINT_SPACING * 0.25)).ceil() as usize;
+        (1..samples).all(|i| {
+            let t = i as f32 / samples as f32;
+            let at = pa.pos.lerp(pb.pos, t);
+            match self.nearest_point(Vec3::new(at.x, 0.0, at.y)) {
+                Some(id) if id == a || id == b => true,
+                Some(id) => {
+                    let p = self.point(id);
+                    !p.terrain.blocks_sight() && p.height <= eye
+                }
+                None => true,
+            }
+        })
+    }
+
+    /// All points reachable from `start` with steps allowed by `walkable` (plus the height rule).
+    pub fn flood_fill(
+        &self,
+        start: PointId,
+        walkable: impl Fn(PointId) -> bool,
+    ) -> HashSet<PointId> {
         let mut seen = HashSet::from([start]);
         let mut queue = VecDeque::from([start]);
-        while let Some(pos) = queue.pop_front() {
-            for dir in NEIGHBOURS {
-                let next = pos + dir;
-                if !seen.contains(&next) && self.can_step(pos, dir, &passable) {
-                    seen.insert(next);
-                    queue.push_back(next);
+        while let Some(a) = queue.pop_front() {
+            for &b in &self.neighbors[a.index()] {
+                if !seen.contains(&b) && step_allowed(self, a, b, &walkable) {
+                    seen.insert(b);
+                    queue.push_back(b);
                 }
             }
         }
         seen
+    }
+}
+
+/// Lookup cell for `nearest_point`.
+fn bucket(pos: Vec2) -> (i32, i32) {
+    (
+        (pos.x / POINT_SPACING).floor() as i32,
+        (pos.y / POINT_SPACING).floor() as i32,
+    )
+}
+
+/// The step rule shared by movement and the fairness check, with a custom walkability test.
+fn step_allowed(
+    grid: &FloorGrid,
+    a: PointId,
+    b: PointId,
+    walkable: &impl Fn(PointId) -> bool,
+) -> bool {
+    if !walkable(a) || !walkable(b) {
+        return false;
+    }
+    let (pa, pb) = (grid.point(a), grid.point(b));
+    match pa.height.abs_diff(pb.height) {
+        0 => true,
+        1 => pa.terrain == Terrain::Ramp || pb.terrain == Terrain::Ramp,
+        _ => false,
     }
 }
 
@@ -265,8 +435,9 @@ pub enum FloorError {
     NoStairs,
     /// Stairs exist but can't be reached without secret walls or locked doors.
     StairsBlocked,
-    /// A tile or spawn can't be reached even after finding every secret and using every key.
-    Unreachable(IVec2),
+    /// A walkable point or spawn can't be reached even after finding every secret and using
+    /// every key.
+    Unreachable(PointId),
 }
 
 /// The fairness check every generated floor must pass.
@@ -274,14 +445,14 @@ pub enum FloorError {
 /// - exactly one player start;
 /// - stairs down (unless `needs_stairs` is false, e.g. the final floor), reachable *without*
 ///   secret walls or locked doors;
-/// - every walkable tile and spawn reachable after finding all secrets and using the floor's
+/// - every walkable point and spawn reachable after finding all secrets and using the floor's
 ///   Iron Keys, where each key must be reachable without the door it opens.
 pub fn validate_floor(grid: &FloorGrid, needs_stairs: bool) -> Result<(), FloorError> {
-    let starts: Vec<IVec2> = grid
+    let starts: Vec<PointId> = grid
         .spawns
         .iter()
         .filter(|s| s.kind == SpawnKind::PlayerStart)
-        .map(|s| s.pos)
+        .map(|s| s.point)
         .collect();
     let start = match starts.as_slice() {
         [] => return Err(FloorError::NoPlayerStart),
@@ -289,37 +460,38 @@ pub fn validate_floor(grid: &FloorGrid, needs_stairs: bool) -> Result<(), FloorE
         _ => return Err(FloorError::MultiplePlayerStarts),
     };
 
-    let open_area = grid.flood_fill(start, Tile::is_walkable);
+    let open_area = grid.flood_fill(start, |id| grid.is_walkable(id));
     if needs_stairs {
-        let mut stairs = grid.positions_of(Tile::StairsDown).peekable();
+        let mut stairs = grid.points_with(Terrain::StairsDown).peekable();
         if stairs.peek().is_none() {
             return Err(FloorError::NoStairs);
         }
-        if !stairs.any(|pos| open_area.contains(&pos)) {
+        if !stairs.any(|id| open_area.contains(&id)) {
             return Err(FloorError::StairsBlocked);
         }
     }
 
     // Explore like a player would: secrets count as found, doors open when a key is in hand.
-    let mut opened: HashSet<IVec2> = HashSet::new();
-    let mut taken_keys: HashSet<IVec2> = HashSet::new();
+    let mut opened: HashSet<PointId> = HashSet::new();
+    let mut taken_keys: HashSet<PointId> = HashSet::new();
     let mut keys_in_hand = 0;
     let reachable = loop {
-        let passable = |pos: IVec2, tile: Tile| {
-            tile.is_walkable() || tile == Tile::SecretWall || opened.contains(&pos)
-        };
-        let reachable = flood_fill_by_pos(grid, start, passable);
-
+        let reachable = grid.flood_fill(start, |id| {
+            grid.is_walkable(id) || grid.terrain(id) == Terrain::SecretWall || opened.contains(&id)
+        });
         for spawn in &grid.spawns {
             if spawn.kind == SpawnKind::Key(KeyKind::Iron)
-                && reachable.contains(&spawn.pos)
-                && taken_keys.insert(spawn.pos)
+                && reachable.contains(&spawn.point)
+                && taken_keys.insert(spawn.point)
             {
                 keys_in_hand += 1;
             }
         }
-        let next_door = grid.positions_of(Tile::LockedDoor).find(|door| {
-            !opened.contains(door) && NEIGHBOURS.iter().any(|d| reachable.contains(&(*door + *d)))
+        let next_door = grid.points_with(Terrain::LockedDoor).find(|door| {
+            !opened.contains(door)
+                && grid.neighbors[door.index()]
+                    .iter()
+                    .any(|n| reachable.contains(n))
         });
         match next_door {
             Some(door) if keys_in_hand > 0 => {
@@ -331,39 +503,15 @@ pub fn validate_floor(grid: &FloorGrid, needs_stairs: bool) -> Result<(), FloorE
     };
 
     let must_reach = grid
-        .positions_of(Tile::Floor)
-        .chain(grid.positions_of(Tile::StairsDown))
-        .chain(grid.spawns.iter().map(|s| s.pos));
-    for pos in must_reach {
-        if !reachable.contains(&pos) {
-            return Err(FloorError::Unreachable(pos));
+        .ids()
+        .filter(|&id| grid.is_walkable(id))
+        .chain(grid.spawns.iter().map(|s| s.point));
+    for id in must_reach {
+        if !reachable.contains(&id) {
+            return Err(FloorError::Unreachable(id));
         }
     }
     Ok(())
-}
-
-/// Like `FloorGrid::flood_fill`, but the passable test also gets the position.
-fn flood_fill_by_pos(
-    grid: &FloorGrid,
-    start: IVec2,
-    passable: impl Fn(IVec2, Tile) -> bool,
-) -> HashSet<IVec2> {
-    let mut seen = HashSet::from([start]);
-    let mut queue = VecDeque::from([start]);
-    let ok = |p: IVec2| grid.get(p).is_some_and(|t| passable(p, t));
-    while let Some(pos) = queue.pop_front() {
-        for dir in NEIGHBOURS {
-            let next = pos + dir;
-            let no_corner_cut = dir.x == 0
-                || dir.y == 0
-                || (ok(pos + IVec2::new(dir.x, 0)) && ok(pos + IVec2::new(0, dir.y)));
-            if !seen.contains(&next) && ok(next) && no_corner_cut {
-                seen.insert(next);
-                queue.push_back(next);
-            }
-        }
-    }
-    seen
 }
 
 /// A function that builds the floor at `depth` for a run. `world_gen` provides it as a
@@ -377,28 +525,36 @@ pub struct FloorGenerator(pub FloorGeneratorFn);
 mod tests {
     use super::*;
 
-    /// Builds a grid from ASCII art: `#` wall, `.` floor, `S` secret wall, `D` locked door,
-    /// `>` stairs, `@` player start, `k` iron key (on floor).
-    fn grid(rows: &[&str]) -> FloorGrid {
-        let mut g = FloorGrid::new(1, rows[0].len() as u32, rows.len() as u32, Tile::Wall);
-        for (y, row) in rows.iter().enumerate() {
+    /// Builds a lattice floor from ASCII art: ` ` void, `#` wall, `.` ground, `/` ramp,
+    /// `S` secret wall, `D` locked door, `>` stairs, `@` player start, `k` iron key (on ground).
+    /// `heights` (same shape, digits) sets height levels; omit it for a flat floor.
+    fn floor(rows: &[&str], heights: Option<&[&str]>) -> FloorGrid {
+        let columns = rows[0].len() as u32;
+        let mut g = FloorGrid::lattice(1, columns, rows.len() as u32);
+        for (z, row) in rows.iter().enumerate() {
             for (x, c) in row.chars().enumerate() {
-                let pos = IVec2::new(x as i32, y as i32);
-                let tile = match c {
-                    '.' | '@' | 'k' => Tile::Floor,
-                    'S' => Tile::SecretWall,
-                    'D' => Tile::LockedDoor,
-                    '>' => Tile::StairsDown,
-                    _ => Tile::Wall,
+                let id = FloorGrid::lattice_id(columns, x as u32, z as u32);
+                let terrain = match c {
+                    '.' | '@' | 'k' => Terrain::Ground,
+                    '/' => Terrain::Ramp,
+                    '#' => Terrain::Wall,
+                    'S' => Terrain::SecretWall,
+                    'D' => Terrain::LockedDoor,
+                    '>' => Terrain::StairsDown,
+                    _ => Terrain::Void,
                 };
-                g.set(pos, tile);
+                g.point_mut(id).terrain = terrain;
+                if let Some(heights) = heights {
+                    let digit = heights[z].as_bytes()[x];
+                    g.point_mut(id).height = digit - b'0';
+                }
                 match c {
                     '@' => g.spawns.push(Spawn {
-                        pos,
+                        point: id,
                         kind: SpawnKind::PlayerStart,
                     }),
                     'k' => g.spawns.push(Spawn {
-                        pos,
+                        point: id,
                         kind: SpawnKind::Key(KeyKind::Iron),
                     }),
                     _ => {}
@@ -408,21 +564,38 @@ mod tests {
         g
     }
 
+    /// Point `(x, z)` of a test floor (all test floors are undistorted lattices, so the column
+    /// count is the number of points in the first row).
+    fn id(g: &FloorGrid, x: u32, z: u32) -> PointId {
+        let columns = g
+            .points
+            .iter()
+            .take_while(|p| p.pos.y == g.points[0].pos.y)
+            .count() as u32;
+        FloorGrid::lattice_id(columns, x, z)
+    }
+
     #[test]
     fn simple_floor_is_valid() {
-        let g = grid(&["#####", "#@.>#", "#####"]);
+        let g = floor(&["#####", "#@.>#", "#####"], None);
         assert_eq!(validate_floor(&g, true), Ok(()));
     }
 
     #[test]
     fn locked_room_with_reachable_key_is_valid() {
-        let g = grid(&["#######", "#@.k.>#", "###D###", "##...##", "#######"]);
+        let g = floor(
+            &["#######", "#@.k.>#", "###D###", "##...##", "#######"],
+            None,
+        );
         assert_eq!(validate_floor(&g, true), Ok(()));
     }
 
     #[test]
     fn key_behind_its_own_door_is_invalid() {
-        let g = grid(&["#######", "#@...>#", "###D###", "##.k.##", "#######"]);
+        let g = floor(
+            &["#######", "#@...>#", "###D###", "##.k.##", "#######"],
+            None,
+        );
         assert!(matches!(
             validate_floor(&g, true),
             Err(FloorError::Unreachable(_))
@@ -431,29 +604,76 @@ mod tests {
 
     #[test]
     fn stairs_behind_secret_wall_are_invalid() {
-        let g = grid(&["######", "#@.S>#", "######"]);
+        let g = floor(&["######", "#@.S>#", "######"], None);
         assert_eq!(validate_floor(&g, true), Err(FloorError::StairsBlocked));
     }
 
     #[test]
     fn secret_room_is_valid() {
-        let g = grid(&["#######", "#@..>.#", "###S###", "##...##", "#######"]);
+        let g = floor(
+            &["#######", "#@..>.#", "###S###", "##...##", "#######"],
+            None,
+        );
         assert_eq!(validate_floor(&g, true), Ok(()));
     }
 
     #[test]
-    fn path_goes_around_walls() {
-        let g = grid(&["#####", "#@#.#", "#.#.#", "#...#", "#####"]);
-        let path = g.find_path(IVec2::new(1, 1), IVec2::new(3, 1)).unwrap();
-        assert_eq!(*path.last().unwrap(), IVec2::new(3, 1));
-        assert!(path.iter().all(|p| g.is_walkable(*p)));
-        assert!(g.find_path(IVec2::new(1, 1), IVec2::new(2, 1)).is_none());
+    fn cliffs_block_and_ramps_connect() {
+        let cliff = floor(&[" @..> "], Some(&["000110"]));
+        assert_eq!(validate_floor(&cliff, true), Err(FloorError::StairsBlocked));
+        let ramp = floor(&[" @./> "], Some(&["000110"]));
+        assert_eq!(validate_floor(&ramp, true), Ok(()));
+        // Two levels at once is a cliff even with a ramp.
+        let too_steep = floor(&[" @./> "], Some(&["000220"]));
+        assert_eq!(
+            validate_floor(&too_steep, true),
+            Err(FloorError::StairsBlocked)
+        );
     }
 
     #[test]
-    fn walls_block_sight() {
-        let g = grid(&["#####", "#.#.#", "#...#", "#####"]);
-        assert!(!g.line_of_sight(IVec2::new(1, 1), IVec2::new(3, 1)));
-        assert!(g.line_of_sight(IVec2::new(1, 2), IVec2::new(3, 2)));
+    fn path_goes_around_walls() {
+        let g = floor(&["#####", "#@#.#", "#.#.#", "#...#", "#####"], None);
+        let path = g.find_path(id(&g, 1, 1), id(&g, 3, 1)).unwrap();
+        assert_eq!(*path.last().unwrap(), id(&g, 3, 1));
+        assert!(path.iter().all(|p| g.is_walkable(*p)));
+        assert!(g.find_path(id(&g, 1, 1), id(&g, 2, 1)).is_none());
+    }
+
+    #[test]
+    fn diagonals_need_both_sides_free() {
+        let open = floor(&["...", "...", "..."], None);
+        let diagonal = open
+            .steps(id(&open, 0, 0))
+            .any(|(to, _)| to == id(&open, 1, 1));
+        assert!(diagonal, "open quads allow diagonal moves");
+        let walled = floor(&[".#", ".."], None);
+        let cut = walled
+            .steps(id(&walled, 0, 0))
+            .any(|(to, _)| to == id(&walled, 1, 1));
+        assert!(!cut, "no cutting past a wall corner");
+    }
+
+    #[test]
+    fn walls_and_higher_ground_block_sight() {
+        let walls = floor(&["#####", "#.#.#", "#...#", "#####"], None);
+        assert!(!walls.line_of_sight(id(&walls, 1, 1), id(&walls, 3, 1)));
+        assert!(walls.line_of_sight(id(&walls, 1, 2), id(&walls, 3, 2)));
+
+        let hill = floor(&["....."], Some(&["00200"]));
+        assert!(!hill.line_of_sight(id(&hill, 0, 0), id(&hill, 4, 0)));
+        let from_above = floor(&["....."], Some(&["20200"]));
+        assert!(from_above.line_of_sight(id(&from_above, 0, 0), id(&from_above, 4, 0)));
+    }
+
+    #[test]
+    fn nearest_point_works_on_a_distorted_grid() {
+        let mut g = FloorGrid::lattice(1, 4, 4);
+        let target = FloorGrid::lattice_id(4, 2, 1);
+        let moved = g.point(target).pos + Vec2::new(0.6, -0.4);
+        g.point_mut(target).pos = moved;
+        g.finish();
+        let found = g.nearest_point(Vec3::new(moved.x + 0.1, 3.0, moved.y));
+        assert_eq!(found, Some(target));
     }
 }

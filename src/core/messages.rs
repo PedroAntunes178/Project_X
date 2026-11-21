@@ -15,7 +15,8 @@ use super::ids::{AbilityId, ItemId, SkillId, StatusId};
 use super::items::ItemInstance;
 use super::stats::Stat;
 
-/// Walk `entity` to `destination` (world position). Movement follows `FloorGrid::find_path`.
+/// Walk `entity` to `destination` (world position). Movement finds the nearest floor point and
+/// follows `FloorGrid::find_path`.
 /// Players send it on click; AI sends it too.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct MoveToIntent {

@@ -7,18 +7,19 @@
 Players reveal floors as they explore; the map remembers; secrets stay hidden until found.
 
 ## Requirements
-- Each frame (or on movement), mark tiles in line of sight (`FloorGrid::line_of_sight`, a sight
+- Each frame (or on movement), mark floor points in line of sight (`FloorGrid::line_of_sight`, a sight
   radius) as explored in `RunState::floor_memory[depth]` (`mark_explored`). With several
   players, everyone's sight counts (shared map).
 - **Mini-map** (corner) and **full map** (Space toggles, Esc closes): drawn from a small `Image`
-  texture, one pixel per tile, updated as tiles are explored. Icons for seen stairs, chests,
+  texture: draw each explored quad of `FloorGrid::quads` as a small polygon (the grid is irregular),
+  updated as points are explored. Icons for seen stairs, chests,
   NPCs, locked doors, players.
-- **Fog of war in 3D:** hide or darken tiles/entities that are unexplored or out of sight
-  (e.g. toggle `Visibility` of tile and monster entities), so secret rooms can't be seen over walls.
-- `Effect::RevealFloor` (Cartographer's Scroll): marks every tile explored and shows secret walls
+- **Fog of war in 3D:** hide or darken terrain chunks and entities that are unexplored or out of sight
+  (e.g. toggle `Visibility` of terrain chunks from task 18 and monster entities), so secret rooms can't be seen over walls.
+- `Effect::RevealFloor` (Cartographer's Scroll): marks every point explored and shows secret walls
   on the map (expose a message/function for the effects task).
-- Clicking a suspicious `SecretWall` opens it (`FloorMemory::opened_tiles`, turn the tile into
-  `Floor` in the `FloorGrid`).
+- Clicking a suspicious `SecretWall` opens it (`FloorMemory::opened_points`, turn the point into
+  `Terrain::Ground` in the `FloorGrid`).
 - **Demo:** a generated or hand-made floor with a secret room.
 
 ## Windows

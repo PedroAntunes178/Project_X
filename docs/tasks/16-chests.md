@@ -13,8 +13,8 @@ Chests, locked doors and keys, and what drops where.
 - Spawn `SpawnKind::Chest` (normal / locked) and `SpawnKind::Key` on `FloorGenerated`,
   skipping used spawns in `FloorMemory`. Iron Keys are unique items bound to the floor
   (`ItemInstance::bound_floor`).
-- Opening: normal chests on click; locked chests need a Gold Key; locked doors (`Tile::LockedDoor`)
-  need an Iron Key bound to this floor. Record everything in `FloorMemory` and update `FloorGrid`.
+- Opening: normal chests on click; locked chests need a Gold Key; locked doors (`Terrain::LockedDoor` points)
+  need an Iron Key bound to this floor. Record everything in `FloorMemory` (`opened_points`) and turn the point into `Terrain::Ground`.
 - Floor-0 stairs need the **Tower Key** (check on interacting with `Stairs` at depth 0).
 - Rolls use `RunRng::for_floor(depth, "chest_<spawn index>")` so loot is deterministic.
 - Placeholder hooks for Phase 2: Past Knowledge Orb drop chance by distance to the past life's

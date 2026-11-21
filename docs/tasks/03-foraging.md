@@ -13,7 +13,7 @@ Biome plants (herbs, berries, mushrooms) that the player gathers with one click.
   Register a `GatherableDef` for each (item, plant model, habitats: which biomes, from which
   depth, how common) in your `content/gatherables.rs`.
 - On `FloorGenerated`, spawn an entity per `SpawnKind::Gatherable` spawn that isn't in
-  `FloorMemory::used_spawns`: `Gatherable`, `Interactable`, `Model`, `SpawnIndex`, `GridPos`.
+  `FloorMemory::used_spawns`: `Gatherable`, `Interactable`, `Model`, `SpawnIndex`, `FloorPos`, at `FloorGrid::world_pos`.
 - On `InteractIntent` targeting a gatherable within range: write `ItemGained` (amount bonus from
   Foraging level, using progression's formula once it exists) and `SkillXpGained` (foraging),
   mark the spawn used, play a small pop animation, despawn.

@@ -19,7 +19,8 @@ When unsure, check the matching Bevy source and examples in
 ## Architecture
 - `src/lib.rs` registers every plugin (`GamePlugin`). `src/main.rs` only builds the app.
 - `src/core/`: shared contracts. States, content IDs and registries, components, messages,
-  stats and requirements, abilities, tower plan, floor grid (walkability, line of sight, A*, fairness check), RNG, difficulty.
+  stats and requirements, abilities, tower plan, floor grid (irregular point graph: walkability,
+  line of sight, A*, fairness check), RNG, difficulty.
 - `src/content/`: the base game's content pack (definitions registered into registries).
   A DLC would be another pack. Each content file is owned by one task (table below).
 - `src/art/`: turns `Model(ModelId)` components into meshes. Gameplay code never creates meshes
@@ -39,7 +40,9 @@ Rules everyone follows:
   `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
   `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
   then freezes in single-player and keeps running in co-op).
-- No physics crate: movement is grid-based (`FloorGrid`), hits use distance checks.
+- No physics crate: movement follows the floor's point graph (`FloorGrid`: irregular grid of
+  points with heights; use `steps`, `find_path`, `nearest_point`, never `(x, y)` arithmetic),
+  hits use distance checks.
 
 ## Rules for task agents
 - Only edit files inside your own module folder, your content file(s) in `src/content/` (table
@@ -52,7 +55,7 @@ Rules everyone follows:
 | Task | Module | Content file(s) |
 |---|---|---|
 | 1 Camera + player | `camera/`, `player/` | `content/characters.rs` |
-| 2 Floor generation | `world_gen/` | `content/biomes.rs` |
+| 2 Floor layout | `world_gen/` | `content/biomes.rs` |
 | 3 Foraging | `foraging/` | `content/gatherables.rs` (new) |
 | 4 Inventory + equipment | `inventory/` | armor and backpacks sections of `content/items.rs` |
 | 5 Progression | `progression/` | `content/skills.rs` |
@@ -68,6 +71,7 @@ Rules everyone follows:
 | 15 Map + fog of war | `map/` | — |
 | 16 Chests + keys + loot | `chests/` | keys section of `content/items.rs` |
 | 17 Effects + consumables | `effects/` | `content/statuses.rs`, potions/tools sections of `content/items.rs` |
+| 18 Terrain meshing | `terrain/`, `tools/blender/` | terrain block sets in `assets/models/terrain_*` |
 
 New content files must be added to `src/content/mod.rs`; that one-line change is allowed.
 
@@ -76,3 +80,4 @@ New content files must be added to `src/content/mod.rs`; that one-line change is
 - `SKIP_MENU=1 cargo run`: start directly in `AppState::InRun`.
 - `SEED=123 cargo run`: replay a specific tower.
 - `cargo run --example <module>_demo`: a task's isolated demo.
+- `cargo run --example terrain_prototype` / `model_viewer`: terrain experiment, model preview.

@@ -7,30 +7,33 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use super::grid::PointId;
+
 #[derive(Debug, Clone, Default, PartialEq, Reflect, Serialize, Deserialize)]
 pub struct FloorMemory {
-    /// One bit per tile (`y * width + x`), set when the tile has been seen.
+    /// One bit per floor point (indexed by `PointId`), set when the point has been seen.
     pub explored: Vec<u64>,
     /// Indices into `FloorGrid::spawns` that are used up: opened chests, gathered plants,
     /// taken keys.
     pub used_spawns: HashSet<u32>,
-    /// Locked doors opened and secret walls found, by tile position.
-    pub opened_tiles: HashSet<IVec2>,
+    /// Locked doors opened and secret walls found.
+    pub opened_points: HashSet<PointId>,
 }
 
 impl FloorMemory {
-    pub fn is_explored(&self, tile_index: usize) -> bool {
+    pub fn is_explored(&self, point: PointId) -> bool {
+        let i = point.index();
         self.explored
-            .get(tile_index / 64)
-            .is_some_and(|word| word & (1 << (tile_index % 64)) != 0)
+            .get(i / 64)
+            .is_some_and(|word| word & (1 << (i % 64)) != 0)
     }
 
-    pub fn mark_explored(&mut self, tile_index: usize) {
-        let word = tile_index / 64;
-        if self.explored.len() <= word {
-            self.explored.resize(word + 1, 0);
+    pub fn mark_explored(&mut self, point: PointId) {
+        let i = point.index();
+        if self.explored.len() <= i / 64 {
+            self.explored.resize(i / 64 + 1, 0);
         }
-        self.explored[word] |= 1 << (tile_index % 64);
+        self.explored[i / 64] |= 1 << (i % 64);
     }
 }
 
@@ -41,9 +44,9 @@ mod tests {
     #[test]
     fn explored_bits() {
         let mut memory = FloorMemory::default();
-        assert!(!memory.is_explored(130));
-        memory.mark_explored(130);
-        assert!(memory.is_explored(130));
-        assert!(!memory.is_explored(129));
+        assert!(!memory.is_explored(PointId(130)));
+        memory.mark_explored(PointId(130));
+        assert!(memory.is_explored(PointId(130)));
+        assert!(!memory.is_explored(PointId(129)));
     }
 }
