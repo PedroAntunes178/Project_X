@@ -87,6 +87,10 @@ content_id!(
     CharacterId
 );
 content_id!(
+    /// A race (body type): decides which version of an armor model a character wears.
+    RaceId
+);
+content_id!(
     /// An ability (spell, technique or passive) that can be inscribed into equipment.
     AbilityId
 );

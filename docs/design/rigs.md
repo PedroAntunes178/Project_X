@@ -16,7 +16,7 @@ at the shoulder, the head's at the neck. Register the model with its template in
 | Template | Required parts | Optional parts | Examples |
 |---|---|---|---|
 | `Single` | — (one mesh) | — | slime, props, placeholders |
-| `Biped` | `Body` › `Head`, `ArmLeft`, `ArmRight`, `LegLeft`, `LegRight` | `HandLeftSocket`, `HandRightSocket` (empties inside the arms), `LegLeftLower`, `LegRightLower` (inside the legs), `Tail` | human, skeleton, golem, Rat King, Stone Warden |
+| `Biped` | `Body` › `Head`, `ArmLeft`, `ArmRight`, `LegLeft`, `LegRight` | `HandLeftSocket`, `HandRightSocket` (empties inside the arms), `BackSocket` (an empty on the back of `Body`), `LegLeftLower`, `LegRightLower` (inside the legs), `Tail` | human, skeleton, golem, Rat King, Stone Warden |
 | `Quadruped` | `Body` › `Head`, `LegFrontLeft`, `LegFrontRight`, `LegBackLeft`, `LegBackRight` | `Tail` | rat, rat skeleton |
 | `Floating` | `Body` | `Head`, `ArmLeft`, `ArmRight`, `OrbitStones`, `Tail` | floating slime, wisps |
 
@@ -37,3 +37,21 @@ simply follow their parent.
 Each monster/character definition has a `MotionProfile`: second-order parameters (f, ζ, r)
 for the body, head and limbs, plus step length and height. Presets: `SNAPPY`, `SMOOTH`, `HEAVY`,
 `BOUNCY` (see `src/core/motion.rs`).
+
+## Armor, backpacks and races
+Every character has a **race** (`RaceDef`), and every race uses one rig template. Armor fits
+every race in gameplay, but each race gets its own **look** for an armor (`AppearanceDef`, in
+`src/content/appearances.rs`).
+
+How to make an armor look:
+1. Open the race's model (e.g. `human.blend`) and model the armor **around it**, as separate
+   objects, so it fits exactly.
+2. Name each armor piece after the part it sits on: the chestplate `Body`, pauldrons `ArmLeft` /
+   `ArmRight`, a helmet `Head`, greaves `LegLeft` / `LegRight`. Each piece's origin should match
+   the origin of the part it sits on (snap it to the part's origin), so it lines up when attached.
+3. Export **only the armor pieces** as `armor_<item>_<race>.glb` (e.g. `armor_iron_mail_human.glb`).
+4. Register it: a `ModelDef` with that glb, and an `AppearanceDef { item, race, model }`.
+
+When worn, each piece is attached as a child of the matching character part and animates with
+it. Backpacks work the same way with a single piece attached to `BackSocket`. Use one mesh for
+several tiers by tinting it; inscribed abilities add a faint glow.

@@ -37,6 +37,17 @@ Make every creature and object move with personality, from maths: no animation c
 - **Demo:** the Wanderer, Rat King and Stone Warden walking in circles over a hand-made floor
   with ramps and cliffs; keys to attack, hit, kill, teleport, and to cycle motion presets.
 
+## Equipment visuals
+- You also own showing what characters carry: the equipped weapon's `Model` as a child of
+  `HandRightSocket`; armor via `races::appearance_of(item, race)` (the entity's `Race`), each
+  overlay piece attached to the part with the same name (a placeholder appearance is one piece
+  attached to `Body`); the backpack's appearance on `BackSocket` (on `Body` if missing). Swap
+  them when `Equipment` changes.
+- Tint per item tier; a faint glow per inscribed ability. Items with no appearance for the race
+  are simply not shown.
+- Add appearances for new armor in `src/content/appearances.rs` (placeholders until the Blender
+  models exist; see `docs/design/rigs.md`).
+
 ## Done when
 Creatures walk with planted feet on slopes, attack and react with distinct personalities, and
 the stress test passes.

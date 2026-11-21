@@ -237,6 +237,16 @@ the grip. Characters expose `HandRightSocket` / `HandLeftSocket` nodes for held 
 `cargo run --example model_viewer` shows every registered model side by side.
 Models are built from **rigid parts** named after a rig template (see `rigs.md`).
 
+**Armor and races.** Characters have a **race** (body type). Armor is universal in gameplay
+(any race can wear any armor), but each armor has one *look* per race, since body shapes differ.
+A look is a set of **overlay pieces** named after the race's rig parts (a chestplate named
+`Body`, pauldrons `ArmLeft`/`ArmRight`, a helmet `Head`) that are attached to those parts when
+worn, so they animate with the body for free. Backpacks hang on a `BackSocket`, weapons sit in
+`HandRightSocket`. Armor without a look for a race yet still works, it just isn't shown.
+Variety comes cheaply from tints per tier, and a faint glow per inscribed ability.
+A few **special racial items** can only be worn by one race (`Requirement::Race`); normal
+armor never has that restriction.
+
 ## Animation (procedural, driven by maths)
 - **No animation clips.** Parts move procedurally, from what the gameplay is doing (moving,
   attacking, getting hit, dying).

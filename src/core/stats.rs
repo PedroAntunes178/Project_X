@@ -10,7 +10,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use super::ids::SkillId;
+use super::ids::{RaceId, SkillId};
 use super::skills::Skills;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
@@ -123,25 +123,66 @@ pub enum Requirement {
     Stat(Stat, u32),
     /// Skill at least this level.
     Skill(SkillId, u32),
+    /// Only this race can use it (rare special racial items; normal armor fits every race).
+    Race(RaceId),
 }
 
 impl Requirement {
+    /// Checks the requirement without knowing the race: race requirements count as unmet.
+    /// Prefer `is_met_for` when the entity's `Race` is known.
     pub fn is_met(&self, stats: &Stats, skills: &Skills) -> bool {
+        self.is_met_for(stats, skills, None)
+    }
+
+    pub fn is_met_for(&self, stats: &Stats, skills: &Skills, race: Option<RaceId>) -> bool {
         match *self {
             Requirement::Stat(stat, min) => stats.effective(stat) >= min as f32,
             Requirement::Skill(skill, min) => skills.level(skill) >= min,
+            Requirement::Race(needed) => race == Some(needed),
         }
     }
 }
 
-/// True if every requirement is met right now.
+/// True if every requirement is met right now. Race requirements count as unmet: use
+/// `requirements_met_for` when the entity's `Race` is known.
 pub fn requirements_met(requirements: &[Requirement], stats: &Stats, skills: &Skills) -> bool {
-    requirements.iter().all(|r| r.is_met(stats, skills))
+    requirements_met_for(requirements, stats, skills, None)
+}
+
+/// True if every requirement is met right now by an entity of `race`.
+pub fn requirements_met_for(
+    requirements: &[Requirement],
+    stats: &Stats,
+    skills: &Skills,
+    race: Option<RaceId>,
+) -> bool {
+    requirements
+        .iter()
+        .all(|r| r.is_met_for(stats, skills, race))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn race_requirements_need_the_race() {
+        let (stats, skills) = (Stats::new([10; 5]), Skills::default());
+        let elves_only = [Requirement::Race(RaceId("elf"))];
+        assert!(!requirements_met(&elves_only, &stats, &skills));
+        assert!(!requirements_met_for(
+            &elves_only,
+            &stats,
+            &skills,
+            Some(RaceId("human"))
+        ));
+        assert!(requirements_met_for(
+            &elves_only,
+            &stats,
+            &skills,
+            Some(RaceId("elf"))
+        ));
+    }
 
     #[test]
     fn grades() {
