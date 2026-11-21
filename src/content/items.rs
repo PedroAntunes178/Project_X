@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 
 use super::abilities::{ARCANE_BOLT, POWER_STRIKE, STONESKIN};
-use super::skills::{STAFF, SWORD};
+use super::skills::{HEAVY_ARMOR, LIGHT_ARMOR, STAFF, SWORD};
 use super::statuses::{FROZEN, POISON, POISONED_BLADE};
 use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::*;
@@ -18,6 +18,8 @@ pub const SWORD_ITEM: ItemId = ItemId("sword");
 pub const STAFF_ITEM: ItemId = ItemId("staff");
 pub const TRAVELER_GARB: ItemId = ItemId("traveler_garb");
 pub const IRON_MAIL: ItemId = ItemId("iron_mail");
+pub const RANGER_LEATHERS: ItemId = ItemId("ranger_leathers");
+pub const STEEL_PLATE: ItemId = ItemId("steel_plate");
 pub const TOWER_KEY: ItemId = ItemId("tower_key");
 pub const IRON_KEY: ItemId = ItemId("iron_key");
 pub const GOLD_KEY: ItemId = ItemId("gold_key");
@@ -192,6 +194,62 @@ pub fn register(app: &mut App) {
                     armor: 3.0,
                     active_slots: 0,
                     passive_slots: 1,
+                }),
+            )
+        },
+    );
+
+    // Tier 2: rune slots (armor leans passive: never more active than passive slots).
+    add(
+        app,
+        small,
+        Color::srgb(0.35, 0.45, 0.25),
+        ItemDef {
+            description: "Supple leather that moves with you. Room for a couple of runes.",
+            tier: 2,
+            weight: 3.0,
+            requirements: &[
+                Requirement::Stat(Stat::Agility, 15),
+                Requirement::Skill(LIGHT_ARMOR, 3),
+            ],
+            stat_bonuses: &[(Stat::Agility, 3.0)],
+            ..item(
+                RANGER_LEATHERS,
+                "Ranger's Leathers",
+                1,
+                70,
+                ItemKind::Armor(ArmorInfo {
+                    class: ArmorClass::Light,
+                    armor: 2.0,
+                    active_slots: 1,
+                    passive_slots: 1,
+                }),
+            )
+        },
+    );
+    add(
+        app,
+        small,
+        Color::srgb(0.6, 0.62, 0.68),
+        ItemDef {
+            description: "Heavy steel plates. Slow, but blows glance off it.",
+            tier: 2,
+            weight: 12.0,
+            requirements: &[
+                Requirement::Stat(Stat::Strength, 20),
+                Requirement::Skill(HEAVY_ARMOR, 3),
+            ],
+            stat_bonuses: &[(Stat::Toughness, 10.0), (Stat::Agility, -5.0)],
+            ..item(
+                STEEL_PLATE,
+                "Steel Plate",
+                1,
+                90,
+                ItemKind::Armor(ArmorInfo {
+                    class: ArmorClass::Heavy,
+                    armor: 5.0,
+                    active_slots: 1,
+                    passive_slots: 2,
                 }),
             )
         },
