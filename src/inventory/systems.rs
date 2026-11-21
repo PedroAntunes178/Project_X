@@ -9,7 +9,7 @@ use super::{
     AssignQuickSlotIntent, CarryLoad, DroppedItem, EquipIntent, QUICK_SLOT_COUNT, QuickSlots,
     UnequipIntent,
 };
-use crate::core::components::{Armor, Encumbered, Interactable, Model, Weapon};
+use crate::core::components::{Armor, Encumbered, Interactable, Model, Race, Weapon};
 use crate::core::ids::ItemId;
 use crate::core::items::{Equipment, Gold, Inventory, ItemDef, ItemInstance};
 use crate::core::messages::{FloorGenerated, GoldGained, InteractIntent, ItemConsumed, ItemGained};
@@ -139,15 +139,21 @@ pub(super) fn sync_gear(
         &Equipment,
         &mut Stats,
         Option<&Skills>,
+        Option<&Race>,
         Option<&mut Weapon>,
         Option<&mut Armor>,
         &mut ActiveGear,
     )>,
 ) {
     let no_skills = Skills::default();
-    for (entity, equipment, mut stats, skills, weapon, armor, mut active) in &mut characters {
-        let summary =
-            gear::summarize_gear(equipment, &registry, &stats, skills.unwrap_or(&no_skills));
+    for (entity, equipment, mut stats, skills, race, weapon, armor, mut active) in &mut characters {
+        let summary = gear::summarize_gear(
+            equipment,
+            &registry,
+            &stats,
+            skills.unwrap_or(&no_skills),
+            race.map(|r| r.0),
+        );
 
         if stats.gear != summary.stat_bonuses {
             stats.gear = summary.stat_bonuses;
@@ -198,6 +204,7 @@ pub(super) struct Receiver {
     equipment: &'static mut Equipment,
     stats: &'static Stats,
     skills: Option<&'static Skills>,
+    race: Option<&'static Race>,
     quick_slots: Option<&'static mut QuickSlots>,
     transform: Option<&'static Transform>,
 }
@@ -235,7 +242,8 @@ fn give(
     let no_skills = Skills::default();
     let skills = r.skills.unwrap_or(&no_skills);
     let weight = bag::carried_weight(&r.inventory, &r.equipment, registry);
-    let capacity = gear::capacity(&r.equipment, registry, r.stats, skills);
+    let race = r.race.map(|race| race.0);
+    let capacity = gear::capacity(&r.equipment, registry, r.stats, skills, race);
     let allowed = bag::amount_within_weight_limit(weight, capacity, def.weight, amount);
 
     let no_room = gear::receive(
@@ -385,16 +393,18 @@ pub(super) fn update_carry_load(
         &Equipment,
         &Stats,
         Option<&Skills>,
+        Option<&Race>,
         &mut CarryLoad,
         Has<Encumbered>,
     )>,
 ) {
     let no_skills = Skills::default();
-    for (entity, inventory, equipment, stats, skills, mut load, encumbered) in &mut characters {
+    for (entity, inventory, equipment, stats, skills, race, mut load, encumbered) in &mut characters
+    {
         let skills = skills.unwrap_or(&no_skills);
         let new_load = CarryLoad {
             weight: bag::carried_weight(inventory, equipment, &registry),
-            capacity: gear::capacity(equipment, &registry, stats, skills),
+            capacity: gear::capacity(equipment, &registry, stats, skills, race.map(|r| r.0)),
         };
         load.set_if_neq(new_load);
 
@@ -439,7 +449,8 @@ mod tests {
     };
     use crate::core::CorePlugin;
     use crate::core::components::Player;
-    use crate::core::stats::{Stat, carry_capacity};
+    use crate::core::ids::RaceId;
+    use crate::core::stats::{Requirement, Stat, carry_capacity};
     use std::time::Duration;
 
     /// A headless app in `InRun` with the real content, plus one player.
@@ -616,6 +627,41 @@ mod tests {
                 .count(BASIC_BACKPACK),
             1
         );
+    }
+
+    #[test]
+    fn race_component_decides_racial_items() {
+        // No base item has a race requirement yet, so add one to the real registry.
+        let (mut app, player) = app_with_player();
+        let garb = app
+            .world()
+            .resource::<Registry<ItemDef>>()
+            .get(TRAVELER_GARB)
+            .unwrap()
+            .clone();
+        app.world_mut()
+            .resource_mut::<Registry<ItemDef>>()
+            .register(ItemDef {
+                id: ItemId("test_elven_mail"),
+                requirements: &[Requirement::Race(RaceId("elf"))],
+                ..garb
+            });
+        give_item(&mut app, player, ItemId("test_elven_mail"), 1);
+        // The test player has no `Race`: the item is equipped but inactive.
+        assert!(!app.world().get::<ActiveGear>(player).unwrap().armor);
+
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Race(RaceId("elf")));
+        tick(&mut app);
+        assert!(app.world().get::<ActiveGear>(player).unwrap().armor);
+        assert_eq!(app.world().get::<Armor>(player).unwrap().0, 1.0);
+
+        app.world_mut()
+            .entity_mut(player)
+            .insert(Race(RaceId("human")));
+        tick(&mut app);
+        assert!(!app.world().get::<ActiveGear>(player).unwrap().armor);
     }
 
     #[test]

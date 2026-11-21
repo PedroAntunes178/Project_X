@@ -16,13 +16,13 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::bag::{self, INVENTORY_SLOTS};
-use crate::core::ids::ItemId;
+use crate::core::ids::{ItemId, RaceId};
 use crate::core::items::{
     AttackStyle, Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind, WeaponStats,
 };
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
-use crate::core::stats::{Stat, Stats, carry_capacity, requirements_met};
+use crate::core::stats::{Stat, Stats, carry_capacity, requirements_met_for};
 
 /// What a character hits with when no weapon is equipped, or the equipped one is inactive.
 /// Weak on purpose: it's there so combat never has to handle "no `Weapon` component".
@@ -174,8 +174,11 @@ pub fn requirement_stats(stats: &Stats) -> Stats {
 
 /// True if `def`'s requirements are met right now, i.e. the item works when equipped.
 /// The UI can use this to grey out inactive items and show requirements in red.
-pub fn is_active(def: &ItemDef, stats: &Stats, skills: &Skills) -> bool {
-    requirements_met(def.requirements, &requirement_stats(stats), skills)
+///
+/// `race` is the wearer's `Race` component (`None` if it has none). A few special racial
+/// items have `Requirement::Race`; without a race those are never met.
+pub fn is_active(def: &ItemDef, stats: &Stats, skills: &Skills, race: Option<RaceId>) -> bool {
+    requirements_met_for(def.requirements, &requirement_stats(stats), skills, race)
 }
 
 /// Which equipment slots hold an item that is currently active. Empty slots are `false`.
@@ -222,12 +225,13 @@ pub struct GearSummary {
     pub stat_bonuses: [f32; 5],
 }
 
-/// Works out what the equipped items give, given the character's current stats and skills.
+/// Works out what the equipped items give, given the wearer's current stats, skills and race.
 pub fn summarize_gear(
     equipment: &Equipment,
     registry: &Registry<ItemDef>,
     stats: &Stats,
     skills: &Skills,
+    race: Option<RaceId>,
 ) -> GearSummary {
     let mut summary = GearSummary {
         active: ActiveGear::default(),
@@ -243,7 +247,7 @@ pub fn summarize_gear(
         let Some(def) = registry.get(instance.item) else {
             continue;
         };
-        if !is_active(def, stats, skills) {
+        if !is_active(def, stats, skills, race) {
             continue;
         }
         summary.active.set(slot, true);
@@ -268,8 +272,9 @@ pub fn capacity(
     registry: &Registry<ItemDef>,
     stats: &Stats,
     skills: &Skills,
+    race: Option<RaceId>,
 ) -> f32 {
-    let backpack = summarize_gear(equipment, registry, stats, skills).backpack_capacity;
+    let backpack = summarize_gear(equipment, registry, stats, skills, race).backpack_capacity;
     carry_capacity(stats.effective(Stat::Strength), backpack)
 }
 
@@ -295,6 +300,7 @@ mod tests {
     const MAIL: ItemId = ItemId("test_mail");
     const PACK: ItemId = ItemId("test_pack");
     const HERB: ItemId = ItemId("test_herb");
+    const ELVEN_CLOAK: ItemId = ItemId("test_elven_cloak");
 
     const SWORD_STATS: WeaponStats = WeaponStats {
         damage: 10.0,
@@ -416,7 +422,7 @@ mod tests {
         };
         // 10 Strength, mail needs 12: equipped but inactive.
         let mut stats = Stats::new([10; 5]);
-        let off = summarize_gear(&eq, &reg, &stats, &skills);
+        let off = summarize_gear(&eq, &reg, &stats, &skills, None);
         assert!(off.active.weapon && !off.active.armor);
         assert_eq!(off.weapon, SWORD_STATS);
         assert_eq!(off.armor, 0.0);
@@ -424,7 +430,7 @@ mod tests {
 
         // A strength potion (status bonus) switches it on...
         stats.status[Stat::Strength.index()] = 2.0;
-        let on = summarize_gear(&eq, &reg, &stats, &skills);
+        let on = summarize_gear(&eq, &reg, &stats, &skills, None);
         assert!(on.active.armor);
         assert_eq!(on.armor, 3.0);
         assert_eq!(on.stat_bonuses[Stat::Toughness.index()], 5.0);
@@ -432,7 +438,48 @@ mod tests {
 
         // ...and when it wears off, the mail goes quiet again.
         stats.status[Stat::Strength.index()] = 0.0;
-        assert!(!summarize_gear(&eq, &reg, &stats, &skills).active.armor);
+        assert!(
+            !summarize_gear(&eq, &reg, &stats, &skills, None)
+                .active
+                .armor
+        );
+    }
+
+    #[test]
+    fn race_requirements_need_the_right_race() {
+        let mut reg = registry();
+        reg.register(ItemDef {
+            requirements: &[Requirement::Race(RaceId("elf"))],
+            stat_bonuses: &[(Stat::Agility, 2.0)],
+            ..def(
+                ELVEN_CLOAK,
+                ItemKind::Armor(ArmorInfo {
+                    class: ArmorClass::Light,
+                    armor: 1.0,
+                    active_slots: 0,
+                    passive_slots: 0,
+                }),
+            )
+        });
+        let cloak = reg.get(ELVEN_CLOAK).unwrap();
+        let stats = Stats::new([10; 5]);
+        let skills = Skills::default();
+
+        assert!(!is_active(cloak, &stats, &skills, Some(RaceId("human"))));
+        assert!(!is_active(cloak, &stats, &skills, None));
+        assert!(is_active(cloak, &stats, &skills, Some(RaceId("elf"))));
+
+        // The same through the gear summary: no bonuses or armor unless worn by an elf.
+        let eq = Equipment {
+            armor: Some(ItemInstance::new(ELVEN_CLOAK)),
+            ..Default::default()
+        };
+        let human = summarize_gear(&eq, &reg, &stats, &skills, Some(RaceId("human")));
+        assert!(!human.active.armor);
+        assert_eq!(human.armor, 0.0);
+        let elf = summarize_gear(&eq, &reg, &stats, &skills, Some(RaceId("elf")));
+        assert!(elf.active.armor);
+        assert_eq!(elf.stat_bonuses[Stat::Agility.index()], 2.0);
     }
 
     #[test]
@@ -446,7 +493,7 @@ mod tests {
         // Pretend some gear gave +5 Strength: it must not count for requirements.
         stats.gear[Stat::Strength.index()] = 5.0;
         assert!(
-            !summarize_gear(&eq, &reg, &stats, &Skills::default())
+            !summarize_gear(&eq, &reg, &stats, &Skills::default(), None)
                 .active
                 .armor
         );
@@ -460,6 +507,7 @@ mod tests {
             &reg,
             &Stats::default(),
             &Skills::default(),
+            None,
         );
         assert_eq!(summary.weapon, UNARMED);
         assert_eq!(summary.active, ActiveGear::default());
@@ -474,10 +522,13 @@ mod tests {
             ..Default::default()
         };
         let mut stats = Stats::new([0; 5]);
-        assert_eq!(capacity(&eq, &reg, &stats, &skills), BASE_CARRY_CAPACITY);
+        assert_eq!(
+            capacity(&eq, &reg, &stats, &skills, None),
+            BASE_CARRY_CAPACITY
+        );
         stats.trained[Stat::Magic.index()].value = 30;
         assert_eq!(
-            capacity(&eq, &reg, &stats, &skills),
+            capacity(&eq, &reg, &stats, &skills, None),
             BASE_CARRY_CAPACITY + 20.0
         );
     }

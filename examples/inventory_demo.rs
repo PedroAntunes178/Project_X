@@ -20,9 +20,10 @@ use project_x::content::items::{
     BASIC_BACKPACK, HEALING_POTION, IRON_KEY, IRON_MAIL, MAGIC_POCKET, RANGER_LEATHERS, RUNE_INK,
     STAFF_ITEM, STEEL_PLATE, SWORD_ITEM, TRAVELER_GARB, WARRIORS_PACK,
 };
+use project_x::content::races::HUMAN;
 use project_x::content::skills::{HEAVY_ARMOR, LIGHT_ARMOR};
 use project_x::core::CorePlugin;
-use project_x::core::components::{Armor, Encumbered, Player, Weapon};
+use project_x::core::components::{Armor, Encumbered, Player, Race, Weapon};
 use project_x::core::ids::ItemId;
 use project_x::core::items::{Equipment, Gold, Inventory, InventorySlot, ItemDef, ItemInstance};
 use project_x::core::messages::{GoldGained, ItemConsumed, ItemGained};
@@ -123,6 +124,8 @@ fn setup(mut commands: Commands) {
         Gold::default(),
         Stats::new([10; 5]),
         Skills::default(),
+        // Race requirements (rare racial items) are checked against this.
+        Race(HUMAN),
         Transform::default(),
         DespawnOnExit(AppState::InRun),
     ));
@@ -261,7 +264,7 @@ fn show_inventory(
             &Equipment,
             &Gold,
             &Stats,
-            &Skills,
+            (&Skills, Option<&Race>),
             Option<&Weapon>,
             Option<&Armor>,
             Option<&ActiveGear>,
@@ -277,8 +280,19 @@ fn show_inventory(
     let mut out = format!("{HELP}\n\n");
     let name = |id: ItemId| registry.get(id).map_or(id.0, |def| def.name);
 
-    for (inv, equipment, gold, stats, skills, weapon, armor, active, load, quick, encumbered) in
-        &players
+    for (
+        inv,
+        equipment,
+        gold,
+        stats,
+        (skills, race),
+        weapon,
+        armor,
+        active,
+        load,
+        quick,
+        encumbered,
+    ) in &players
     {
         let active = active.copied().unwrap_or_default();
         let load = load.copied().unwrap_or_default();
@@ -290,6 +304,9 @@ fn show_inventory(
             load.capacity * project_x::core::stats::ENCUMBERED_LIMIT,
             if encumbered { "   ENCUMBERED" } else { "" }
         );
+        if let Some(race) = race {
+            out += &format!("Race: {}\n", race.0);
+        }
         out += "Stats (effective = trained + gear + status):\n";
         for stat in Stat::ALL {
             let i = stat.index();
@@ -351,7 +368,7 @@ fn show_inventory(
                         );
                     }
                     if let Some(def) = registry.get(inst.item)
-                        && !is_active(def, stats, skills)
+                        && !is_active(def, stats, skills, race.map(|r| r.0))
                     {
                         line += " (requirements not met)";
                     }
