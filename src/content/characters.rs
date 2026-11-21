@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use super::races::HUMAN;
 use crate::core::ids::{CharacterId, ModelId};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::monsters::CharacterDef;
@@ -28,6 +29,7 @@ pub fn register(app: &mut App) {
         max_health: 100.0,
         move_speed: 4.0,
         motion: MotionProfile::DEFAULT,
+        race: HUMAN,
         starting_stats: [10; 5],
         model: ModelId("wanderer"),
     });

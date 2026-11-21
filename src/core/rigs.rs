@@ -20,6 +20,8 @@ pub mod part {
     pub const ARM_RIGHT: &str = "ArmRight";
     pub const HAND_LEFT_SOCKET: &str = "HandLeftSocket";
     pub const HAND_RIGHT_SOCKET: &str = "HandRightSocket";
+    /// An empty on the back of `Body` where a backpack hangs.
+    pub const BACK_SOCKET: &str = "BackSocket";
     pub const LEG_LEFT: &str = "LegLeft";
     pub const LEG_RIGHT: &str = "LegRight";
     /// Optional lower leg pieces. With them, legs bend at the knee (two-bone IK); without
@@ -73,6 +75,7 @@ impl RigTemplate {
             RigTemplate::Biped => &[
                 HAND_LEFT_SOCKET,
                 HAND_RIGHT_SOCKET,
+                BACK_SOCKET,
                 LEG_LEFT_LOWER,
                 LEG_RIGHT_LOWER,
                 TAIL,

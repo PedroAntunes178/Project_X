@@ -35,5 +35,10 @@ Gameplay rules for `Inventory`, `Equipment` and `Gold`.
 - Create weapon/armor instances with `ItemInstance::from_def` so inscription slots exist.
 - Unit tests: weight math, encumbrance thresholds, requirement switching on and off.
 
+## Race requirements
+- Items can have `Requirement::Race`. Check requirements with
+  `stats::requirements_met_for(.., Some(race))` using the wearer's `Race` component
+  (`requirements_met` treats race requirements as unmet).
+
 ## Done when
 Tests cover stacking, capacity, uniques and removal; equipping updates `Weapon`/`Armor`.

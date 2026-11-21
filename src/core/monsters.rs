@@ -2,7 +2,7 @@
 
 use super::biomes::{Habitat, habitat_weight};
 use super::components::Faction;
-use super::ids::{BiomeId, CharacterId, ItemId, ModelId, MonsterId};
+use super::ids::{BiomeId, CharacterId, ItemId, ModelId, MonsterId, RaceId};
 use super::items::WeaponStats;
 use super::registry::{Definition, Registry};
 use super::rigs::MotionProfile;
@@ -70,6 +70,8 @@ pub struct CharacterDef {
     pub max_health: f32,
     pub move_speed: f32,
     pub motion: MotionProfile,
+    /// Body type: which version of armor models this character wears (see `races.rs`).
+    pub race: RaceId,
     /// Starting stat values, indexed by `Stat::index()`.
     pub starting_stats: [u32; 5],
     pub model: ModelId,

@@ -29,6 +29,7 @@ pub mod messages;
 pub mod models;
 pub mod monsters;
 pub mod motion;
+pub mod races;
 pub mod registry;
 pub mod rigs;
 pub mod rng;
@@ -54,6 +55,7 @@ use items::{BottleShape, ItemDef, ItemKind, PotionKnowledge};
 use messages::*;
 use models::ModelDef;
 use monsters::{CharacterDef, MonsterDef, MonsterRank};
+use races::{AppearanceDef, RaceDef};
 use registry::Registry;
 use rng::{RunRng, initial_seed};
 use settings::Settings;
@@ -85,6 +87,8 @@ impl Plugin for CorePlugin {
             .init_resource::<Registry<BiomeDef>>()
             .init_resource::<Registry<GatherableDef>>()
             .init_resource::<Registry<CharacterDef>>()
+            .init_resource::<Registry<RaceDef>>()
+            .init_resource::<Registry<AppearanceDef>>()
             .init_resource::<Registry<ModelDef>>()
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()
