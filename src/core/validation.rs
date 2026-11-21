@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use super::abilities::{AbilityDef, AbilityFits};
+use super::arena::{ArenaDef, ArenaLayout};
 use super::biomes::{BiomeDef, GatherableDef, Habitat};
 use super::ids::{ItemId, ModelId};
 use super::items::{ItemDef, ItemKind, armor_slots_valid, weapon_slots_valid};
@@ -27,6 +28,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
     let models = world.resource::<Registry<ModelDef>>();
     let abilities = world.resource::<Registry<AbilityDef>>();
     let gatherables = world.resource::<Registry<GatherableDef>>();
+    let arenas = world.resource::<Registry<ArenaDef>>();
 
     let check_model = |owner: &str, model: ModelId, errors: &mut Vec<String>| {
         if !models.contains(model) {
@@ -184,6 +186,27 @@ pub fn validate_content(world: &World) -> Vec<String> {
             Some(ItemKind::Ingredient) => {}
             Some(_) => errors.push(format!("{owner}: item is not an ingredient")),
             None => errors.push(format!("{owner}: unknown item")),
+        }
+    }
+
+    // Every boss needs a valid hand-designed arena.
+    for monster in monsters.iter().filter(|m| m.rank == MonsterRank::Boss) {
+        if !arenas.contains(monster.id) {
+            errors.push(format!(
+                "boss {}: no arena (register an ArenaDef)",
+                monster.id
+            ));
+        }
+    }
+    for arena in arenas.iter() {
+        let owner = format!("arena of {}", arena.boss);
+        match monsters.get(arena.boss) {
+            Some(m) if m.rank == MonsterRank::Boss => {}
+            Some(_) => errors.push(format!("{owner}: not a boss")),
+            None => errors.push(format!("{owner}: unknown monster")),
+        }
+        if let Err(e) = ArenaLayout::parse(arena.layout) {
+            errors.push(format!("{owner}: {e}"));
         }
     }
 

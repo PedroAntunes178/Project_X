@@ -17,9 +17,11 @@ Turn the `FloorGrid` resource into the 3D floating island, from each biome's Ble
   corner mask (corner solid = ground at or above this layer), pick block + rotation, bend it into
   the quad with bilinear mapping, and merge everything into a few chunk meshes (e.g. per 8×8 area)
   so fog of war (task 15) can hide parts. The bottom layer's cliffs reach into the abyss.
-- **Terrain kinds:** points with `Void` are empty; `Ramp` points get ramp/stair blocks; water
-  (`ShallowWater`, `DeepWater`) gets a water surface; `Wall` points get a pillar/ruin prop.
-  Extend the block set and `tools/blender/terrain_blocks.py` as needed (ramp, water, wall blocks).
+- **Terrain kinds:** points with `Void` are empty; `Ramp` points get ramp/stair blocks; liquids
+  (`ShallowLiquid`, `Liquid`) get a liquid surface whose look comes from the biome (water,
+  magma, corrupted data…); `Bridge` points get a bridge over the liquid or chasm below; `Wall`
+  points get a pillar/ruin prop. Extend the block set and `tools/blender/terrain_blocks.py` as
+  needed (ramp, liquid, bridge, wall blocks).
 - **Wave function collapse for variety:** where several block variants or props fit, choose them
   with a small WFC solver (rules such as "waterfall only below a cliff edge", "ruins cluster",
   "no two identical variants side by side"). Use `RunRng::for_floor(depth, "terrain")`. WFC only
@@ -36,5 +38,5 @@ Turn the `FloorGrid` resource into the 3D floating island, from each biome's Ble
   that compares the two.
 
 ## Done when
-Any `FloorGrid` renders as a seamless island with cliffs, ramps, water and props; variants differ
+Any `FloorGrid` renders as a seamless island with cliffs, ramps, liquids, bridges and props; variants differ
 by seed; the demo runs at a smooth frame rate on a 96×96 floor.

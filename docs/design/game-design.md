@@ -18,7 +18,8 @@ potion appearances.
 - **Floors 1..N:** `TOTAL_FLOORS` is configurable (M1 = 10, M2 = 20, final game: more).
   The pattern repeats every 10 floors:
   - **City** on every floor ending in 5.
-  - **Mini-boss** around every floor ending in 7 (±1).
+  - **Mini-boss** around every floor ending in 7 (±1). It has no floor of its own: it lives on
+    a normal floor, among the other monsters, somewhere in one of its zones.
   - **Boss** around every floor ending in 0 (±1).
   - The **last floor** is always the final boss (fixed). Beating it = victory.
 - **Biomes:** each floor gets its own biome from the seed.
@@ -30,12 +31,17 @@ potion appearances.
   depth, how common). A floor spawns only what lives in its biome at its depth, so a mermaid
   never shows up in a volcano. Declaring it on the monster (not the biome) lets a DLC add
   creatures to existing biomes.
-- **Bosses and mini-bosses:** the boss is picked first (random, no repeats in a run until the
-  pool runs out), among those with a habitat allowed at that depth; the floor then takes one of
-  the boss's biomes. A mini-boss next to a boss prefers the boss's biome. If no boss fits, any
-  boss is used in a neutral **Tower Arena**.
+- **Bosses:** the boss is picked first (random, no repeats in a run until the pool runs out),
+  among those with a habitat allowed at that depth; the floor then takes one of the boss's
+  biomes. If no boss fits, any boss is used in a neutral **Tower Arena**.
   Behaviour follows the **boss slot** (1st boss = basic moveset, 2nd = advanced...);
   stats follow the exact floor.
+- **Boss arenas are hand-designed:** each boss has its own arena layout (a small text file in
+  `assets/arenas/`: terrain, heights, boss start, entrances). The rest of the boss floor is a
+  procedural approach leading up to the arena's entrances. The arena still goes through the grid
+  distortion and the biome's blocks, so it looks like part of the tower.
+- **Mini-bosses** are picked after the biomes, from those that live in the host floor's biome
+  (no repeats until the pool runs out). If none lives there, that floor has no mini-boss.
 - **Foreshadowing:** a boss floor doesn't look displaced: its biome starts 1–2 floors earlier,
   so the boss ends a 2–3 floor streak.
 - **Boss warnings:** stairs down to a boss floor look ominous; the tavern hints roughly where the
@@ -54,10 +60,19 @@ potion appearances.
 - **Height levels:** points have height levels (one level = a 1.6 m cliff). Walking between
   levels needs a ramp/stairs point; otherwise a level change is a cliff that blocks movement.
   Higher ground blocks line of sight; standing on it lets you see over lower ground.
-- **Terrain kinds:** ground, ramp, shallow water (slow), deep water and void/chasm (block
-  movement, not sight), walls/ruins/pillars (block both), secret walls, locked doors, stairs.
+- **Terrain kinds:** ground, ramp, bridge, shallow liquid (a ford, slow), deep liquid and
+  void/chasm (block movement, not sight), walls/ruins/pillars (block both), secret walls, locked
+  doors, stairs. Liquids look different per biome (water, magma, corrupted data…) but behave the
+  same; for M1 they are pure barriers (no damage).
+- **Zones and barriers:** a floor is split into several zones (areas, rooms), separated by the
+  biome's **barrier**: rivers in forests, magma rivers in volcanoes, streams of corrupted data
+  in cyber biomes (all liquids), walls in caves, deep cliffs in mountains, chasms into the
+  abyss. Zones connect through crossings: bridges and fords over liquids, gaps in walls, ramps
+  up cliffs, bridges over chasms. One route reaches every zone, plus a few extra loops. A locked
+  room is a zone whose crossing is a locked door; a secret room, one whose crossing is a secret
+  wall.
 - **Blender blocks:** each biome has a block set modelled in Blender as unit cubes: 5 shapes
-  (one corner, edge, diagonal, inner corner, full) plus ramps, water and variants. For each cell
+  (one corner, edge, diagonal, inner corner, full) plus ramps, liquids, bridges and variants. For each cell
   and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the
   block is bent into the cell's irregular shape. Wave function collapse picks variants and props
   for variety (looks only, never walkability). Starter blocks: `tools/blender/terrain_blocks.py`.

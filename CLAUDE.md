@@ -66,7 +66,7 @@ Rules everyone follows:
 | 4 Inventory + equipment | `inventory/` | armor and backpacks sections of `content/items.rs` |
 | 5 Progression | `progression/` | `content/skills.rs` |
 | 6 Combat + abilities | `combat/` | weapons section of `content/items.rs` |
-| 7 Enemies + bosses | `enemies/` | `content/monsters.rs` |
+| 7 Enemies + bosses | `enemies/` | `content/monsters.rs`, `content/arenas.rs`, `assets/arenas/` |
 | 8 Crafting | `crafting/` | `content/food.rs` (new), Rune Ink and Spoiled Brew in `content/items.rs`, cauldron/campfire models in `content/stations.rs` |
 | 9 UI | `ui/` | — |
 | 10 Runes + abilities | `runes/` | `content/abilities.rs`, runes section of `content/items.rs`, rune desk/stone models in `content/stations.rs` |
