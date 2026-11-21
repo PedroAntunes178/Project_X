@@ -1,0 +1,34 @@
+// Stone Warden arena: a ruined courtyard on the Verdant Ruins.
+// The approach arrives at the entrances (E) on the north edge, crosses the moat on a bridge,
+// and the Warden waits on a raised dais (height 1) reached by four ramps.
+// Format: see `src/core/arena.rs`.
+
+terrain:
+       EEE       
+      .....      
+   ~~~~===~~~~   
+  ~~.........~~  
+ ~~...........~~ 
+ ~..#.......#..~ 
+ ~......./.....~ 
+ ~...../B/.....~ 
+ ~......./.....~ 
+ ~..#.......#..~ 
+ ~~...........~~ 
+  ~~.........~~  
+   ~~~~~~~~~~~   
+
+heights:
+00000000000000000
+00000000000000000
+00000000000000000
+00000000000000000
+00000000000000000
+00000000000000000
+00000001110000000
+00000001110000000
+00000001110000000
+00000000000000000
+00000000000000000
+00000000000000000
+00000000000000000

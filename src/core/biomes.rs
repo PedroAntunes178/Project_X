@@ -24,8 +24,28 @@ pub struct BiomeDef {
     /// The Blender block set (under `assets/`) the `terrain` module builds this biome from,
     /// e.g. `"models/terrain_blocks.glb"`. See `tools/blender/terrain_blocks.py`.
     pub block_set: &'static str,
+    /// What separates the zones of a floor in this biome (see `Barrier`).
+    pub barrier: Barrier,
     /// Only used as the neutral arena for bosses with no fitting biome; never picked otherwise.
     pub arena_only: bool,
+}
+
+/// What divides a floor into zones (rooms, areas), and how zones are connected.
+/// The layout generator draws the barrier along zone borders and puts crossings where zones
+/// connect. Locked rooms and secret rooms are zones whose crossing is a locked door or a
+/// secret wall.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Barrier {
+    /// `Terrain::Liquid` channels: forest rivers, magma rivers, streams of corrupted data.
+    /// Crossed by `Bridge` or `ShallowLiquid` (fords). You can see across.
+    River,
+    /// `Terrain::Wall` ridges: cave walls, ruin walls, dense thickets. Crossed by gaps.
+    /// Blocks sight.
+    Wall,
+    /// Height jumps of two or more levels: mountain cliffs. Crossed by `Ramp`s.
+    Cliff,
+    /// `Terrain::Void` gaps down into the abyss. Crossed by `Bridge`. You can see across.
+    Chasm,
 }
 
 impl Definition for BiomeDef {

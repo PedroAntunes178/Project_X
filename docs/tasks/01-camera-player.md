@@ -30,7 +30,7 @@ A character you move by clicking, seen from an isometric camera that follows it.
   `HandLeftSocket` nodes. Attach the equipped weapon's `Model` as a child of `HandRightSocket`
   (find it by `Name` once the scene has spawned) and swap it when `Equipment` changes.
 - Walk along the path smoothly at the points' heights (`FloorGrid::world_pos`); entities stay on
-  the terrain surface. Slow down on `ShallowWater`.
+  the terrain surface. Slow down on `ShallowLiquid`.
 - **Demo:** a `FloorGrid::lattice` floor with hand-set heights, a ramp and walls, starting in `InRun`.
 
 ## Stats and weight
