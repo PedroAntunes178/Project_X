@@ -18,7 +18,7 @@ A character you move by clicking, seen from an isometric camera that follows it.
   - hostile/passive creature → `AttackIntent { target: AttackTarget::Entity }`;
   - entity with `Interactable` → walk there, then `InteractIntent { target: Some(e) }`.
 - **Keyboard** (from `Settings::keys`): Q/W/E/D → `UseAbilityIntent`; 1–4 → `UseItemIntent` for
-  quick slots (read slots from inventory once task 4 exists; stub for now); F → throw mode, next
+  quick slots (read `core::equipment::QuickSlots`, kept up to date by inventory); F → throw mode, next
   click → `ThrowItemIntent`.
 - **Movement system:** reads `MoveToIntent` (from players *and* AI), asks
   `FloorGrid::find_path` (from the entity's point to the point nearest the destination), follows the path at `MoveSpeed`, faces the movement direction,
@@ -47,6 +47,11 @@ A character you move by clicking, seen from an isometric camera that follows it.
 - **Camera:** follow and zoom with `core::motion::SecondOrder` (tunable f, ζ, r; start from
   `MotionParams::SMOOTH`), `reset` on the player's `Teleported`. Camera code runs in `Update`.
 - Input stays in `Update` (it writes intents); the movement it triggers happens in `FixedUpdate`.
+
+## Health from Toughness
+- Keep `Health.max` in sync with effective Toughness using progression's max-health formula
+  (`CharacterDef::max_health` is the base). When max health grows, grow current health by the
+  same amount; never let current exceed max. Nothing else applies this formula yet.
 
 ## Done when
 Clicking walks around walls, clicking a dummy enemy sends attack intents, keys send the right

@@ -139,6 +139,43 @@ mod tests {
     }
 
     #[test]
+    fn xp_from_the_same_source_diminishes() {
+        let mut app = test_app();
+        let player = spawn_player(&mut app);
+        let plant = app.world_mut().spawn_empty().id();
+        let gain = |app: &mut App, source| {
+            let before = app.world().get::<Stats>(player).unwrap().trained[Stat::Dexterity.index()];
+            app.world_mut().write_message(StatXpGained {
+                entity: player,
+                stat: Stat::Dexterity,
+                amount: 3.0,
+                source,
+            });
+            run(app, 2);
+            let after = app.world().get::<Stats>(player).unwrap().trained[Stat::Dexterity.index()];
+            // Total XP ever put into the stat (a point gained resets the `xp` counter).
+            let total = |p: crate::core::stats::StatProgress| {
+                (0..p.value)
+                    .map(crate::core::stats::stat_xp_to_next_point)
+                    .sum::<f32>()
+                    + p.xp
+            };
+            total(after) - total(before)
+        };
+        let first = gain(&mut app, Some(plant));
+        for _ in 0..20 {
+            gain(&mut app, Some(plant));
+        }
+        let later = gain(&mut app, Some(plant));
+        assert!(
+            later < first * 0.6,
+            "repeated gains should shrink: {first} -> {later}"
+        );
+        // Without a source nothing diminishes.
+        assert!((gain(&mut app, None) - first).abs() < 1e-3);
+    }
+
+    #[test]
     fn skill_xp_levels_up_and_fires_messages() {
         let mut app = test_app();
         let player = spawn_player(&mut app);
@@ -149,6 +186,7 @@ mod tests {
             entity: player,
             skill: FORAGING,
             amount,
+            source: None,
         });
         run(&mut app, 3);
 
@@ -175,6 +213,7 @@ mod tests {
                 entity: player,
                 skill,
                 amount: big,
+                source: None,
             });
         }
         run(&mut app, 3);
@@ -189,6 +228,7 @@ mod tests {
             entity: player,
             stat: Stat::Strength,
             amount: 12.5, // 6.0 + 6.1 -> two points
+            source: None,
         });
         run(&mut app, 3);
         let stats = app.world().get::<Stats>(player).unwrap();
@@ -207,6 +247,7 @@ mod tests {
             entity: player,
             skill: FORAGING,
             amount: 1000.0,
+            source: None,
         });
         run(&mut app, 3);
         assert_eq!(

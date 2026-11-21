@@ -119,6 +119,15 @@ pub struct WeaponStats {
     pub style: AttackStyle,
 }
 
+/// What a character hits with when no weapon is equipped, or the equipped one is inactive.
+/// Weak on purpose: it's there so combat never has to handle "no `Weapon` component".
+pub const UNARMED: WeaponStats = WeaponStats {
+    damage: 3.0,
+    cooldown: 0.7,
+    range: 1.3,
+    style: AttackStyle::Melee { arc_degrees: 90.0 },
+};
+
 #[derive(Debug, Clone)]
 pub struct WeaponInfo {
     pub stats: WeaponStats,

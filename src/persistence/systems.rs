@@ -21,8 +21,8 @@ use crate::core::stats::Stats;
 use crate::core::status::StatusEffects;
 
 use super::api::{
-    ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Profiles,
-    SaveProblems, SelectProfileRequested,
+    ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Profiles, SaveProblems,
+    SelectProfileRequested,
 };
 use super::files::{self, SaveDir};
 use super::leaderboard::{Leaderboard, LeaderboardEntry};
@@ -97,7 +97,9 @@ pub(crate) fn load_everything(
             ProfilesIndex::default()
         }
     };
-    profiles.active = index.last_selected.filter(|&slot| profiles.get(slot).is_some());
+    profiles.active = index
+        .last_selected
+        .filter(|&slot| profiles.get(slot).is_some());
     if let Some(active) = profiles.active_profile() {
         *settings = active.settings.clone();
     }
@@ -148,7 +150,10 @@ pub(crate) fn handle_profile_requests(
                     profiles.active = None;
                 }
             }
-            Err(error) => problems.report(SaveProblem::new(&path, format!("could not delete: {error}"))),
+            Err(error) => problems.report(SaveProblem::new(
+                &path,
+                format!("could not delete: {error}"),
+            )),
         }
     }
 
@@ -160,7 +165,10 @@ pub(crate) fn handle_profile_requests(
             continue;
         }
         if profiles.slots[slot].is_some() {
-            problems.report(SaveProblem::new(&path, "slot is taken; delete that profile first"));
+            problems.report(SaveProblem::new(
+                &path,
+                "slot is taken; delete that profile first",
+            ));
             continue;
         }
         let name = request.name.trim();
@@ -179,7 +187,10 @@ pub(crate) fn handle_profile_requests(
                 profiles.slots[slot] = Some(new_profile);
                 profiles.active = Some(slot);
             }
-            Err(error) => problems.report(SaveProblem::new(&path, format!("could not create: {error}"))),
+            Err(error) => problems.report(SaveProblem::new(
+                &path,
+                format!("could not create: {error}"),
+            )),
         }
     }
 
@@ -228,7 +239,10 @@ pub(crate) fn save_settings_on_change(
     }
     active.settings = settings.clone();
     let path = profile::slot_dir(save_dir.path(), slot);
-    problems.check_write(&path, profile::save_settings(save_dir.path(), slot, &settings));
+    problems.check_write(
+        &path,
+        profile::save_settings(save_dir.path(), slot, &settings),
+    );
 }
 
 /// "Continue": puts the saved run back and enters the run.
@@ -319,7 +333,9 @@ pub(crate) fn restore_players(
 }
 
 /// Copies the saved components of every player, in a stable order.
-pub(crate) fn snapshot_players(players: &Query<(Entity, PlayerData), With<Player>>) -> Vec<PlayerSnapshot> {
+pub(crate) fn snapshot_players(
+    players: &Query<(Entity, PlayerData), With<Player>>,
+) -> Vec<PlayerSnapshot> {
     let mut found: Vec<_> = players.iter().collect();
     found.sort_by_key(|(entity, _)| *entity);
     found
@@ -353,7 +369,10 @@ pub(crate) fn save_on_floor_entry(
         return;
     };
     if pending.is_some() {
-        debug!("floor {} generated while restoring a save; not saving yet", floor.depth);
+        debug!(
+            "floor {} generated while restoring a save; not saving yet",
+            floor.depth
+        );
         return;
     }
     let Some(run) = run else {
@@ -383,7 +402,10 @@ pub(crate) fn save_on_floor_entry(
                 active.run = Some(save);
             }
         }
-        Err(error) => problems.report(SaveProblem::new(&path, format!("could not save run: {error}"))),
+        Err(error) => problems.report(SaveProblem::new(
+            &path,
+            format!("could not save run: {error}"),
+        )),
     }
 }
 
@@ -429,7 +451,11 @@ pub(crate) fn record_run_end(
             .unwrap_or(0),
     };
     match leaderboard.add(entry) {
-        Some(rank) => info!("run ended on floor {}: leaderboard rank {}", end.depth, rank + 1),
+        Some(rank) => info!(
+            "run ended on floor {}: leaderboard rank {}",
+            end.depth,
+            rank + 1
+        ),
         None => info!("run ended on floor {}: not in the top entries", end.depth),
     }
     let board_path = profile::leaderboard_path(dir);

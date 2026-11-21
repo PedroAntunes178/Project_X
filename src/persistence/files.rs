@@ -149,8 +149,7 @@ pub fn to_ron<T: SaveFile>(value: &T) -> Result<String, ron::Error> {
 
 /// Parses the text of a file, checking the version first.
 pub fn from_ron<T: SaveFile>(text: &str) -> Result<T, LoadError> {
-    let header: VersionOnly =
-        ron::from_str(text).map_err(|e| LoadError::Parse(e.to_string()))?;
+    let header: VersionOnly = ron::from_str(text).map_err(|e| LoadError::Parse(e.to_string()))?;
     if header.version != T::VERSION {
         return Err(LoadError::WrongVersion {
             found: header.version,
@@ -224,10 +223,8 @@ impl TempDir {
         use std::sync::atomic::{AtomicU32, Ordering};
         static COUNTER: AtomicU32 = AtomicU32::new(0);
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "project_x_{label}_{}_{n}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("project_x_{label}_{}_{n}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         TempDir(dir)

@@ -20,6 +20,7 @@ pub mod arena;
 pub mod biomes;
 pub mod components;
 pub mod difficulty;
+pub mod equipment;
 pub mod grid;
 pub mod ids;
 pub mod ik;
@@ -29,6 +30,7 @@ pub mod messages;
 pub mod models;
 pub mod monsters;
 pub mod motion;
+pub mod profiles;
 pub mod races;
 pub mod registry;
 pub mod rigs;
@@ -93,6 +95,9 @@ impl Plugin for CorePlugin {
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()
             .add_message::<AttackStarted>()
+            .add_message::<EquipIntent>()
+            .add_message::<UnequipIntent>()
+            .add_message::<AssignQuickSlotIntent>()
             .add_message::<Teleported>()
             .add_message::<UseAbilityIntent>()
             .add_message::<InteractIntent>()
@@ -115,6 +120,10 @@ impl Plugin for CorePlugin {
             .add_message::<TravelRequested>()
             .add_message::<FloorGenerated>()
             .add_message::<RunEnded>()
+            .add_message::<profiles::CreateProfileRequested>()
+            .add_message::<profiles::DeleteProfileRequested>()
+            .add_message::<profiles::SelectProfileRequested>()
+            .add_message::<profiles::ContinueRunRequested>()
             .add_systems(
                 Startup,
                 (validation::log_content_errors, start_new_run).chain(),

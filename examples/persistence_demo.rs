@@ -68,7 +68,10 @@ fn main() {
         .add_message::<Action>()
         .add_systems(Startup, setup)
         .add_systems(OnEnter(AppState::CharacterSelect), skip_character_select)
-        .add_systems(OnEnter(AppState::InRun), (spawn_player, enter_current_floor))
+        .add_systems(
+            OnEnter(AppState::InRun),
+            (spawn_player, enter_current_floor),
+        )
         .add_systems(
             Update,
             (
@@ -238,7 +241,16 @@ fn apply_action(
     profiles: Res<Profiles>,
     mut settings: ResMut<Settings>,
     mut run: Option<ResMut<RunState>>,
-    mut players: Query<(&mut Gold, &mut Health, &mut Skills, &mut Stats, &mut Inventory), With<Player>>,
+    mut players: Query<
+        (
+            &mut Gold,
+            &mut Health,
+            &mut Skills,
+            &mut Stats,
+            &mut Inventory,
+        ),
+        With<Player>,
+    >,
     mut writers: Writers,
     screen: Query<&Text, With<Screen>>,
 ) {
@@ -403,7 +415,11 @@ fn update_screen(
 
     writeln!(s, "PROFILES").ok();
     for (slot, profile) in profiles.iter() {
-        let marker = if profiles.active == Some(slot) { ">" } else { " " };
+        let marker = if profiles.active == Some(slot) {
+            ">"
+        } else {
+            " "
+        };
         let Some(p) = profile else {
             writeln!(s, "{marker} [{}] empty", slot + 1).ok();
             continue;
@@ -443,13 +459,23 @@ fn update_screen(
             }
         }
     }
-    writeln!(s, "settings: move with {:?} mouse button", settings.move_button).ok();
+    writeln!(
+        s,
+        "settings: move with {:?} mouse button",
+        settings.move_button
+    )
+    .ok();
     s.push('\n');
 
     if *state.get() == AppState::InRun
         && let Some(run) = &run
     {
-        writeln!(s, "RUN  seed {}  floor {}  {:.1}s", run.seed, run.depth, run.elapsed_secs).ok();
+        writeln!(
+            s,
+            "RUN  seed {}  floor {}  {:.1}s",
+            run.seed, run.depth, run.elapsed_secs
+        )
+        .ok();
         for (gold, health, skills, stats, inventory) in &players {
             writeln!(
                 s,

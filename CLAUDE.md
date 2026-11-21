@@ -29,6 +29,11 @@ When unsure, check the matching Bevy source and examples in
 
 Rules everyone follows:
 - Modules never call each other directly; they communicate through `core` components and messages.
+  **One exception:** *pure formula functions* (no ECS access, no side effects), such as
+  progression's bonus formulas (`crate::progression::weapon_damage_multiplier`, …) or
+  inventory's `gear::is_active`, may be called from other modules. Types that several modules
+  share live in `core` (e.g. `core::equipment` for quick slots and active gear,
+  `core::profiles` for profiles, run saves and the leaderboard).
 - Input becomes `...Intent` messages; gameplay systems read intents (keeps co-op possible).
 - Query players with `With<Player>` and loop; never assume there is exactly one player.
 - Content is referenced by ID (`ItemId("sword")`) and looked up in `Res<Registry<ItemDef>>`.
@@ -36,8 +41,10 @@ Rules everyone follows:
 - All gameplay randomness comes from `RunRng` (`for_floor(depth, "label")` / `fork("label")`),
   never `rand::rng()`. Floor layouts must depend only on the seed, never on player actions.
 - All depth-based balance numbers live in `core/difficulty.rs`.
-- **Two clocks:** gameplay (movement, combat, AI, statuses, timers) goes in `FixedUpdate`;
-  visuals (animation, camera, UI) in `Update`. Read intents in `FixedUpdate` as usual (Bevy keeps
+- **Two clocks:** gameplay that depends on time (movement, combat, AI, statuses, timers) goes in
+  `FixedUpdate`. Bookkeeping that doesn't depend on time and must work while a window freezes
+  single-player (inventory, equipping, buying) runs in `Update` with `in_state(AppState::InRun)`.
+  Visuals (animation, camera, UI) go in `Update`. Read intents in `FixedUpdate` as usual (Bevy keeps
   messages until the fixed step has run).
 - **Visual smoothing** uses `core::motion::SecondOrder` (f, ζ, r), never hand-rolled lerps with
   raw `dt`. Whoever moves an entity discontinuously (spawn, floor change, travel) sends
@@ -46,6 +53,8 @@ Rules everyone follows:
   `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
   `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
   then freezes in single-player and keeps running in co-op).
+- Keyboard hotkeys must ignore key presses while a text field has focus (Bevy's `InputFocus`
+  resource is set), e.g. the F9 bug report box or a profile name field.
 - No physics crate: movement follows the floor's point graph (`FloorGrid`: irregular grid of
   points with heights; use `steps`, `find_path`, `nearest_point`, never `(x, y)` arithmetic),
   hits use distance checks.

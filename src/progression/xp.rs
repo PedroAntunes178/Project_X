@@ -10,11 +10,7 @@ use bevy::prelude::*;
 use crate::core::skills::{SkillProgress, Skills, xp_to_next_level};
 use crate::core::stats::{MAX_STAT, StatProgress, stat_xp_to_next_point};
 
-/// Highest level a skill can reach. XP gained at this level is discarded.
-///
-/// The XP curve (`skills::xp_to_next_level`) already makes high levels slow; this cap mostly
-/// guarantees that a huge (buggy) XP amount can't make `apply_xp` loop for ages.
-pub const MAX_SKILL_LEVEL: u32 = 99;
+pub use crate::core::skills::MAX_SKILL_LEVEL;
 
 /// How many of a character's best skills count towards their character level.
 pub const CHARACTER_LEVEL_TOP_SKILLS: usize = 3;

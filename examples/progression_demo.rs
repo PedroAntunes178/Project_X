@@ -153,6 +153,7 @@ fn keyboard(
                 entity: me,
                 skill,
                 amount: 50.0 * times,
+                source: None,
             });
         }
     }
@@ -162,6 +163,7 @@ fn keyboard(
                 entity: me,
                 stat,
                 amount: 20.0 * times,
+                source: None,
             });
         }
     }
@@ -416,12 +418,14 @@ fn screenshot_and_quit(
                     entity: me,
                     skill,
                     amount,
+                    source: None,
                 });
             }
             stat_xp.write(StatXpGained {
                 entity: me,
                 stat: Stat::Strength,
                 amount: 300.0,
+                source: None,
             });
         }
         90 => {

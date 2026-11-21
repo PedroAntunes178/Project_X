@@ -1,3 +1,4 @@
 /target
 .DS_Store
 *.blend1
+/bug_reports/

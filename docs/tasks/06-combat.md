@@ -15,7 +15,10 @@ Real-time combat for players and monsters, driven by intents.
 - Valid targets by `Faction` (Player ↔ Hostile/Passive; never Neutral). Damage reduced by `Armor`.
   Apply to `Health`, write `DamageDealt`; at 0 write `EntityDied`, then despawn (players: write
   `RunEnded` instead of despawning).
-- Weapon proficiency XP on hits, scaled with `difficulty::xp_scale`.
+- **Don't send weapon-proficiency XP:** progression already gives it from your `DamageDealt`
+  (kind `Attack`) and `EntityDied` messages. Use progression's pure formulas for damage
+  (`crate::progression::weapon_damage_multiplier`, stat effects) and read `ActiveGear`
+  (`core::equipment`) to know if the weapon's inscribed abilities work.
 - **Abilities:** `UseAbilityIntent` looks up the rune in the equipped item's slot and runs the
   spell behaviour by name (`RuneInfo::spell`). Provide the spell framework (cooldowns, casting)
   and 1 basic spell per weapon for testing; task 10 adds the rest.

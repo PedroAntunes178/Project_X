@@ -694,6 +694,49 @@ mod tests {
     }
 
     #[test]
+    fn equipping_works_while_a_window_freezes_the_game() {
+        use crate::core::components::ModalWindow;
+        use crate::core::messages::EquipIntent;
+        use crate::core::states::PauseState;
+
+        let (mut app, player) = app_with_player();
+        app.world_mut().spawn(ModalWindow);
+        tick(&mut app);
+        assert_eq!(
+            *app.world().resource::<State<PauseState>>().get(),
+            PauseState::Frozen
+        );
+
+        give_item(&mut app, player, ItemId("iron_mail"), 1);
+        // Gear goes straight into an empty slot; take it off and put it back on via intents.
+        app.world_mut()
+            .write_message(crate::core::messages::UnequipIntent {
+                entity: player,
+                slot: EquipSlot::Armor,
+            });
+        tick(&mut app);
+        assert!(
+            app.world()
+                .get::<Equipment>(player)
+                .unwrap()
+                .armor
+                .is_none()
+        );
+        app.world_mut().write_message(EquipIntent {
+            entity: player,
+            inventory_slot: 0,
+        });
+        tick(&mut app);
+        assert!(
+            app.world()
+                .get::<Equipment>(player)
+                .unwrap()
+                .armor
+                .is_some()
+        );
+    }
+
+    #[test]
     fn quick_slots_can_be_rebound() {
         let (mut app, player) = app_with_player();
         give_item(&mut app, player, HEALING_POTION, 1);

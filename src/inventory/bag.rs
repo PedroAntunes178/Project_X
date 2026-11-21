@@ -10,6 +10,8 @@ use crate::core::items::{Equipment, Inventory, InventorySlot, ItemDef, ItemInsta
 use crate::core::registry::Registry;
 use crate::core::stats::ENCUMBERED_LIMIT;
 
+pub use crate::core::equipment::{LoadLevel, load_level};
+
 /// How many slots a character's bag has. Equipped items don't use slots.
 pub const INVENTORY_SLOTS: usize = 24;
 
@@ -155,28 +157,6 @@ pub fn equipped_items(equipment: &Equipment) -> impl Iterator<Item = &ItemInstan
     [&equipment.weapon, &equipment.armor, &equipment.backpack]
         .into_iter()
         .flatten()
-}
-
-/// How heavily loaded a character is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LoadLevel {
-    /// At or below capacity.
-    Normal,
-    /// Above capacity: slower (`Encumbered`), but can still pick things up.
-    Encumbered,
-    /// Above `ENCUMBERED_LIMIT` × capacity: can't pick up anything that weighs something.
-    Overloaded,
-}
-
-/// Classifies `weight` against `capacity` (see `stats::carry_capacity`).
-pub fn load_level(weight: f32, capacity: f32) -> LoadLevel {
-    if weight > capacity * ENCUMBERED_LIMIT {
-        LoadLevel::Overloaded
-    } else if weight > capacity {
-        LoadLevel::Encumbered
-    } else {
-        LoadLevel::Normal
-    }
 }
 
 /// How many of `amount` items weighing `unit_weight` each can be picked up without going above

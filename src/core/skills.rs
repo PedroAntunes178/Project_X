@@ -70,6 +70,9 @@ impl Skills {
     }
 }
 
+/// Highest skill level.
+pub const MAX_SKILL_LEVEL: u32 = 99;
+
 /// XP needed to go from `level` to `level + 1`.
 pub fn xp_to_next_level(level: u32) -> f32 {
     50.0 * (level as f32).powf(1.5)

@@ -13,63 +13,17 @@
 //! Potions and food (`Stats::status`) still count, as the design asks.
 
 use bevy::prelude::*;
-use serde::{Deserialize, Serialize};
 
 use super::bag::{self, INVENTORY_SLOTS};
+pub use crate::core::equipment::{ActiveGear, EquipSlot};
 use crate::core::ids::{ItemId, RaceId};
+pub use crate::core::items::UNARMED;
 use crate::core::items::{
-    AttackStyle, Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind, WeaponStats,
+    Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind, WeaponStats,
 };
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::stats::{Stat, Stats, carry_capacity, requirements_met_for};
-
-/// What a character hits with when no weapon is equipped, or the equipped one is inactive.
-/// Weak on purpose: it's there so combat never has to handle "no `Weapon` component".
-pub const UNARMED: WeaponStats = WeaponStats {
-    damage: 3.0,
-    cooldown: 0.7,
-    range: 1.3,
-    style: AttackStyle::Melee { arc_degrees: 90.0 },
-};
-
-/// One of the three equipment slots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Reflect, Serialize, Deserialize)]
-pub enum EquipSlot {
-    Weapon,
-    Armor,
-    Backpack,
-}
-
-impl EquipSlot {
-    pub const ALL: [EquipSlot; 3] = [EquipSlot::Weapon, EquipSlot::Armor, EquipSlot::Backpack];
-
-    /// The slot an item goes in, or `None` if it can't be equipped.
-    pub fn for_item(def: &ItemDef) -> Option<EquipSlot> {
-        match def.kind {
-            ItemKind::Weapon(_) => Some(EquipSlot::Weapon),
-            ItemKind::Armor(_) => Some(EquipSlot::Armor),
-            ItemKind::Backpack { .. } => Some(EquipSlot::Backpack),
-            _ => None,
-        }
-    }
-
-    pub fn get(self, equipment: &Equipment) -> &Option<ItemInstance> {
-        match self {
-            EquipSlot::Weapon => &equipment.weapon,
-            EquipSlot::Armor => &equipment.armor,
-            EquipSlot::Backpack => &equipment.backpack,
-        }
-    }
-
-    pub fn get_mut(self, equipment: &mut Equipment) -> &mut Option<ItemInstance> {
-        match self {
-            EquipSlot::Weapon => &mut equipment.weapon,
-            EquipSlot::Armor => &mut equipment.armor,
-            EquipSlot::Backpack => &mut equipment.backpack,
-        }
-    }
-}
 
 /// Why equipping or unequipping didn't happen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -181,35 +135,6 @@ pub fn is_active(def: &ItemDef, stats: &Stats, skills: &Skills, race: Option<Rac
     requirements_met_for(def.requirements, &requirement_stats(stats), skills, race)
 }
 
-/// Which equipment slots hold an item that is currently active. Empty slots are `false`.
-///
-/// Kept up to date by the inventory module each gameplay tick. Combat/runes can read it to know
-/// whether the abilities inscribed on the weapon or armor work, and the UI to grey items out.
-#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Reflect)]
-pub struct ActiveGear {
-    pub weapon: bool,
-    pub armor: bool,
-    pub backpack: bool,
-}
-
-impl ActiveGear {
-    pub fn get(&self, slot: EquipSlot) -> bool {
-        match slot {
-            EquipSlot::Weapon => self.weapon,
-            EquipSlot::Armor => self.armor,
-            EquipSlot::Backpack => self.backpack,
-        }
-    }
-
-    fn set(&mut self, slot: EquipSlot, active: bool) {
-        match slot {
-            EquipSlot::Weapon => self.weapon = active,
-            EquipSlot::Armor => self.armor = active,
-            EquipSlot::Backpack => self.backpack = active,
-        }
-    }
-}
-
 /// Everything the equipped items give right now. Only active items contribute.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GearSummary {
@@ -293,6 +218,7 @@ pub fn is_quick_usable(def: &ItemDef) -> bool {
 mod tests {
     use super::*;
     use crate::core::ids::{ModelId, SkillId};
+    use crate::core::items::AttackStyle;
     use crate::core::items::{ArmorClass, ArmorInfo, WeaponInfo};
     use crate::core::stats::{BASE_CARRY_CAPACITY, Requirement};
 

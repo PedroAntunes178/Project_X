@@ -5,7 +5,7 @@ Each new run can recover a little of the previous life's experience, but only by
 treasure chests. Runs stay fresh, yet the last life still matters.
 
 ## Rules
-- **Only the most recent life counts** (per profile). When a character dies, its record replaces
+- **Only the most recent life counts** (per profile). When a character dies *or wins*, its record replaces
   the previous one. No stacking across lives (avoids slow permanent power creep).
 - **Finite pool.** On death we save the past life's total XP per skill and per stat. That is the pool orbs draw
   from. Once a skill's pool is empty, orbs can't give more for it, so orbs can't be farmed.

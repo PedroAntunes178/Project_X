@@ -4,7 +4,10 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+/// `#[serde(default)]`: fields missing from an older `settings.ron` (e.g. a keybinding added
+/// later) take their default value instead of making the whole file unreadable.
 #[derive(Resource, Debug, Clone, PartialEq, Reflect, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Settings {
     pub keys: Keybindings,
     /// Clicking the ground with this button walks there (Left or Right for left-handed players).
@@ -21,6 +24,7 @@ impl Default for Settings {
 }
 
 #[derive(Debug, Clone, PartialEq, Reflect, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Keybindings {
     /// Weapon active spells.
     pub weapon_spell_1: KeyCode,
@@ -59,5 +63,21 @@ impl Default for Keybindings {
             pause: KeyCode::Escape,
             bug_report: KeyCode::F9,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_settings_files_still_load() {
+        // A file written before the `inventory` and `bug_report` keys existed.
+        let old = "(keys: (weapon_spell_1: KeyQ, map: Space), move_button: Right)";
+        let settings: Settings = ron::from_str(old).unwrap();
+        assert_eq!(settings.move_button, MouseButton::Right);
+        assert_eq!(settings.keys.map, KeyCode::Space);
+        assert_eq!(settings.keys.inventory, KeyCode::KeyI);
+        assert_eq!(settings.keys.bug_report, KeyCode::F9);
     }
 }

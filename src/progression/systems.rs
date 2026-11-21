@@ -107,12 +107,14 @@ pub(super) fn xp_from_combat(
                 entity: hit.target,
                 stat: Stat::Toughness,
                 amount: base * TOUGHNESS_XP_PER_DAMAGE,
+                source: None,
             });
             if let Some(skill) = armor_skill(equipment, &items) {
                 skill_xp.write(SkillXpGained {
                     entity: hit.target,
                     skill,
                     amount: base * ARMOR_XP_PER_DAMAGE,
+                    source: None,
                 });
             }
         }
@@ -132,6 +134,7 @@ pub(super) fn xp_from_combat(
                 entity: attacker,
                 skill,
                 amount: WEAPON_HIT_XP * scale,
+                source: None,
             });
         }
     }
@@ -154,6 +157,7 @@ pub(super) fn xp_from_combat(
                 entity: killer,
                 skill,
                 amount: WEAPON_KILL_XP * xp_scale(victim_level, level.0),
+                source: None,
             });
         }
         // The dead entity's id can be reused by a new entity later: forget it everywhere.
@@ -166,17 +170,19 @@ pub(super) fn xp_from_combat(
 /// `SkillXpGained` → `Skills`, writing one `SkillLeveledUp` per level gained.
 pub(super) fn apply_skill_xp(
     mut gains: MessageReader<SkillXpGained>,
-    mut characters: Query<&mut Skills>,
+    mut characters: Query<(&mut Skills, Option<&Level>, Option<&mut XpFatigue>)>,
+    levels: Query<&Level>,
     mut level_ups: MessageWriter<SkillLeveledUp>,
 ) {
     for gain in gains.read() {
-        let Ok(mut skills) = characters.get_mut(gain.entity) else {
+        let Ok((mut skills, level, fatigue)) = characters.get_mut(gain.entity) else {
             // Not a character with skills (or already despawned): nothing to train.
             continue;
         };
+        let amount = gain.amount * fatigue_factor(gain.source, level, fatigue, &levels);
         let progress = skills.get_mut(gain.skill);
         let before = progress.level;
-        let gained = apply_xp(progress, gain.amount);
+        let gained = apply_xp(progress, amount);
         for new_level in before + 1..=before + gained {
             info!("{:?} {} reached level {new_level}", gain.entity, gain.skill);
             level_ups.write(SkillLeveledUp {
@@ -190,18 +196,20 @@ pub(super) fn apply_skill_xp(
 
 /// `StatXpGained` → `Stats::trained`, capped at `MAX_STAT`.
 ///
-/// Senders already apply `difficulty::xp_scale` where they know a source level (see the module
-/// docs in `mod.rs` for the proposed `source` field that would let us apply fatigue here too).
+/// Senders already apply `difficulty::xp_scale` where they know a source level; gains with a
+/// `source` also get diminishing returns here (see `fatigue_factor`).
 pub(super) fn apply_stat_xp(
     mut gains: MessageReader<StatXpGained>,
-    mut characters: Query<&mut Stats>,
+    mut characters: Query<(&mut Stats, Option<&Level>, Option<&mut XpFatigue>)>,
+    levels: Query<&Level>,
 ) {
     for gain in gains.read() {
-        let Ok(mut stats) = characters.get_mut(gain.entity) else {
+        let Ok((mut stats, level, fatigue)) = characters.get_mut(gain.entity) else {
             continue;
         };
+        let amount = gain.amount * fatigue_factor(gain.source, level, fatigue, &levels);
         let progress = &mut stats.trained[gain.stat.index()];
-        if add_stat_xp(progress, gain.amount) > 0 {
+        if add_stat_xp(progress, amount) > 0 {
             debug!(
                 "{:?} {} is now {}",
                 gain.entity,
@@ -209,6 +217,26 @@ pub(super) fn apply_stat_xp(
                 progress.value
             );
         }
+    }
+}
+
+/// Diminishing returns for XP from another module: repeated gains from the same `source` give
+/// less (see `XpFatigue`). Gains without a source, or for characters without fatigue tracking
+/// (non-players), are unchanged. XP created by `xp_from_combat` is already scaled and is sent
+/// with `source: None`, so it isn't reduced twice.
+fn fatigue_factor(
+    source: Option<Entity>,
+    level: Option<&Level>,
+    fatigue: Option<Mut<XpFatigue>>,
+    levels: &Query<&Level>,
+) -> f32 {
+    match (source, fatigue) {
+        (Some(source), Some(mut fatigue)) => {
+            let own_level = level.map_or(1, |l| l.0);
+            let source_level = levels.get(source).map_or(own_level, |l| l.0);
+            fatigue.gain(source, source_level)
+        }
+        _ => 1.0,
     }
 }
 

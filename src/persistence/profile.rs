@@ -17,25 +17,18 @@
 //! development, and when an old `run.ron` can no longer be read we only lose that run, not the
 //! profile's name, settings or past life.
 
-use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::components::Health;
-use crate::core::items::{Equipment, Gold, Inventory};
 use crate::core::settings::Settings;
-use crate::core::skills::Skills;
-use crate::core::states::RunState;
-use crate::core::stats::Stats;
-use crate::core::status::StatusEffects;
+
+pub use crate::core::profiles::{
+    PROFILE_SLOTS, PastLife, PlayerSnapshot, Profile, ProfileStats, RunSave, SaveProblem,
+};
 
 use super::files::{self, LoadError, SaveFile};
-use super::past_life::PastLife;
-
-/// Number of profile slots.
-pub const PROFILE_SLOTS: usize = 3;
 
 const INDEX_FILE: &str = "profiles.ron";
 pub(crate) const LEADERBOARD_FILE: &str = "leaderboard.ron";
@@ -43,41 +36,6 @@ const INFO_FILE: &str = "profile.ron";
 const SETTINGS_FILE: &str = "settings.ron";
 const PAST_LIFE_FILE: &str = "past_life.ron";
 const RUN_FILE: &str = "run.ron";
-
-/// One player profile, fully loaded in memory.
-#[derive(Debug, Clone)]
-pub struct Profile {
-    pub name: String,
-    pub stats: ProfileStats,
-    pub settings: Settings,
-    /// Last character's XP pool for Past Knowledge Orbs. `None` until the first death.
-    pub past_life: Option<PastLife>,
-    /// The run to resume with "Continue". `None` when there is none.
-    pub run: Option<RunSave>,
-}
-
-impl Profile {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            stats: ProfileStats::default(),
-            settings: Settings::default(),
-            past_life: None,
-            run: None,
-        }
-    }
-}
-
-/// Lifetime numbers of a profile, shown on the profile slot.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct ProfileStats {
-    /// Finished runs (deaths + victories).
-    pub runs: u32,
-    pub victories: u32,
-    pub best_depth: u32,
-    /// Total time in finished runs, in seconds (excluding pauses).
-    pub play_secs: f32,
-}
 
 /// Contents of `profile.ron`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -106,55 +64,8 @@ impl SaveFile for ProfilesIndex {
     const VERSION: u32 = 1;
 }
 
-/// Contents of `run.ron`: everything needed to resume a run at the start of a floor.
-///
-/// The floor itself isn't saved: it is rebuilt from `run.seed` and `run.depth`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct RunSave {
-    pub run: RunState,
-    /// One entry per player (only one until co-op exists).
-    pub players: Vec<PlayerSnapshot>,
-}
-
 impl SaveFile for RunSave {
     const VERSION: u32 = 1;
-}
-
-/// The components of a player that matter between floors.
-///
-/// Each one is optional: if a module isn't built yet (or a component is missing for any
-/// reason), we save and restore what exists instead of failing.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct PlayerSnapshot {
-    pub health: Option<Health>,
-    pub stats: Option<Stats>,
-    pub skills: Option<Skills>,
-    pub inventory: Option<Inventory>,
-    pub equipment: Option<Equipment>,
-    pub gold: Option<Gold>,
-    pub statuses: Option<StatusEffects>,
-}
-
-/// A file that couldn't be read or written. Shown to the player and logged; never a crash.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SaveProblem {
-    pub path: PathBuf,
-    pub message: String,
-}
-
-impl fmt::Display for SaveProblem {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.path.display(), self.message)
-    }
-}
-
-impl SaveProblem {
-    pub fn new(path: &Path, message: impl fmt::Display) -> Self {
-        Self {
-            path: path.to_owned(),
-            message: message.to_string(),
-        }
-    }
 }
 
 /// Folder of a profile slot (`slot` counts from 0, folders from 1 to match what players see).
@@ -193,7 +104,11 @@ pub(crate) fn report_unreadable(path: &Path, error: &LoadError) -> SaveProblem {
 
 /// Loads a slot. `None` if the slot is empty. Damaged files are reported in `problems` and
 /// replaced by defaults, so one bad file never makes a whole profile disappear.
-pub fn load_profile(save_dir: &Path, slot: usize, problems: &mut Vec<SaveProblem>) -> Option<Profile> {
+pub fn load_profile(
+    save_dir: &Path,
+    slot: usize,
+    problems: &mut Vec<SaveProblem>,
+) -> Option<Profile> {
     let dir = slot_dir(save_dir, slot);
     if !dir.is_dir() {
         return None;
@@ -235,7 +150,11 @@ pub fn save_settings(save_dir: &Path, slot: usize, settings: &Settings) -> io::R
 }
 
 /// Writes `past_life.ron`, or deletes it for `None`.
-pub fn save_past_life(save_dir: &Path, slot: usize, past_life: Option<&PastLife>) -> io::Result<()> {
+pub fn save_past_life(
+    save_dir: &Path,
+    slot: usize,
+    past_life: Option<&PastLife>,
+) -> io::Result<()> {
     let path = slot_dir(save_dir, slot).join(PAST_LIFE_FILE);
     match past_life {
         Some(life) => files::write(&path, life),
@@ -272,6 +191,12 @@ pub fn delete_profile(save_dir: &Path, slot: usize) -> io::Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::core::components::Health;
+    use crate::core::items::{Equipment, Gold, Inventory};
+    use crate::core::skills::Skills;
+    use crate::core::states::RunState;
+    use crate::core::stats::Stats;
+    use crate::core::status::StatusEffects;
     use std::collections::HashMap;
 
     use bevy::prelude::*;
@@ -285,13 +210,9 @@ pub(crate) mod tests {
 
     pub(crate) fn sample_player() -> PlayerSnapshot {
         let mut skills = Skills::default();
-        skills.progress.insert(
-            SkillId("foraging"),
-            SkillProgress {
-                level: 4,
-                xp: 12.5,
-            },
-        );
+        skills
+            .progress
+            .insert(SkillId("foraging"), SkillProgress { level: 4, xp: 12.5 });
         let mut stats = Stats::new([10, 11, 12, 13, 14]);
         stats.gear[0] = 3.0;
         PlayerSnapshot {
@@ -381,8 +302,22 @@ pub(crate) mod tests {
     pub(crate) fn assert_same_run(a: &RunSave, b: &RunSave) {
         let (x, y) = (&a.run, &b.run);
         assert_eq!(
-            (x.seed, x.depth, x.character, x.weapon, x.elapsed_secs, x.last_city),
-            (y.seed, y.depth, y.character, y.weapon, y.elapsed_secs, y.last_city)
+            (
+                x.seed,
+                x.depth,
+                x.character,
+                x.weapon,
+                x.elapsed_secs,
+                x.last_city
+            ),
+            (
+                y.seed,
+                y.depth,
+                y.character,
+                y.weapon,
+                y.elapsed_secs,
+                y.last_city
+            )
         );
         assert_eq!(x.plan, y.plan);
         assert_eq!(x.potions.bottle_shapes, y.potions.bottle_shapes);
@@ -424,19 +359,28 @@ pub(crate) mod tests {
                 play_secs: 4000.0,
             },
         };
-        assert_eq!(from_ron::<ProfileInfo>(&to_ron(&info).unwrap()).unwrap(), info);
+        assert_eq!(
+            from_ron::<ProfileInfo>(&to_ron(&info).unwrap()).unwrap(),
+            info
+        );
 
         let mut settings = Settings {
             move_button: MouseButton::Right,
             ..default()
         };
         settings.keys.map = KeyCode::KeyM;
-        assert_eq!(from_ron::<Settings>(&to_ron(&settings).unwrap()).unwrap(), settings);
+        assert_eq!(
+            from_ron::<Settings>(&to_ron(&settings).unwrap()).unwrap(),
+            settings
+        );
 
         let index = ProfilesIndex {
             last_selected: Some(2),
         };
-        assert_eq!(from_ron::<ProfilesIndex>(&to_ron(&index).unwrap()).unwrap(), index);
+        assert_eq!(
+            from_ron::<ProfilesIndex>(&to_ron(&index).unwrap()).unwrap(),
+            index
+        );
     }
 
     #[test]
@@ -459,7 +403,12 @@ pub(crate) mod tests {
 
         // Clearing the run deletes its file.
         save_run(&dir.0, 1, None).unwrap();
-        assert!(load_profile(&dir.0, 1, &mut problems).unwrap().run.is_none());
+        assert!(
+            load_profile(&dir.0, 1, &mut problems)
+                .unwrap()
+                .run
+                .is_none()
+        );
 
         delete_profile(&dir.0, 1).unwrap();
         assert!(load_profile(&dir.0, 1, &mut problems).is_none());

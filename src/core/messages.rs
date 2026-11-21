@@ -11,6 +11,7 @@
 
 use bevy::prelude::*;
 
+use super::equipment::EquipSlot;
 use super::ids::{AbilityId, ItemId, SkillId, StatusId};
 use super::items::ItemInstance;
 use super::stats::Stat;
@@ -101,6 +102,30 @@ pub struct ThrowItemIntent {
 pub struct CoatWeaponIntent {
     pub user: Entity,
     pub item: ItemId,
+}
+
+/// Equip the item in bag slot `inventory_slot` (index into `Inventory::slots`). Sent by the
+/// inventory window. Equipping is always allowed, even if the item's requirements aren't met
+/// (it is then equipped but inactive).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct EquipIntent {
+    pub entity: Entity,
+    pub inventory_slot: usize,
+}
+
+/// Put the item in an equipment slot back into the bag.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct UnequipIntent {
+    pub entity: Entity,
+    pub slot: EquipSlot,
+}
+
+/// Bind quick slot `quick_slot` (0-3) to `item`, or clear it with `None`.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct AssignQuickSlotIntent {
+    pub entity: Entity,
+    pub quick_slot: usize,
+    pub item: Option<ItemId>,
 }
 
 /// Pause or resume. Any player can pause; in co-op it pauses everyone.
@@ -196,6 +221,10 @@ pub struct SkillXpGained {
     pub entity: Entity,
     pub skill: SkillId,
     pub amount: f32,
+    /// What the XP came from (the enemy hit, the plant gathered, the station used...).
+    /// With `Some`, progression gives less XP for the same source over and over (diminishing
+    /// returns). `None` for gains that are already scaled or shouldn't diminish (orbs, quests).
+    pub source: Option<Entity>,
 }
 
 /// `entity` trained `stat` (e.g. Toughness from taking damage). Progression applies it.
@@ -204,6 +233,10 @@ pub struct StatXpGained {
     pub entity: Entity,
     pub stat: Stat,
     pub amount: f32,
+    /// What the XP came from (the enemy hit, the plant gathered, the station used...).
+    /// With `Some`, progression gives less XP for the same source over and over (diminishing
+    /// returns). `None` for gains that are already scaled or shouldn't diminish (orbs, quests).
+    pub source: Option<Entity>,
 }
 
 /// `entity` learned an ability this run (read a rune, rune teacher, NPC...).

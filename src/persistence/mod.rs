@@ -34,8 +34,8 @@ use crate::core::settings::Settings;
 use crate::core::states::AppState;
 
 pub use api::{
-    ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Profiles,
-    SaveProblems, SelectProfileRequested,
+    ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Profiles, SaveProblems,
+    SelectProfileRequested,
 };
 pub use files::{LoadError, SAVE_DIR_ENV, SaveDir, SaveFile, default_save_dir};
 pub use leaderboard::{Leaderboard, LeaderboardEntry, MAX_LEADERBOARD_ENTRIES};
@@ -54,10 +54,6 @@ impl Plugin for PersistencePlugin {
         // `init_resource` keeps a `SaveDir` that a test or demo inserted before.
         app.init_resource::<SaveDir>()
             .init_resource::<Settings>()
-            .add_message::<CreateProfileRequested>()
-            .add_message::<DeleteProfileRequested>()
-            .add_message::<SelectProfileRequested>()
-            .add_message::<ContinueRunRequested>()
             .add_systems(PreStartup, systems::load_everything)
             .add_systems(
                 Update,
@@ -124,7 +120,13 @@ mod tests {
             },
         );
         app.world_mut()
-            .spawn((Player, Health::new(50.0), Gold(gold), skills, Stats::new([10; 5])))
+            .spawn((
+                Player,
+                Health::new(50.0),
+                Gold(gold),
+                skills,
+                Stats::new([10; 5]),
+            ))
             .id()
     }
 
@@ -139,14 +141,32 @@ mod tests {
         {
             let mut app = start_app(&dir);
             assert!(profiles(&app).slots.iter().all(Option::is_none));
-            send(&mut app, CreateProfileRequested { slot: 0, name: "Ada".into() });
-            send(&mut app, CreateProfileRequested { slot: 2, name: "  ".into() });
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 0,
+                    name: "Ada".into(),
+                },
+            );
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 2,
+                    name: "  ".into(),
+                },
+            );
             assert_eq!(profiles(&app).active, Some(2));
             send(&mut app, SelectProfileRequested { slot: 0 });
             app.world_mut().resource_mut::<Settings>().move_button = MouseButton::Right;
             app.update();
             // Creating over a taken slot is refused and reported.
-            send(&mut app, CreateProfileRequested { slot: 0, name: "Eve".into() });
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 0,
+                    name: "Eve".into(),
+                },
+            );
             assert_eq!(app.world().resource::<SaveProblems>().0.len(), 1);
         }
         let mut app = start_app(&dir);
@@ -155,11 +175,17 @@ mod tests {
         assert_eq!(p.get(2).unwrap().name, "Profile 3");
         assert!(p.get(1).is_none());
         assert_eq!(p.active, Some(0), "last selected profile is remembered");
-        assert_eq!(app.world().resource::<Settings>().move_button, MouseButton::Right);
+        assert_eq!(
+            app.world().resource::<Settings>().move_button,
+            MouseButton::Right
+        );
 
         // Selecting the other profile loads its (default) settings.
         send(&mut app, SelectProfileRequested { slot: 2 });
-        assert_eq!(app.world().resource::<Settings>().move_button, MouseButton::Left);
+        assert_eq!(
+            app.world().resource::<Settings>().move_button,
+            MouseButton::Left
+        );
 
         send(&mut app, DeleteProfileRequested { slot: 2 });
         assert!(profiles(&app).get(2).is_none());
@@ -174,8 +200,15 @@ mod tests {
         let seed;
         {
             let mut app = start_app(&dir);
-            send(&mut app, CreateProfileRequested { slot: 1, name: "Ada".into() });
-            app.world_mut().insert_resource(NextState::Pending(AppState::InRun));
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 1,
+                    name: "Ada".into(),
+                },
+            );
+            app.world_mut()
+                .insert_resource(NextState::Pending(AppState::InRun));
             app.update();
             spawn_player(&mut app, 120, 3);
             enter_floor(&mut app, 4);
@@ -201,7 +234,13 @@ mod tests {
         app.update();
         let world = app.world();
         assert_eq!(world.get::<Gold>(player).unwrap().0, 120);
-        assert_eq!(world.get::<Skills>(player).unwrap().level(SkillId("foraging")), 3);
+        assert_eq!(
+            world
+                .get::<Skills>(player)
+                .unwrap()
+                .level(SkillId("foraging")),
+            3
+        );
         let travels: Vec<u32> = world
             .resource::<Messages<TravelRequested>>()
             .iter_current_update_messages()
@@ -215,15 +254,19 @@ mod tests {
         let dir = TempDir::new("plugin_run_end");
         {
             let mut app = start_app(&dir);
-            send(&mut app, CreateProfileRequested { slot: 0, name: "Ada".into() });
-            app.world_mut().insert_resource(NextState::Pending(AppState::InRun));
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 0,
+                    name: "Ada".into(),
+                },
+            );
+            app.world_mut()
+                .insert_resource(NextState::Pending(AppState::InRun));
             app.update();
             let player = spawn_player(&mut app, 5, 2);
-            app.world_mut()
-                .get_mut::<Stats>(player)
-                .unwrap()
-                .trained[Stat::Strength.index()]
-            .value = 12;
+            app.world_mut().get_mut::<Stats>(player).unwrap().trained[Stat::Strength.index()]
+                .value = 12;
             enter_floor(&mut app, 6);
             send(
                 &mut app,
@@ -260,7 +303,11 @@ mod tests {
         let app = start_app(&dir);
         let problems = &app.world().resource::<SaveProblems>().0;
         assert_eq!(problems.len(), 1);
-        assert!(problems[0].message.contains("older version"), "{}", problems[0]);
+        assert!(
+            problems[0].message.contains("older version"),
+            "{}",
+            problems[0]
+        );
         assert!(app.world().resource::<Leaderboard>().entries.is_empty());
     }
 }
