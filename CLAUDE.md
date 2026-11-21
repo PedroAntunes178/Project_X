@@ -1,0 +1,90 @@
+# Project X
+
+3D low-poly roguelite in Bevy 0.20: descend an inverted tower of randomly generated floors as an
+adventurer: gather, brew, cook, inscribe runes, fight, and see how deep you get before you die.
+Real-time combat, isometric camera, click-to-move.
+
+**Game design:** `docs/design/game-design.md` is the source of truth for what the game is.
+Task briefs live in `docs/tasks/`.
+
+The owner is learning Rust and Bevy: write clear, idiomatic, well-commented code and explain
+non-obvious Bevy concepts in doc comments. Prefer simple solutions over clever ones.
+
+## Bevy version
+Bevy 0.20 APIs differ from older tutorials (e.g. `Message`/`MessageReader`/`MessageWriter`
+for buffered events, `DespawnOnExit`, `WorldAssetRoot` instead of `SceneRoot`, sub-states).
+When unsure, check the matching Bevy source and examples in
+`/Users/pantunes/Documents/Hobby/bevy/examples` instead of guessing.
+
+## Architecture
+- `src/lib.rs` registers every plugin (`GamePlugin`). `src/main.rs` only builds the app.
+- `src/core/`: shared contracts. States, content IDs and registries, components, messages,
+  stats and requirements, abilities, tower plan, floor grid (irregular point graph: walkability,
+  line of sight, A*, fairness check), RNG, difficulty.
+- `src/content/`: the base game's content pack (definitions registered into registries).
+  A DLC would be another pack. Each content file is owned by one task (table below).
+- `src/art/`: turns `Model(ModelId)` components into meshes. Gameplay code never creates meshes
+  for game objects; it adds `Model` and registers a `ModelDef` placeholder.
+- Every other folder in `src/` is one plugin owned by one task.
+
+Rules everyone follows:
+- Modules never call each other directly; they communicate through `core` components and messages.
+- Input becomes `...Intent` messages; gameplay systems read intents (keeps co-op possible).
+- Query players with `With<Player>` and loop; never assume there is exactly one player.
+- Content is referenced by ID (`ItemId("sword")`) and looked up in `Res<Registry<ItemDef>>`.
+  Never hard-code content lists in gameplay code; use the constants in `src/content/`.
+- All gameplay randomness comes from `RunRng` (`for_floor(depth, "label")` / `fork("label")`),
+  never `rand::rng()`. Floor layouts must depend only on the seed, never on player actions.
+- All depth-based balance numbers live in `core/difficulty.rs`.
+- **Two clocks:** gameplay (movement, combat, AI, statuses, timers) goes in `FixedUpdate`;
+  visuals (animation, camera, UI) in `Update`. Read intents in `FixedUpdate` as usual (Bevy keeps
+  messages until the fixed step has run).
+- **Visual smoothing** uses `core::motion::SecondOrder` (f, ζ, r), never hand-rolled lerps with
+  raw `dt`. Whoever moves an entity discontinuously (spawn, floor change, travel) sends
+  `Teleported`. Keep everything finite: no unchecked `normalize()`, clamp `acos` inputs.
+- Gameplay systems run only when `in_state(PauseState::Running)`; spawn run entities with
+  `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
+  `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
+  then freezes in single-player and keeps running in co-op).
+- No physics crate: movement follows the floor's point graph (`FloorGrid`: irregular grid of
+  points with heights; use `steps`, `find_path`, `nearest_point`, never `(x, y)` arithmetic),
+  hits use distance checks.
+
+## Rules for task agents
+- Only edit files inside your own module folder, your content file(s) in `src/content/` (table
+  below), and your demo at `examples/<module>_demo.rs`.
+- Do not edit `src/core/`, other modules, `src/lib.rs`, `src/main.rs` or `Cargo.toml`.
+  If you need a change there, explain it in your summary/PR description instead.
+- Before finishing: `cargo build`, `cargo clippy --all-targets` (no warnings), `cargo test`.
+
+## Ownership
+| Task | Module | Content file(s) |
+|---|---|---|
+| 1 Camera + player | `camera/`, `player/` | `content/characters.rs` |
+| 2 Floor layout | `world_gen/` | `content/biomes.rs` |
+| 3 Foraging | `foraging/` | `content/gatherables.rs` (new) |
+| 4 Inventory + equipment | `inventory/` | armor and backpacks sections of `content/items.rs` |
+| 5 Progression | `progression/` | `content/skills.rs` |
+| 6 Combat + abilities | `combat/` | weapons section of `content/items.rs` |
+| 7 Enemies + bosses | `enemies/` | `content/monsters.rs` |
+| 8 Crafting | `crafting/` | `content/food.rs` (new), Rune Ink and Spoiled Brew in `content/items.rs`, cauldron/campfire models in `content/stations.rs` |
+| 9 UI | `ui/` | — |
+| 10 Runes + abilities | `runes/` | `content/abilities.rs`, runes section of `content/items.rs`, rune desk/stone models in `content/stations.rs` |
+| 11 Persistence | `persistence/` | — |
+| 12 Bug report | `bug_report/` | — |
+| 13 NPCs + dialogue | `npcs/` | — |
+| 14 Merchants | `merchants/` | — |
+| 15 Map + fog of war | `map/` | — |
+| 16 Chests + keys + loot | `chests/` | keys section of `content/items.rs` |
+| 17 Effects + consumables | `effects/` | `content/statuses.rs`, potions/tools sections of `content/items.rs` |
+| 18 Terrain meshing | `terrain/`, `tools/blender/` | terrain block sets in `assets/models/terrain_*` |
+| 19 Procedural animation | `animation/` | — (rigs and motion profiles live in each content file) |
+
+New content files must be added to `src/content/mod.rs`; that one-line change is allowed.
+
+## Running
+- `cargo run`: full game.
+- `SKIP_MENU=1 cargo run`: start directly in `AppState::InRun`.
+- `SEED=123 cargo run`: replay a specific tower.
+- `cargo run --example <module>_demo`: a task's isolated demo.
+- `cargo run --example terrain_prototype` / `model_viewer`: terrain experiment, model preview.

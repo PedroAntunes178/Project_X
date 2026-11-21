@@ -1,0 +1,35 @@
+# Task 7: Enemies + bosses
+
+**Owns:** `src/enemies/`, `src/content/monsters.rs`, `examples/enemies_demo.rs`.
+**Round:** 3. Read `CLAUDE.md` and `docs/design/game-design.md` ("Tower structure") first.
+
+## Goal
+Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with depth.
+
+## Requirements
+- M1 content: 1 passive critter (hub/wildlife, drops a material), 2 hostile monsters (one per
+  biome), the Rat King mini-boss and the Stone Warden boss (replace placeholders freely).
+  Every monster declares its `habitats` (biome, from depth, weight). Bosses' habitats also decide
+  their boss floor's biome. Placeholders exist (Moss Hare, Moss Crawler, Frost Wisp, Rat King,
+  Stone Warden): replace or extend them. Validation requires at least one normal monster in
+  every biome on every floor it can appear on.
+- On `FloorGenerated`, spawn every `SpawnKind::Monster`: `Model`, `Faction`, `Health`/`Level`
+  scaled with `difficulty::monster_level`/`monster_stat_scale`, `Weapon(def.attack)`,
+  `MoveSpeed`, `StatusEffects`, `DespawnOnExit(AppState::InRun)`.
+- AI behaviours by name (`MonsterDef::behavior`): wander/flee (critters), melee chaser
+  (idle → chase within aggro range → attack → give up), plus the boss behaviours.
+  AI moves with `MoveToIntent` and attacks with `AttackIntent`, exactly like the player.
+- **Bosses:** behaviour depends on the **boss slot** from the `FloorPlan` (slot 0 = basic moveset,
+  slot 1+ = advanced: extra attacks, an extra phase); stats depend on the exact floor.
+  At least 2 phases for the Stone Warden.
+- On `EntityDied`: drops via `ItemGained` / `GoldGained` to the killer.
+- **Demo:** an arena with a stand-in player and one of each monster; key to switch boss slot.
+
+## Clocks and motion
+- AI runs in `FixedUpdate`. Give every monster a `MotionProfile` that fits it (the Stone Warden
+  is `HEAVY`, critters `SNAPPY`) and register its model with the right `RigTemplate`
+  (see `docs/design/rigs.md`). Your Blender models (rat, skeleton, slime, golem…) already follow
+  the templates.
+
+## Done when
+Critters flee, monsters chase and attack, the boss changes phase and plays differently in slot 1.

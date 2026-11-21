@@ -1,0 +1,267 @@
+# Project X — Game design
+
+The single source of truth for *what* the game is. Task briefs in `docs/tasks/` describe *how*
+each piece gets built. When they disagree, this document wins; flag the conflict.
+
+Inspirations: Albion Online, Pixel Dungeon, Hades, Tower of God, Danmachi.
+
+## Core idea
+Descend an inverted tower of randomly generated floors as an adventurer: gather, brew, cook,
+inscribe runes, fight, and see how deep (and how fast) you get. Death ends the run; beating
+the final boss is a victory. Each run feels different: seed-based floors, biomes, bosses and
+potion appearances.
+
+## Tower structure
+- **Floor 0 (hub):** fixed layout, passive creatures. A greeter NPC offers the tutorial or a
+  preset kit; the weapon (Sword or Staff) is chosen here. The stairs down need the **Tower Key**,
+  earned by finishing the tutorial or included in the preset kit.
+- **Floors 1..N:** `TOTAL_FLOORS` is configurable (M1 = 10, M2 = 20, final game: more).
+  The pattern repeats every 10 floors:
+  - **City** on every floor ending in 5.
+  - **Mini-boss** around every floor ending in 7 (±1).
+  - **Boss** around every floor ending in 0 (±1).
+  - The **last floor** is always the final boss (fixed). Beating it = victory.
+- **Biomes:** each floor gets its own biome from the seed.
+  - **Streaks:** a biome lasts 1–3 floors before a new one is rolled.
+  - **Depth limits:** some biomes only appear within a range of floors.
+  - **Depth changes contents, not the biome:** monsters, item rarity/strength, gatherables,
+    hazards.
+- **Habitats:** monsters and gatherable plants declare where they live (biome, from which
+  depth, how common). A floor spawns only what lives in its biome at its depth, so a mermaid
+  never shows up in a volcano. Declaring it on the monster (not the biome) lets a DLC add
+  creatures to existing biomes.
+- **Bosses and mini-bosses:** the boss is picked first (random, no repeats in a run until the
+  pool runs out), among those with a habitat allowed at that depth; the floor then takes one of
+  the boss's biomes. A mini-boss next to a boss prefers the boss's biome. If no boss fits, any
+  boss is used in a neutral **Tower Arena**.
+  Behaviour follows the **boss slot** (1st boss = basic moveset, 2nd = advanced...);
+  stats follow the exact floor.
+- **Foreshadowing:** a boss floor doesn't look displaced: its biome starts 1–2 floors earlier,
+  so the boss ends a 2–3 floor streak.
+- **Boss warnings:** stairs down to a boss floor look ominous; the tavern hints roughly where the
+  boss waits.
+- **Cities (safe zones, save points):** take the biome of the floor below them. Contain:
+  merchants (cheap basics, seeded stock, prices by depth, paid potion identification),
+  cauldron and rune desk, tavern (food, drinks, boss hints), rune teacher (safe rune reading
+  for a fee), healer.
+
+## Floor shape and look
+- **Floating islands:** each floor is an island hanging in the tower's dark central shaft; its
+  edges and chasms drop into the abyss, which fades into fog.
+- **Irregular grid ("dual grid", as in Townscaper / Bad North):** the floor is a grid of points
+  pushed around by smooth noise and relaxed, so no cell is square. Points carry the gameplay
+  data (height level, terrain); the four-sided cells between them carry the visuals.
+- **Height levels:** points have height levels (one level = a 1.6 m cliff). Walking between
+  levels needs a ramp/stairs point; otherwise a level change is a cliff that blocks movement.
+  Higher ground blocks line of sight; standing on it lets you see over lower ground.
+- **Terrain kinds:** ground, ramp, shallow water (slow), deep water and void/chasm (block
+  movement, not sight), walls/ruins/pillars (block both), secret walls, locked doors, stairs.
+- **Blender blocks:** each biome has a block set modelled in Blender as unit cubes: 5 shapes
+  (one corner, edge, diagonal, inner corner, full) plus ramps, water and variants. For each cell
+  and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the
+  block is bent into the cell's irregular shape. Wave function collapse picks variants and props
+  for variety (looks only, never walkability). Starter blocks: `tools/blender/terrain_blocks.py`.
+- **Layout comes from gameplay, looks from blocks:** a seeded generator decides heights, terrain
+  and spawns (and must pass the fairness check); blocks and WFC only decide how it looks.
+- Currently the grid keeps 4 neighbours per point (a distorted square grid). Gameplay code only
+  uses the point graph, so a more irregular Townscaper-style grid can replace it later.
+
+## Player and controls
+- 1 character (Wanderer). Weapons: **Sword** and basic **Staff**. Later, weapons branch into
+  trees (Staff → Fire / Frost / Arcane Staff...); Bow later too.
+- **Click-to-move** with the move button chosen in settings (left or right):
+  click ground = walk there (A* path), click enemy = approach and auto-attack,
+  click interactable = walk there and interact.
+- **Default keys (all rebindable):**
+
+  | Key | Action |
+  |---|---|
+  | Q, W | weapon active spells |
+  | E, D | armor active spells |
+  | F | throw (then click a target) |
+  | 1–4 | potion/food quick slots |
+  | Space | map |
+  | I | inventory / character window |
+  | Esc | close open window, otherwise pause |
+  | F9 | bug report |
+- **Pause:** any time. In co-op, any player pausing pauses everyone, and everyone sees the pause
+  screen. Game time stops (leaderboard time too). Background blurred (custom post-process
+  shader; dark overlay fallback).
+- **Windows freeze the game in single-player** (inventory, crafting, inscribing, shop, dialogue,
+  full map): time and the leaderboard timer stop while one is open. In co-op, windows never
+  freeze; only the pause menu does. Station windows (cauldron, campfire, rune desk/stone) can't
+  be opened with a hostile nearby; the inventory works anywhere.
+
+## Skills (adventurer, not professions)
+Learn by doing. Foraging, Potion Making, Cooking, Rune Reading, Rune Inscribing, and
+proficiencies: Sword, Staff, Light Armor, Heavy Armor.
+No woodcutting/mining. Out of scope: reading stars/nature, animal handling.
+
+## Stats (grow from use, Danmachi-style)
+Skills are what you *do*; stats are what your *body* becomes from doing it.
+
+| Stat | Grows from | Affects |
+|---|---|---|
+| Strength | melee hits, carrying heavy loads | melee damage, carrying capacity |
+| Toughness | taking damage | max health, damage reduction |
+| Agility | dodging, moving in combat | move speed, attack speed |
+| Dexterity | ranged hits, throwing | projectile/throw accuracy and range, critical hits |
+| Magic | casting spells | spell power, shorter spell cooldowns |
+
+- Values 0–999, shown with a grade every 100 points: I, H, G, F, E, D, C, B, A, S (900+).
+- Growth uses level scaling and diminishing returns per source (no farming weak critters).
+  Stats reset each run, like skills.
+- **Effective stat** = trained + gear bonuses + temporary status bonuses (potions, food).
+- **Requirements** (items and abilities) are checked continuously against effective stats.
+  Unmet = inactive: an ability is greyed out, an item gives no bonuses/abilities/capacity.
+  Potions and food can therefore temporarily unlock an advanced ability.
+- No mana or stamina for now: abilities and attacks use cooldowns only. A cost field can be
+  added later if combat feels like cooldown spam.
+
+## Items and economy
+- **Gathering:** herbs, berries, mushrooms and biome-specific plants; one click to pick up.
+  Some recipes need biome-specific ingredients.
+- **Materials** come from monsters, chests, ruins and merchants. No wood/stone/ore.
+- **Armor and weapons** come from loot and merchants (no armor crafting); upgraded with runes.
+- **Gold** is the currency.
+- **Weight:** every item has a weight (keys, runes and gold ≈ 0). Capacity = base + Strength bonus
+  + backpack. Above capacity you're encumbered (slower); above 1.5× you can't pick things up.
+- **Backpacks:** an equipment slot (weapon, armor, backpack). Found or bought; some have
+  requirements (Warrior's Pack: Strength; Magic Pocket: Magic).
+- **Inventory / character window (I):** equipment, items with stats and weights, weight vs
+  capacity, stats with grades, skills, known abilities. Unmet requirements shown in red.
+- **Crafting stations:** the hub and every city always have a cauldron and a rune desk.
+  Some normal floors have **field stations** (an ancient rune stone, an abandoned cauldron),
+  each with its own tunable chance (start ~15%), preferring side rooms and secret rooms.
+  Field stations are slightly worse: +1 Rune Ink per inscription, riskier blind inscribing,
+  and half the crafting XP. Campfires can appear anywhere.
+- **Potions** (cauldron): strong, instant. Brewing can fail (Potion Making vs recipe tier);
+  a failed brew becomes a **Spoiled Brew**, a weak poison you know you made: throw it, coat your
+  weapon with it, sell it, or (unwisely) drink it.
+- **Weapon coating:** some potions can coat your weapon instead of being drunk or thrown.
+  A Spoiled Brew gives "Poisoned Blade": your next 5 weapon hits poison the target. **Food** (campfire, anywhere; also sold in
+  taverns): long, mild buffs.
+- **Unidentified potions:** shown as "Unknown Potion" with grey liquid. Same types stack.
+  Each run, bottle shapes are shuffled among potion types, so unknown types can be told apart.
+  Identify by drinking, throwing, paying a merchant, or brewing it yourself. Once identified,
+  every potion of that type shows its name and true color (healing red, freezing ice-blue,
+  fire amber, poison green/purple...). Knowledge resets each run.
+- **Throwing:** every potion has a drink effect and a thrown (area) effect. Drinking a freezing
+  potion freezes you; throwing it freezes enemies in the splash. Thrown healing heals whatever
+  it hits.
+- **Status effects:** one system for buffs and debuffs (frozen, burning, poison, slow,
+  well fed...), used by potions, spells, monster attacks and food.
+- **Special items:**
+  - **Past Knowledge Orb:** see `past-life.md`.
+  - **Returning Feather:** ~3 s channel, cancelled by damage, not usable in boss arenas.
+    Teleports to the last visited city. Walking down again replays the floors (same layout,
+    monsters respawn, opened chests/doors stay opened). The time counts on the leaderboard.
+  - **Cartographer's Scroll:** reveals the whole floor, including secret entrances.
+- **Keys:** Tower Key (floor 0 stairs), Iron Key (one locked door, only on the floor where it was
+  found), Gold Key (any locked chest).
+- **Unique items** (floor-bound keys, weapons/armor with inscribed runes) carry their own data;
+  everything else stacks.
+
+## Abilities, runes and inscription
+- **Abilities** (spells, sword techniques, passives) are definitions with: active or passive,
+  what they fit (a weapon family, armor, or any for curses), tier, cooldown, requirements.
+- **Runes are knowledge.** Reading a rune teaches its ability for this run ("known abilities").
+  Reading above your Rune Reading level risks a mishap; the rune teacher reads safely for a fee.
+  Reading doesn't consume the rune (sell it, or give it to a co-op friend).
+  Unread runes show as "Unread Rune" with their tier and what they fit, not the ability.
+- Other sources (NPCs, weapon-tree upgrades) can also teach abilities, never grant them directly.
+- **Abilities only work when inscribed** into a matching empty slot of a weapon or armor, at a
+  rune desk, paying **Rune Ink**. They belong to that item: a new weapon must be inscribed again.
+  Overwriting a slot loses it on that item, but you still know the ability.
+- **Rune Ink:** brewed at the cauldron (Potion Making XP), also sold in cities at a mark-up.
+  Cost per inscription = base by ability tier, reduced by Rune Inscribing skill (minimum 1).
+  Deeper biomes can provide better inks for higher-tier abilities later.
+- **Blind inscribing** an unread rune: costs ink and consumes the rune. Chance depends on
+  Rune Reading + Rune Inscribing vs tier. Outcomes: success (ability inscribed and now known),
+  rune shatters, backfire (damage or a negative status), or **cursed slot** (a harmful passive
+  until the rune teacher removes it for a fee).
+- **Slots** (each item definition states its active and passive counts):
+  - Weapons: up to 2 active + 1 passive, never more passive than active.
+  - Armor (one piece): up to 2 active + 3 passive, never more active than passive.
+    Basic armor has 0 slots.
+- Max per character: 4 active abilities (Q W weapon, E D armor) and 4 passives.
+
+## Exploration
+- **Map:** mini-map + full map (Space), from an explored-points bitmask per floor. Points are
+  revealed by line of sight. Icons for seen stairs, chests, NPCs, doors.
+- **Fog of war in 3D:** unexplored / out-of-sight areas are hidden or darkened in the world, so
+  the isometric camera can't see into secret rooms.
+- **Floor memory** (per floor, saved): explored points, opened chests/doors, found secrets,
+  gathered plants.
+- **Secret rooms:** wall with a subtle hint; found by clicking it, the scroll, or (later) a rune.
+- **Locked rooms** (Iron Key) and **locked chests** (Gold Key) hold better loot: orbs, runes.
+- **Fairness:** a key is always reachable without passing through its own door; stairs are always
+  reachable without secrets or keys.
+- **Seed check:** when a run starts, the tower plan and every floor are generated and validated
+  up front; bad random seeds are logged and skipped (a seed given with `SEED=` only warns).
+
+## Saves, menus, leaderboard
+- **Main menu:** simple, Hades-like.
+- **Profiles:** 3 slots. Each has its own past life, stats and settings, plus one resumable run.
+- **Saving:** only on floor entry (seed, depth, player state, floor memory, potion knowledge).
+  Floors are rebuilt from the seed.
+- **Local leaderboard:** deepest floor and time (excluding pauses), plus seed, character,
+  weapon, cause of death. Sorted by depth, then time; victories rank highest.
+- **Death** saves the past-life record (see `past-life.md`).
+
+## Dev tools
+- **F9 bug report:** pauses, asks for a message, saves `bug_reports/<timestamp>/` with
+  `screenshot.png`, `state.ron` and `report.md` (seed, depth, recent logs) so an agent can
+  reproduce and fix the bug.
+
+## Art
+Gameplay code only attaches a `Model(ModelId)`; the `art` module turns it into a placeholder
+primitive now and a Blender glTF (`ModelDef::gltf`) when one exists.
+Conventions: 1 unit = 1 m, Y up, origin at the feet; held items (weapons) have their origin at
+the grip. Characters expose `HandRightSocket` / `HandLeftSocket` nodes for held items.
+`cargo run --example model_viewer` shows every registered model side by side.
+Models are built from **rigid parts** named after a rig template (see `rigs.md`).
+
+## Animation (procedural, driven by maths)
+- **No animation clips.** Parts move procedurally, from what the gameplay is doing (moving,
+  attacking, getting hit, dying).
+- **Second-order dynamics (f, ζ, r):** every moving part follows its target with a small
+  spring-like equation. f = how fast it reacts, ζ = how it settles (bouncy ↔ stiff),
+  r = how it starts (eases in ↔ overshoots ↔ winds up first). Each creature has a
+  **motion profile** (body, head, limbs), so a hare is snappy and the Stone Warden is heavy,
+  just from different numbers.
+- **Inverse kinematics (M1):** feet are planted on the terrain and step when the body moves
+  ahead; legs aim at (one-piece) or bend towards (two-piece, two-bone IK) their foot targets.
+- **Also:** body bob and lean, head turns, arm swings, attack windups and swings, hit jolts,
+  death collapse, chest lids, loot popping out, and the camera follow.
+- **Purely visual:** animation moves the visual parts only, never gameplay positions. It can't
+  affect gameplay, co-op sync or seeds.
+- **Robust by design:** frame-time caps and sub-steps, a stability clamp, snapping on teleports,
+  NaN guards, reach clamps in IK, joint limits, and a maximum distance between a visual and its
+  entity. A global safety net restores any entity whose position becomes invalid and logs it
+  (which also shows up in F9 bug reports).
+- **Two clocks:** gameplay runs at a fixed 60 steps per second (identical on every machine,
+  safe during hitches, ready for co-op); visuals run every frame and smooth over it.
+
+## Content architecture
+All content is definitions in registries, referred to by small IDs (`ItemId("sword")`). The base
+game is one content pack (`src/content/`); a DLC is another. Unique behaviour (boss movesets,
+spells) lives in code and is named by the definition. Definitions may move to `.ron` files later.
+
+## Milestones
+| | M1: vertical slice | M2: first target |
+|---|---|---|
+| Floors | hub + 10 | hub + 20 |
+| Cities | floor 5 | floors 5, 15 |
+| Bosses | 1 (final, floor 10) | 2 (10 ±1, final 20) |
+| Mini-bosses | 1 (7 ±1) | 2 |
+| Monsters | 2 hostile + passive | 4 hostile + 1–2 passive |
+| Biomes | 2 | 2 |
+| Character / weapons | Wanderer / Sword + Staff | same |
+| Runes | 1–2 per weapon, 1 armor rune, 1 curse | 3 per weapon + 2–3 armor runes |
+| Backpacks | basic, warrior's pack, magic pocket | + 1–2 more |
+| Consumables | a few potions (throw + identify) | 3 potions, 3 dishes, 2–3 gatherables per biome |
+| Armor | 1 light, 1 heavy | light + heavy, 2 tiers each |
+| NPCs | greeter, merchant, healer, rune teacher, tavern keeper | same |
+
+After M2: more floors and content (also as DLC), co-op, ghosts of dead characters, Blender models.
