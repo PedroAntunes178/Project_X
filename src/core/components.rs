@@ -4,7 +4,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::grid::{PointId, StationKind, StationQuality};
-use super::ids::{ItemId, ModelId};
+use super::ids::{ItemId, ModelId, RaceId};
 use super::items::WeaponStats;
 
 /// Marks a player-controlled character. Query with `With<Player>` and loop,
@@ -120,3 +120,8 @@ pub struct ModalWindow;
 /// by animation (walk cycles, lean, foot stepping). Zero when standing still.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq, Reflect)]
 pub struct Velocity(pub Vec3);
+
+/// The race (body type) of a character or NPC, from its `CharacterDef`. Decides how worn
+/// armor looks and checks `Requirement::Race`.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub struct Race(pub RaceId);

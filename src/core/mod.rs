@@ -16,6 +16,7 @@
 //! so propose changes instead of editing it from a feature task.
 
 pub mod abilities;
+pub mod arena;
 pub mod biomes;
 pub mod components;
 pub mod difficulty;
@@ -28,6 +29,7 @@ pub mod messages;
 pub mod models;
 pub mod monsters;
 pub mod motion;
+pub mod races;
 pub mod registry;
 pub mod rigs;
 pub mod rng;
@@ -44,6 +46,7 @@ use bevy::prelude::*;
 use rand::seq::SliceRandom;
 
 use abilities::AbilityDef;
+use arena::ArenaDef;
 use biomes::{BiomeDef, GatherableDef};
 use components::ModalWindow;
 use grid::{FloorGenerator, validate_floor};
@@ -52,6 +55,7 @@ use items::{BottleShape, ItemDef, ItemKind, PotionKnowledge};
 use messages::*;
 use models::ModelDef;
 use monsters::{CharacterDef, MonsterDef, MonsterRank};
+use races::{AppearanceDef, RaceDef};
 use registry::Registry;
 use rng::{RunRng, initial_seed};
 use settings::Settings;
@@ -77,11 +81,14 @@ impl Plugin for CorePlugin {
             .init_resource::<Registry<ItemDef>>()
             .init_resource::<Registry<SkillDef>>()
             .init_resource::<Registry<AbilityDef>>()
+            .init_resource::<Registry<ArenaDef>>()
             .init_resource::<Registry<StatusDef>>()
             .init_resource::<Registry<MonsterDef>>()
             .init_resource::<Registry<BiomeDef>>()
             .init_resource::<Registry<GatherableDef>>()
             .init_resource::<Registry<CharacterDef>>()
+            .init_resource::<Registry<RaceDef>>()
+            .init_resource::<Registry<AppearanceDef>>()
             .init_resource::<Registry<ModelDef>>()
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()
@@ -178,7 +185,7 @@ fn build_run(world: &World, seed: u64) -> Result<RunState, String> {
     if let Some(generator) = world.get_resource::<FloorGenerator>() {
         let rng = RunRng::new(seed);
         for depth in 0..=run.plan.total_floors {
-            let grid = (generator.0)(&rng, &run.plan, depth);
+            let grid = (generator.0)(world, &rng, &run.plan, depth);
             let needs_stairs = !run.plan.is_final_floor(depth);
             validate_floor(&grid, needs_stairs).map_err(|e| format!("floor {depth}: {e:?}"))?;
         }

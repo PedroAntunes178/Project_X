@@ -52,10 +52,13 @@ pub enum Terrain {
     Ground,
     /// Ground that connects to neighbours one level higher or lower (stairs, slopes).
     Ramp,
-    /// Walkable, slows movement.
-    ShallowWater,
-    /// Blocks movement, not sight.
-    DeepWater,
+    /// Shallow liquid (a ford): walkable, slows movement.
+    ShallowLiquid,
+    /// Deep liquid: rivers and lakes. Blocks movement, not sight. What it looks like depends on
+    /// the biome: water in forests, magma in volcanoes, corrupted data in cyber biomes...
+    Liquid,
+    /// Walkable crossing over a liquid or a chasm, at the height of its banks.
+    Bridge,
     /// Ruin walls, rock pillars, dense trees. Blocks movement and sight.
     Wall,
     /// Looks like a wall (with a subtle hint) until found; then it becomes `Ground`.
@@ -69,7 +72,11 @@ impl Terrain {
     pub fn is_walkable(self) -> bool {
         matches!(
             self,
-            Terrain::Ground | Terrain::Ramp | Terrain::ShallowWater | Terrain::StairsDown
+            Terrain::Ground
+                | Terrain::Ramp
+                | Terrain::ShallowLiquid
+                | Terrain::Bridge
+                | Terrain::StairsDown
         )
     }
 
@@ -624,7 +631,11 @@ pub fn validate_floor(grid: &FloorGrid, needs_stairs: bool) -> Result<(), FloorE
 
 /// A function that builds the floor at `depth` for a run. `world_gen` provides it as a
 /// `FloorGenerator` resource so `core` can check every floor of a new seed up front.
-pub type FloorGeneratorFn = fn(&super::rng::RunRng, &super::tower::TowerPlan, u32) -> FloorGrid;
+///
+/// It gets read-only access to the `World` to look up content (habitats, boss arenas...).
+/// It must stay deterministic: the floor may depend only on the content, the seed and the plan.
+pub type FloorGeneratorFn =
+    fn(&World, &super::rng::RunRng, &super::tower::TowerPlan, u32) -> FloorGrid;
 
 #[derive(Resource, Clone, Copy)]
 pub struct FloorGenerator(pub FloorGeneratorFn);
@@ -689,7 +700,7 @@ mod tests {
     }
 
     /// Builds a lattice floor from ASCII art: ` ` void, `#` wall, `.` ground, `/` ramp,
-    /// `S` secret wall, `D` locked door, `>` stairs, `@` player start, `k` iron key (on ground).
+    /// `~` liquid, `=` bridge, `S` secret wall, `D` locked door, `>` stairs, `@` player start, `k` iron key (on ground).
     /// `heights` (same shape, digits) sets height levels; omit it for a flat floor.
     fn floor(rows: &[&str], heights: Option<&[&str]>) -> FloorGrid {
         let columns = rows[0].len() as u32;
@@ -701,6 +712,8 @@ mod tests {
                     '.' | '@' | 'k' => Terrain::Ground,
                     '/' => Terrain::Ramp,
                     '#' => Terrain::Wall,
+                    '~' => Terrain::Liquid,
+                    '=' => Terrain::Bridge,
                     'S' => Terrain::SecretWall,
                     'D' => Terrain::LockedDoor,
                     '>' => Terrain::StairsDown,
@@ -778,6 +791,16 @@ mod tests {
             None,
         );
         assert_eq!(validate_floor(&g, true), Ok(()));
+    }
+
+    #[test]
+    fn rivers_block_and_bridges_cross() {
+        let river = floor(&["#####", "#@~>#", "#####"], None);
+        assert_eq!(validate_floor(&river, true), Err(FloorError::StairsBlocked));
+        let bridge = floor(&["#####", "#@=>#", "#####"], None);
+        assert_eq!(validate_floor(&bridge, true), Ok(()));
+        // You can see across a river.
+        assert!(river.line_of_sight(id(&river, 1, 1), id(&river, 3, 1)));
     }
 
     #[test]

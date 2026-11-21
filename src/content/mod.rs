@@ -7,10 +7,13 @@
 //! Every file also registers the placeholder models (`ModelDef`) for its content.
 
 pub mod abilities;
+pub mod appearances;
+pub mod arenas;
 pub mod biomes;
 pub mod characters;
 pub mod items;
 pub mod monsters;
+pub mod races;
 pub mod skills;
 pub mod stations;
 pub mod statuses;
@@ -26,8 +29,11 @@ impl Plugin for BaseContentPlugin {
         statuses::register(app);
         items::register(app);
         monsters::register(app);
+        arenas::register(app);
         biomes::register(app);
+        races::register(app);
         characters::register(app);
+        appearances::register(app);
         stations::register(app);
     }
 }

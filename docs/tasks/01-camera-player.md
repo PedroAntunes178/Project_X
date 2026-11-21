@@ -26,11 +26,10 @@ A character you move by clicking, seen from an isometric camera that follows it.
 - **Camera:** `Camera3d` at a fixed isometric angle following the (first) player smoothly,
   directional light, scroll-wheel zoom within limits.
 - Show a small marker where the player clicked.
-- **Held weapon:** the Wanderer model (`assets/models/human.glb`) has `HandRightSocket` and
-  `HandLeftSocket` nodes. Attach the equipped weapon's `Model` as a child of `HandRightSocket`
-  (find it by `Name` once the scene has spawned) and swap it when `Equipment` changes.
+- **Race:** also give the player `Race(def.race)` from its `CharacterDef`. Showing the held
+  weapon, armor and backpack is task 19's job (equipment visuals), not yours.
 - Walk along the path smoothly at the points' heights (`FloorGrid::world_pos`); entities stay on
-  the terrain surface. Slow down on `ShallowWater`.
+  the terrain surface. Slow down on `ShallowLiquid`.
 - **Demo:** a `FloorGrid::lattice` floor with hand-set heights, a ramp and walls, starting in `InRun`.
 
 ## Stats and weight

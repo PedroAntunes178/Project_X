@@ -4,11 +4,13 @@
 use bevy::prelude::*;
 
 use super::abilities::{AbilityDef, AbilityFits};
+use super::arena::{ArenaDef, ArenaLayout};
 use super::biomes::{BiomeDef, GatherableDef, Habitat};
 use super::ids::{ItemId, ModelId};
 use super::items::{ItemDef, ItemKind, armor_slots_valid, weapon_slots_valid};
 use super::models::ModelDef;
 use super::monsters::{CharacterDef, MonsterDef, MonsterRank, monsters_for};
+use super::races::{AppearanceDef, RaceDef};
 use super::registry::Registry;
 use super::skills::{SkillCategory, SkillDef};
 use super::stats::Requirement;
@@ -27,6 +29,9 @@ pub fn validate_content(world: &World) -> Vec<String> {
     let models = world.resource::<Registry<ModelDef>>();
     let abilities = world.resource::<Registry<AbilityDef>>();
     let gatherables = world.resource::<Registry<GatherableDef>>();
+    let arenas = world.resource::<Registry<ArenaDef>>();
+    let races = world.resource::<Registry<RaceDef>>();
+    let appearances = world.resource::<Registry<AppearanceDef>>();
 
     let check_model = |owner: &str, model: ModelId, errors: &mut Vec<String>| {
         if !models.contains(model) {
@@ -129,7 +134,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
         check_requirements(
             &format!("item {}", item.id),
             item.requirements,
-            skills,
+            (skills, races),
             &mut errors,
         );
     }
@@ -141,7 +146,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
         {
             errors.push(format!("{owner}: fits unknown weapon family {family}"));
         }
-        check_requirements(&owner, ability.requirements, skills, &mut errors);
+        check_requirements(&owner, ability.requirements, (skills, races), &mut errors);
     }
 
     for monster in monsters.iter() {
@@ -187,6 +192,27 @@ pub fn validate_content(world: &World) -> Vec<String> {
         }
     }
 
+    // Every boss needs a valid hand-designed arena.
+    for monster in monsters.iter().filter(|m| m.rank == MonsterRank::Boss) {
+        if !arenas.contains(monster.id) {
+            errors.push(format!(
+                "boss {}: no arena (register an ArenaDef)",
+                monster.id
+            ));
+        }
+    }
+    for arena in arenas.iter() {
+        let owner = format!("arena of {}", arena.boss);
+        match monsters.get(arena.boss) {
+            Some(m) if m.rank == MonsterRank::Boss => {}
+            Some(_) => errors.push(format!("{owner}: not a boss")),
+            None => errors.push(format!("{owner}: unknown monster")),
+        }
+        if let Err(e) = ArenaLayout::parse(arena.layout) {
+            errors.push(format!("{owner}: {e}"));
+        }
+    }
+
     // Every biome needs at least one normal monster on every floor it can appear on.
     for biome in biomes.iter().filter(|b| !b.arena_only) {
         let last = biome.max_depth.unwrap_or(TOTAL_FLOORS).min(TOTAL_FLOORS);
@@ -201,7 +227,26 @@ pub fn validate_content(world: &World) -> Vec<String> {
         }
     }
 
+    for appearance in appearances.iter() {
+        let owner = format!("appearance of {} for {}", appearance.item, appearance.race);
+        match items.get(appearance.item).map(|def| &def.kind) {
+            Some(ItemKind::Armor(_) | ItemKind::Backpack { .. }) => {}
+            Some(_) => errors.push(format!("{owner}: only armor and backpacks are worn")),
+            None => errors.push(format!("{owner}: unknown item")),
+        }
+        if !races.contains(appearance.race) {
+            errors.push(format!("{owner}: unknown race"));
+        }
+        check_model(&owner, appearance.model, &mut errors);
+    }
+
     for character in characters.iter() {
+        if !races.contains(character.race) {
+            errors.push(format!(
+                "character {}: unknown race {}",
+                character.id, character.race
+            ));
+        }
         check_model(
             &format!("character {}", character.id),
             character.model,
@@ -218,14 +263,18 @@ pub fn validate_content(world: &World) -> Vec<String> {
 fn check_requirements(
     owner: &str,
     requirements: &[Requirement],
-    skills: &Registry<SkillDef>,
+    (skills, races): (&Registry<SkillDef>, &Registry<RaceDef>),
     errors: &mut Vec<String>,
 ) {
     for requirement in requirements {
-        if let Requirement::Skill(skill, _) = requirement
-            && !skills.contains(*skill)
-        {
-            errors.push(format!("{owner}: requires unknown skill {skill}"));
+        match *requirement {
+            Requirement::Skill(skill, _) if !skills.contains(skill) => {
+                errors.push(format!("{owner}: requires unknown skill {skill}"));
+            }
+            Requirement::Race(race) if !races.contains(race) => {
+                errors.push(format!("{owner}: requires unknown race {race}"));
+            }
+            _ => {}
         }
     }
 }

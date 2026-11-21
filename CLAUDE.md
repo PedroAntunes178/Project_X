@@ -60,13 +60,13 @@ Rules everyone follows:
 ## Ownership
 | Task | Module | Content file(s) |
 |---|---|---|
-| 1 Camera + player | `camera/`, `player/` | `content/characters.rs` |
+| 1 Camera + player | `camera/`, `player/` | `content/characters.rs`, `content/races.rs` |
 | 2 Floor layout | `world_gen/` | `content/biomes.rs` |
 | 3 Foraging | `foraging/` | `content/gatherables.rs` (new) |
 | 4 Inventory + equipment | `inventory/` | armor and backpacks sections of `content/items.rs` |
 | 5 Progression | `progression/` | `content/skills.rs` |
 | 6 Combat + abilities | `combat/` | weapons section of `content/items.rs` |
-| 7 Enemies + bosses | `enemies/` | `content/monsters.rs` |
+| 7 Enemies + bosses | `enemies/` | `content/monsters.rs`, `content/arenas.rs`, `assets/arenas/` |
 | 8 Crafting | `crafting/` | `content/food.rs` (new), Rune Ink and Spoiled Brew in `content/items.rs`, cauldron/campfire models in `content/stations.rs` |
 | 9 UI | `ui/` | — |
 | 10 Runes + abilities | `runes/` | `content/abilities.rs`, runes section of `content/items.rs`, rune desk/stone models in `content/stations.rs` |
@@ -78,7 +78,7 @@ Rules everyone follows:
 | 16 Chests + keys + loot | `chests/` | keys section of `content/items.rs` |
 | 17 Effects + consumables | `effects/` | `content/statuses.rs`, potions/tools sections of `content/items.rs` |
 | 18 Terrain meshing | `terrain/`, `tools/blender/` | terrain block sets in `assets/models/terrain_*` |
-| 19 Procedural animation | `animation/` | — (rigs and motion profiles live in each content file) |
+| 19 Procedural animation + equipment visuals | `animation/` | `content/appearances.rs` (rigs and motion profiles live in each content file) |
 
 New content files must be added to `src/content/mod.rs`; that one-line change is allowed.
 

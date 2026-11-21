@@ -13,6 +13,12 @@ Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with
   their boss floor's biome. Placeholders exist (Moss Hare, Moss Crawler, Frost Wisp, Rat King,
   Stone Warden): replace or extend them. Validation requires at least one normal monster in
   every biome on every floor it can appear on.
+- **Boss arenas:** every boss needs a hand-designed arena in `assets/arenas/<boss>.txt`, registered
+  in `src/content/arenas.rs` (format in `src/core/arena.rs`; the Stone Warden's exists). Design
+  the arena for the boss's moves: cover, pillars, high ground, liquids. Validation checks it.
+- **Mini-bosses** don't get a floor of their own: the plan puts them on normal floors whose biome
+  they live in, and world_gen spawns them among the other monsters. Give each a habitat in the
+  biomes where it should appear.
 - On `FloorGenerated`, spawn every `SpawnKind::Monster`: `Model`, `Faction`, `Health`/`Level`
   scaled with `difficulty::monster_level`/`monster_stat_scale`, `Weapon(def.attack)`,
   `MoveSpeed`, `StatusEffects`, `DespawnOnExit(AppState::InRun)`.

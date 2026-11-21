@@ -35,7 +35,7 @@ pub enum FloorKind {
     Normal,
     /// Safe zone and save point. Uses the biome of the floor below it.
     City,
-    MiniBoss,
+    /// A hand-designed arena (see `ArenaDef`) reached through a procedural approach.
     Boss,
 }
 
@@ -45,11 +45,14 @@ pub struct FloorPlan {
     pub kind: FloorKind,
     /// `None` only for the hub (or if no biomes are registered).
     pub biome: Option<BiomeId>,
-    /// The boss or mini-boss of this floor.
+    /// The boss of a boss floor.
     pub boss: Option<MonsterId>,
     /// 0 for the first boss of the run, 1 for the second... Bosses pick their moveset from it.
-    /// Mini-bosses have their own count.
     pub boss_slot: Option<u32>,
+    /// A mini-boss living somewhere on this (otherwise normal) floor, among the other monsters.
+    pub mini_boss: Option<MonsterId>,
+    /// Counts mini-bosses like `boss_slot` counts bosses.
+    pub mini_boss_slot: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Reflect, Serialize, Deserialize)]
@@ -85,13 +88,13 @@ pub type BossCandidate<'a> = (MonsterId, &'a [Habitat]);
 /// - `bosses` / `mini_bosses`: candidates with their habitats. No repeats until the pool runs out.
 ///
 /// Steps:
-/// 1. Floor kinds (cities, mini-bosses, bosses).
-/// 2. Bosses, then mini-bosses, each with a biome from its habitats (neutral arena if none fits).
-///    A mini-boss right next to a boss prefers the boss's biome.
+/// 1. Floor kinds (cities, bosses) and which normal floors host a mini-boss.
+/// 2. Bosses, each with a biome from its habitats (neutral arena if none fits).
 /// 3. Foreshadowing: each boss biome grows *backwards* into the floors before it, so the boss
 ///    floor ends a 2-3 floor streak instead of being an island.
 /// 4. The remaining floors get biome streaks (1-3 floors, depth limits respected).
 /// 5. Cities take the biome of the floor below them.
+/// 6. Mini-bosses: each host floor gets one that lives in its biome, or none if none does.
 pub fn generate_plan(
     rng: &RunRng,
     total_floors: u32,
@@ -106,6 +109,7 @@ pub fn generate_plan(
     let mut kinds = vec![FloorKind::Normal; n + 1];
     kinds[0] = FloorKind::Hub;
     kinds[n] = FloorKind::Boss;
+    let mut mini_boss_floors = Vec::new();
     let mut base = 0;
     while base < total_floors {
         let city = base + CITY_OFFSET;
@@ -118,10 +122,13 @@ pub fn generate_plan(
             }
         };
         place(city, FloorKind::City);
-        place(mini_boss, FloorKind::MiniBoss);
         // The group of 10 that contains the final floor uses the final boss instead.
         if base + BOSS_OFFSET < total_floors {
             place(boss, FloorKind::Boss);
+        }
+        if (1..total_floors).contains(&mini_boss) && kinds[mini_boss as usize] == FloorKind::Normal
+        {
+            mini_boss_floors.push(mini_boss);
         }
         base += PATTERN_LENGTH;
     }
@@ -140,58 +147,33 @@ pub fn generate_plan(
         .collect();
     let mut biome_of: Vec<Option<BiomeId>> = vec![None; n + 1];
 
-    // 2. Bosses first, then mini-bosses (which may prefer a neighbouring boss's biome).
+    // 2. Bosses, each taking a biome from its habitats.
     let mut boss_of: Vec<Option<MonsterId>> = vec![None; n + 1];
-    for (kind, candidates) in [
-        (FloorKind::Boss, bosses),
-        (FloorKind::MiniBoss, mini_bosses),
-    ] {
-        let mut pool = Pool::new(candidates);
-        for (i, &depth) in order.iter().enumerate() {
-            if kinds[depth as usize] != kind {
-                continue;
-            }
-            let neighbours: Vec<BiomeId> = [i.checked_sub(1), Some(i + 1)]
-                .into_iter()
-                .flatten()
-                .filter_map(|j| order.get(j).and_then(|&d| biome_of[d as usize]))
-                .collect();
-            let fits = |habitats: &[Habitat]| {
-                habitats
-                    .iter()
-                    .any(|h| h.from_depth <= depth && allows(h.biome, depth))
-            };
-            let prefers = |habitats: &[Habitat]| {
-                habitats.iter().any(|h| {
-                    h.from_depth <= depth && allows(h.biome, depth) && neighbours.contains(&h.biome)
-                })
-            };
-            let Some((id, habitats)) = pool.take(&mut rng, prefers, fits) else {
-                continue;
-            };
-            boss_of[depth as usize] = Some(id);
-
-            let options: Vec<Habitat> = habitats
-                .iter()
-                .copied()
-                .filter(|h| h.from_depth <= depth && allows(h.biome, depth))
-                .collect();
-            let preferred: Vec<Habitat> = options
-                .iter()
-                .copied()
-                .filter(|h| neighbours.contains(&h.biome))
-                .collect();
-            let options = if preferred.is_empty() {
-                options
-            } else {
-                preferred
-            };
-            biome_of[depth as usize] = if options.is_empty() {
-                arena.or_else(|| pick_biome(&mut rng, &regular, depth, &[]))
-            } else {
-                Some(pick_weighted(&mut rng, &options, |h| h.weight).biome)
-            };
+    let mut pool = Pool::new(bosses);
+    for &depth in &order {
+        if kinds[depth as usize] != FloorKind::Boss {
+            continue;
         }
+        let fits = |habitats: &[Habitat]| {
+            habitats
+                .iter()
+                .any(|h| h.from_depth <= depth && allows(h.biome, depth))
+        };
+        // If no boss fits, any boss will do: it fights in the neutral arena.
+        let Some((id, habitats)) = pool.take(&mut rng, fits, true) else {
+            continue;
+        };
+        boss_of[depth as usize] = Some(id);
+        let options: Vec<Habitat> = habitats
+            .iter()
+            .copied()
+            .filter(|h| h.from_depth <= depth && allows(h.biome, depth))
+            .collect();
+        biome_of[depth as usize] = if options.is_empty() {
+            arena.or_else(|| pick_biome(&mut rng, &regular, depth, &[]))
+        } else {
+            Some(pick_weighted(&mut rng, &options, |h| h.weight).biome)
+        };
     }
 
     // Length of the streak floor `order[i]` would be part of if it had `biome`
@@ -217,7 +199,7 @@ pub fn generate_plan(
         // 3. Foreshadowing: grow each boss biome backwards into a 2-3 floor streak, without ever
         //    joining another stretch into a streak longer than the maximum.
         for (i, &depth) in order.iter().enumerate() {
-            if !matches!(kinds[depth as usize], FloorKind::Boss | FloorKind::MiniBoss) {
+            if kinds[depth as usize] != FloorKind::Boss {
                 continue;
             }
             let Some(biome) = biome_of[depth as usize].filter(|&b| Some(b) != arena) else {
@@ -297,28 +279,44 @@ pub fn generate_plan(
         }
     }
 
-    // Boss slots count bosses (and mini-bosses) separately, from the top down.
+    // 6. Mini-bosses live on normal floors, so they must fit the biome those floors already have.
+    //    No fitting mini-boss means no mini-boss on that floor (no mermaids in volcanoes).
+    let mut mini_boss_of: Vec<Option<MonsterId>> = vec![None; n + 1];
+    let mut pool = Pool::new(mini_bosses);
+    for &depth in &mini_boss_floors {
+        let Some(biome) = biome_of[depth as usize] else {
+            continue;
+        };
+        let lives_here = |habitats: &[Habitat]| {
+            habitats
+                .iter()
+                .any(|h| h.biome == biome && h.from_depth <= depth)
+        };
+        mini_boss_of[depth as usize] = pool.take(&mut rng, lives_here, false).map(|(id, _)| id);
+    }
+
+    // Slots count bosses and mini-bosses separately, from the top down.
     let (mut boss_slot, mut mini_boss_slot) = (0, 0);
     let floors = (0..=total_floors)
         .map(|depth| {
             let kind = kinds[depth as usize];
-            let slot = match kind {
-                FloorKind::Boss => {
-                    boss_slot += 1;
-                    Some(boss_slot - 1)
-                }
-                FloorKind::MiniBoss => {
-                    mini_boss_slot += 1;
-                    Some(mini_boss_slot - 1)
-                }
-                _ => None,
+            let next_slot = |counter: &mut u32| {
+                *counter += 1;
+                Some(*counter - 1)
             };
+            let boss_slot = (kind == FloorKind::Boss)
+                .then(|| next_slot(&mut boss_slot))
+                .flatten();
+            let mini_boss = mini_boss_of[depth as usize];
+            let mini_boss_slot = mini_boss.and_then(|_| next_slot(&mut mini_boss_slot));
             FloorPlan {
                 depth,
                 kind,
                 biome: biome_of[depth as usize],
                 boss: boss_of[depth as usize],
-                boss_slot: slot,
+                boss_slot,
+                mini_boss,
+                mini_boss_slot,
             }
         })
         .collect();
@@ -379,13 +377,13 @@ impl<'a> Pool<'a> {
         }
     }
 
-    /// Picks, in order of preference: an unused `preferred` one, an unused `fits` one,
-    /// a used `fits` one (repeat), any unused one (the floor then uses the neutral arena).
+    /// Picks, in order of preference: an unused one that `fits`, a used one that `fits` (a
+    /// repeat), and, only if `allow_any`, any unused one (a boss then uses the neutral arena).
     fn take(
         &mut self,
         rng: &mut impl rand::Rng,
-        preferred: impl Fn(&[Habitat]) -> bool,
         fits: impl Fn(&[Habitat]) -> bool,
+        allow_any: bool,
     ) -> Option<BossCandidate<'a>> {
         if self.source.is_empty() {
             return None;
@@ -393,18 +391,18 @@ impl<'a> Pool<'a> {
         if self.remaining.is_empty() {
             self.remaining = self.source.to_vec();
         }
-        let pick_from = |list: &[BossCandidate<'a>], test: &dyn Fn(&[Habitat]) -> bool| {
+        let fitting = |list: &[BossCandidate<'a>]| {
             list.iter()
                 .copied()
-                .filter(|c| test(c.1))
+                .filter(|c| fits(c.1))
                 .collect::<Vec<_>>()
         };
-        let tiers = [
-            pick_from(&self.remaining, &preferred),
-            pick_from(&self.remaining, &fits),
-            pick_from(self.source, &fits),
-            self.remaining.clone(),
-        ];
+        let any = if allow_any {
+            self.remaining.clone()
+        } else {
+            Vec::new()
+        };
+        let tiers = [fitting(&self.remaining), fitting(self.source), any];
         let tier = tiers.into_iter().find(|t| !t.is_empty())?;
         let chosen = tier[rng.random_range(0..tier.len())];
         self.remaining.retain(|c| c.0 != chosen.0);
@@ -432,7 +430,6 @@ pub fn validate_plan(plan: &TowerPlan) -> Result<(), String> {
         let ok = match floor.kind {
             FloorKind::Hub => depth == 0,
             FloorKind::City => depth > 0 && offset == CITY_OFFSET,
-            FloorKind::MiniBoss => depth > 0 && (6..=8).contains(&offset),
             FloorKind::Boss => {
                 depth == total
                     || (depth > 0
@@ -442,6 +439,11 @@ pub fn validate_plan(plan: &TowerPlan) -> Result<(), String> {
         };
         if !ok {
             return Err(format!("floor {depth} can't be {:?}", floor.kind));
+        }
+        if floor.mini_boss.is_some()
+            && (floor.kind != FloorKind::Normal || !(6..=8).contains(&offset))
+        {
+            return Err(format!("floor {depth} can't host a mini-boss"));
         }
     }
     if plan.floors[total as usize].kind != FloorKind::Boss {
@@ -454,6 +456,8 @@ pub fn validate_plan(plan: &TowerPlan) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    use crate::core::biomes::Barrier;
+
     fn biome(id: &'static str, min_depth: u32, max_depth: Option<u32>) -> BiomeDef {
         BiomeDef {
             id: BiomeId(id),
@@ -464,6 +468,7 @@ mod tests {
             floor_color: Color::WHITE,
             wall_color: Color::BLACK,
             block_set: "",
+            barrier: Barrier::River,
             arena_only: false,
         }
     }
@@ -530,7 +535,7 @@ mod tests {
                 let mut run = 0;
                 for (i, floor) in floors.iter().enumerate() {
                     let id = floor.biome.expect("every floor below the hub has a biome");
-                    let is_boss = matches!(floor.kind, FloorKind::Boss | FloorKind::MiniBoss);
+                    let is_boss = floor.kind == FloorKind::Boss;
                     assert_eq!(floor.boss.is_some(), is_boss);
                     if id == arena.id {
                         assert!(is_boss, "seed {seed}: arena on a normal floor");
@@ -548,15 +553,20 @@ mod tests {
                         );
                     }
                     if let Some(boss) = floor.boss.filter(|_| id != arena.id) {
-                        let habitats = BOSSES
-                            .iter()
-                            .chain(&MINI_BOSSES)
-                            .find(|c| c.0 == boss)
-                            .unwrap()
-                            .1;
+                        let habitats = BOSSES.iter().find(|c| c.0 == boss).unwrap().1;
                         assert!(
                             habitats.iter().any(|h| h.biome == id),
                             "seed {seed}: {boss:?} outside its habitat"
+                        );
+                    }
+                    // Mini-bosses never pick the biome: they must live in the one the floor has.
+                    if let Some(mini_boss) = floor.mini_boss {
+                        let habitats = MINI_BOSSES.iter().find(|c| c.0 == mini_boss).unwrap().1;
+                        assert!(
+                            habitats
+                                .iter()
+                                .any(|h| h.biome == id && h.from_depth <= floor.depth),
+                            "seed {seed}: {mini_boss:?} outside its habitat"
                         );
                     }
 
@@ -628,6 +638,32 @@ mod tests {
             plan.floors[1..10]
                 .iter()
                 .all(|f| f.biome == Some(forest.id))
+        );
+    }
+
+    #[test]
+    fn mini_bosses_share_normal_floors_or_are_skipped() {
+        let forest = biome("forest", 1, None);
+        let caves = biome("caves", 1, None);
+        let biomes = [&forest, &caves];
+        let only_caves = [(MonsterId("y"), CAVES)];
+        let (mut hosted, mut skipped) = (0, 0);
+        for seed in 0..300 {
+            let plan = generate_plan(&RunRng::new(seed), 20, &biomes, &BOSSES, &only_caves);
+            for floor in &plan.floors {
+                if floor.mini_boss.is_some() {
+                    assert_eq!(floor.kind, FloorKind::Normal);
+                    assert_eq!(floor.biome, Some(caves.id), "seed {seed}");
+                    hosted += 1;
+                }
+            }
+            // Up to two host floors per 20 floors; forest floors skip the cave mini-boss.
+            let hosts = plan.floors.iter().filter(|f| f.mini_boss.is_some()).count();
+            skipped += 2 - hosts.min(2);
+        }
+        assert!(
+            hosted > 0 && skipped > 0,
+            "both cases happen ({hosted} hosted, {skipped} skipped)"
         );
     }
 
