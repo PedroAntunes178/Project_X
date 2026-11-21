@@ -1,5 +1,16 @@
 //! Shared contracts used by every other module: states, IDs and content registries,
-//! components, messages, the tower plan, the floor grid, RNG and difficulty formulas.
+//! components, messages, the tower plan, the floor grid, RNG and difficulty formulas,
+//! plus shared maths for animation (second-order motion, IK) and safety nets.
+//!
+//! ## Two clocks
+//! - **Gameplay** (movement, combat, AI, statuses) runs in `FixedUpdate`, `GAMEPLAY_HZ` times
+//!   per (game) second, whatever the frame rate. Hitches are caught up in equal steps, so a slow
+//!   frame can't make an attack land twice or a monster skip through a wall. It's also how
+//!   co-op will stay in sync.
+//! - **Visuals** (animation, camera, UI) run in `Update` every frame and smooth over the fixed
+//!   steps with `motion::SecondOrder`.
+//!
+//! Both follow virtual time, so pausing/freezing stops gameplay and animation alike.
 //!
 //! Other modules should only *use* this module. Changing it affects everyone,
 //! so propose changes instead of editing it from a feature task.
@@ -10,13 +21,17 @@ pub mod components;
 pub mod difficulty;
 pub mod grid;
 pub mod ids;
+pub mod ik;
 pub mod items;
 pub mod memory;
 pub mod messages;
 pub mod models;
 pub mod monsters;
+pub mod motion;
 pub mod registry;
+pub mod rigs;
 pub mod rng;
+pub mod sanity;
 pub mod settings;
 pub mod skills;
 pub mod states;
@@ -45,11 +60,15 @@ use states::{AppState, GameMode, PauseMenuOpen, PauseState, RunState};
 use status::StatusDef;
 use tower::{TOTAL_FLOORS, generate_plan, validate_plan};
 
+/// Gameplay ticks per second (see "Two clocks" above).
+pub const GAMEPLAY_HZ: f64 = 60.0;
+
 pub struct CorePlugin;
 
 impl Plugin for CorePlugin {
     fn build(&self, app: &mut App) {
-        app.init_state::<AppState>()
+        app.insert_resource(Time::<Fixed>::from_hz(GAMEPLAY_HZ))
+            .init_state::<AppState>()
             .add_sub_state::<PauseState>()
             .init_resource::<Settings>()
             .init_resource::<GameMode>()
@@ -66,6 +85,8 @@ impl Plugin for CorePlugin {
             .init_resource::<Registry<ModelDef>>()
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()
+            .add_message::<AttackStarted>()
+            .add_message::<Teleported>()
             .add_message::<UseAbilityIntent>()
             .add_message::<InteractIntent>()
             .add_message::<UseItemIntent>()
@@ -103,6 +124,7 @@ impl Plugin for CorePlugin {
                     .run_if(in_state(AppState::InRun)),
             )
             .add_systems(Update, tick_run_time.run_if(in_state(PauseState::Running)))
+            .add_systems(Last, sanity::repair_broken_transforms)
             // Leaving a run (e.g. "save & quit" from the pause menu) must not leave time paused.
             .add_systems(
                 OnExit(AppState::InRun),

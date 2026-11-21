@@ -6,6 +6,7 @@ use crate::core::ids::{CharacterId, ModelId};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::monsters::CharacterDef;
 use crate::core::registry::RegisterContent;
+use crate::core::rigs::{MotionProfile, RigTemplate};
 
 pub const WANDERER: CharacterId = CharacterId("wanderer");
 
@@ -18,6 +19,7 @@ pub fn register(app: &mut App) {
         },
         color: Color::srgb(0.2, 0.45, 0.8),
         gltf: Some("models/human.glb"),
+        rig: RigTemplate::Biped,
     })
     .register_content(CharacterDef {
         id: WANDERER,
@@ -25,6 +27,7 @@ pub fn register(app: &mut App) {
         description: "A climber with nothing but curiosity and a long way down.",
         max_health: 100.0,
         move_speed: 4.0,
+        motion: MotionProfile::DEFAULT,
         starting_stats: [10; 5],
         model: ModelId("wanderer"),
     });

@@ -159,6 +159,9 @@ pub struct FloorGrid {
     diagonals: Vec<Vec<Diagonal>>,
     #[reflect(ignore)]
     buckets: HashMap<(i32, i32), Vec<PointId>>,
+    /// Quads touching each point (indices into `quads`), for `ground_height`.
+    #[reflect(ignore)]
+    point_quads: Vec<Vec<u32>>,
 }
 
 impl FloorGrid {
@@ -210,6 +213,7 @@ impl FloorGrid {
             spawns: Vec::new(),
             diagonals: Vec::new(),
             buckets: HashMap::new(),
+            point_quads: Vec::new(),
         };
         grid.finish();
         grid
@@ -230,6 +234,12 @@ impl FloorGrid {
                 let (from, to) = (quad[i], quad[(i + 2) % 4]);
                 let sides = [quad[(i + 1) % 4], quad[(i + 3) % 4]];
                 self.diagonals[from.index()].push(Diagonal { to, sides });
+            }
+        }
+        self.point_quads = vec![Vec::new(); self.points.len()];
+        for (q, quad) in self.quads.iter().enumerate() {
+            for corner in quad {
+                self.point_quads[corner.index()].push(q as u32);
             }
         }
         self.buckets.clear();
@@ -289,6 +299,54 @@ impl FloorGrid {
                 let db = self.point(*b).pos.distance_squared(target);
                 da.total_cmp(&db)
             })
+    }
+
+    /// Height of the ground surface (world y) at any position on the floor, for things that
+    /// must touch the ground between points: IK feet, dropped loot, projectiles hitting the floor.
+    ///
+    /// It matches how the terrain is built: inside a quad, ramps slope smoothly (bilinear, the
+    /// same mapping the terrain blocks are bent with); where corners are on different levels
+    /// without a ramp (a cliff), the height steps at the quad's middle, like the dual-grid
+    /// blocks. Just outside the quads it uses the nearest point's height. `None` means there is
+    /// no floor near this position at all (off the island, over the abyss).
+    pub fn ground_height(&self, world: Vec3) -> Option<f32> {
+        let target = Vec2::new(world.x, world.z);
+        let nearest = self.nearest_point(world)?;
+        let height_of = |id: PointId| self.point(id).height as f32 * LAYER_HEIGHT;
+
+        // The quad under the position is almost always one touching the nearest point;
+        // otherwise look at the quads of its neighbours.
+        let candidates = self.point_quads[nearest.index()].iter().chain(
+            self.neighbors[nearest.index()]
+                .iter()
+                .flat_map(|n| &self.point_quads[n.index()]),
+        );
+        for &q in candidates {
+            let quad = self.quads[q as usize];
+            let corners = quad.map(|id| self.point(id).pos);
+            let Some(uv) = inverse_bilinear(target, corners) else {
+                continue;
+            };
+            let h = quad.map(height_of);
+            let has_ramp = quad.iter().any(|&id| self.terrain(id) == Terrain::Ramp);
+            let flat = h.iter().all(|&y| y == h[0]);
+            let y = if flat || has_ramp {
+                let bottom = h[0] + (h[1] - h[0]) * uv.x;
+                let top = h[3] + (h[2] - h[3]) * uv.x;
+                bottom + (top - bottom) * uv.y
+            } else {
+                // Cliff: the height of the corner whose quarter of the quad we're in.
+                let corner = match (uv.x >= 0.5, uv.y >= 0.5) {
+                    (false, false) => 0,
+                    (true, false) => 1,
+                    (true, true) => 2,
+                    (false, true) => 3,
+                };
+                h[corner]
+            };
+            return Some(y);
+        }
+        Some(height_of(nearest))
     }
 
     /// Ids of all points with this terrain.
@@ -403,6 +461,56 @@ impl FloorGrid {
 }
 
 /// Lookup cell for `nearest_point`.
+/// Where `p` lies inside the quad `corners` (in block order 0..3), as `(u, v)` in `0..=1`:
+/// the inverse of bilinear mapping `corner0 → (0,0)`, `1 → (1,0)`, `2 → (1,1)`, `3 → (0,1)`.
+/// `None` if `p` is outside the quad. (Inigo Quilez's closed-form inverse bilinear.)
+fn inverse_bilinear(p: Vec2, corners: [Vec2; 4]) -> Option<Vec2> {
+    let [a, b, c, d] = corners;
+    let cross = |u: Vec2, v: Vec2| u.x * v.y - u.y * v.x;
+    let (e, f, g, h) = (b - a, d - a, a - b + c - d, p - a);
+    let k2 = cross(g, f);
+    let k1 = cross(e, f) + cross(h, g);
+    let k0 = cross(h, e);
+
+    // u from v, using whichever axis divides safely.
+    let u_for = |v: f32| {
+        let (dx, dy) = (e.x + g.x * v, e.y + g.y * v);
+        if dx.abs() > dy.abs() {
+            (h.x - f.x * v) / dx
+        } else {
+            (h.y - f.y * v) / dy
+        }
+    };
+    const EPS: f32 = 1e-4;
+    let inside = |uv: Vec2| {
+        uv.is_finite()
+            && uv.cmpge(Vec2::splat(-EPS)).all()
+            && uv.cmple(Vec2::splat(1.0 + EPS)).all()
+    };
+
+    let candidates = if k2.abs() < 1e-6 {
+        // Edges are parallel (e.g. a parallelogram): the equation is linear in v.
+        if k1.abs() < 1e-9 {
+            return None;
+        }
+        let v = -k0 / k1;
+        [Vec2::new(u_for(v), v), Vec2::NAN]
+    } else {
+        let w = k1 * k1 - 4.0 * k0 * k2;
+        if w < 0.0 {
+            return None;
+        }
+        let w = w.sqrt();
+        let v1 = (-k1 - w) / (2.0 * k2);
+        let v2 = (-k1 + w) / (2.0 * k2);
+        [Vec2::new(u_for(v1), v1), Vec2::new(u_for(v2), v2)]
+    };
+    candidates
+        .into_iter()
+        .find(|&uv| inside(uv))
+        .map(|uv| uv.clamp(Vec2::ZERO, Vec2::ONE))
+}
+
 fn bucket(pos: Vec2) -> (i32, i32) {
     (
         (pos.x / POINT_SPACING).floor() as i32,
@@ -524,6 +632,61 @@ pub struct FloorGenerator(pub FloorGeneratorFn);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inverse_bilinear_round_trips_on_distorted_quads() {
+        let corners = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(2.3, -0.4),
+            Vec2::new(2.0, 1.9),
+            Vec2::new(-0.3, 2.2),
+        ];
+        let forward = |uv: Vec2| {
+            let bottom = corners[0].lerp(corners[1], uv.x);
+            let top = corners[3].lerp(corners[2], uv.x);
+            bottom.lerp(top, uv.y)
+        };
+        for (u, v) in [(0.1, 0.2), (0.5, 0.5), (0.9, 0.3), (0.0, 1.0), (0.77, 0.95)] {
+            let uv = inverse_bilinear(forward(Vec2::new(u, v)), corners).unwrap();
+            assert!(uv.distance(Vec2::new(u, v)) < 1e-3, "{u},{v} -> {uv}");
+        }
+        assert!(inverse_bilinear(Vec2::new(5.0, 5.0), corners).is_none());
+    }
+
+    #[test]
+    fn ground_height_follows_ramps_and_steps_at_cliffs() {
+        // A 2×2 lattice (one quad): left column level 0, right column level 1.
+        let mut g = FloorGrid::lattice(1, 2, 2);
+        for id in g.ids().collect::<Vec<_>>() {
+            g.point_mut(id).terrain = Terrain::Ground;
+        }
+        let right = [
+            FloorGrid::lattice_id(2, 1, 0),
+            FloorGrid::lattice_id(2, 1, 1),
+        ];
+        for id in right {
+            g.point_mut(id).height = 1;
+        }
+        g.finish();
+        let left_x = g.point(FloorGrid::lattice_id(2, 0, 0)).pos.x;
+        let right_x = g.point(right[0]).pos.x;
+        let at = |t: f32| Vec3::new(left_x + (right_x - left_x) * t, 0.0, 0.0);
+
+        // Cliff: steps in the middle.
+        assert_eq!(g.ground_height(at(0.25)), Some(0.0));
+        assert_eq!(g.ground_height(at(0.75)), Some(LAYER_HEIGHT));
+
+        // Ramp: slopes smoothly.
+        g.point_mut(right[0]).terrain = Terrain::Ramp;
+        g.finish();
+        let mid = g.ground_height(at(0.5)).unwrap();
+        assert!((mid - LAYER_HEIGHT / 2.0).abs() < 1e-3, "{mid}");
+        assert_eq!(
+            g.ground_height(Vec3::new(500.0, 0.0, 500.0)),
+            None,
+            "far off the island"
+        );
+    }
 
     /// Builds a lattice floor from ASCII art: ` ` void, `#` wall, `.` ground, `/` ramp,
     /// `S` secret wall, `D` locked door, `>` stairs, `@` player start, `k` iron key (on ground).

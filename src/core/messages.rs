@@ -47,6 +47,24 @@ pub enum AbilitySlot {
     Armor(u8),
 }
 
+/// An attack *begins* (fact, sent by combat for players and monsters alike). The hit lands
+/// `windup_secs` later. The `animation` module uses it for the windup and swing.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct AttackStarted {
+    pub attacker: Entity,
+    /// Where the attack is aimed (world position).
+    pub aim: Vec3,
+    pub windup_secs: f32,
+}
+
+/// `entity` was moved discontinuously (spawned, changed floor, Returning Feather...).
+/// Smoothed visuals (animation springs, the camera) snap instead of swinging across the map.
+/// Whoever teleports an entity sends this.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct Teleported {
+    pub entity: Entity,
+}
+
 /// Cast the spell inscribed in `slot`, aimed at `target`.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct UseAbilityIntent {

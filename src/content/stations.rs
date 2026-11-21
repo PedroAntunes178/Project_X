@@ -10,6 +10,7 @@ use crate::core::grid::{StationKind, StationQuality};
 use crate::core::ids::ModelId;
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
+use crate::core::rigs::RigTemplate;
 
 pub const CAULDRON: ModelId = ModelId("cauldron");
 pub const ABANDONED_CAULDRON: ModelId = ModelId("abandoned_cauldron");
@@ -38,6 +39,7 @@ pub fn register(app: &mut App) {
         shape: cauldron_shape,
         color: Color::srgb(0.25, 0.25, 0.28),
         gltf: Some("models/cauldron.glb"),
+        rig: RigTemplate::Single,
     })
     // Same model for now; a weathered variant can replace it later.
     .register_content(ModelDef {
@@ -45,6 +47,7 @@ pub fn register(app: &mut App) {
         shape: cauldron_shape,
         color: Color::srgb(0.3, 0.28, 0.25),
         gltf: Some("models/cauldron.glb"),
+        rig: RigTemplate::Single,
     })
     .register_content(ModelDef {
         id: CAMPFIRE,
@@ -54,6 +57,7 @@ pub fn register(app: &mut App) {
         },
         color: Color::srgb(0.9, 0.45, 0.1),
         gltf: None,
+        rig: RigTemplate::Single,
     })
     .register_content(ModelDef {
         id: RUNE_DESK,
@@ -62,6 +66,7 @@ pub fn register(app: &mut App) {
         },
         color: Color::srgb(0.4, 0.3, 0.2),
         gltf: None,
+        rig: RigTemplate::Single,
     })
     .register_content(ModelDef {
         id: RUNE_STONE,
@@ -70,6 +75,7 @@ pub fn register(app: &mut App) {
         },
         color: Color::srgb(0.45, 0.47, 0.5),
         gltf: None,
+        rig: RigTemplate::Single,
     });
 }
 

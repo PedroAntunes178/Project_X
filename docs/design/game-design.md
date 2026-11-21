@@ -220,6 +220,28 @@ primitive now and a Blender glTF (`ModelDef::gltf`) when one exists.
 Conventions: 1 unit = 1 m, Y up, origin at the feet; held items (weapons) have their origin at
 the grip. Characters expose `HandRightSocket` / `HandLeftSocket` nodes for held items.
 `cargo run --example model_viewer` shows every registered model side by side.
+Models are built from **rigid parts** named after a rig template (see `rigs.md`).
+
+## Animation (procedural, driven by maths)
+- **No animation clips.** Parts move procedurally, from what the gameplay is doing (moving,
+  attacking, getting hit, dying).
+- **Second-order dynamics (f, ζ, r):** every moving part follows its target with a small
+  spring-like equation. f = how fast it reacts, ζ = how it settles (bouncy ↔ stiff),
+  r = how it starts (eases in ↔ overshoots ↔ winds up first). Each creature has a
+  **motion profile** (body, head, limbs), so a hare is snappy and the Stone Warden is heavy,
+  just from different numbers.
+- **Inverse kinematics (M1):** feet are planted on the terrain and step when the body moves
+  ahead; legs aim at (one-piece) or bend towards (two-piece, two-bone IK) their foot targets.
+- **Also:** body bob and lean, head turns, arm swings, attack windups and swings, hit jolts,
+  death collapse, chest lids, loot popping out, and the camera follow.
+- **Purely visual:** animation moves the visual parts only, never gameplay positions. It can't
+  affect gameplay, co-op sync or seeds.
+- **Robust by design:** frame-time caps and sub-steps, a stability clamp, snapping on teleports,
+  NaN guards, reach clamps in IK, joint limits, and a maximum distance between a visual and its
+  entity. A global safety net restores any entity whose position becomes invalid and logs it
+  (which also shows up in F9 bug reports).
+- **Two clocks:** gameplay runs at a fixed 60 steps per second (identical on every machine,
+  safe during hitches, ready for co-op); visuals run every frame and smooth over it.
 
 ## Content architecture
 All content is definitions in registries, referred to by small IDs (`ItemId("sword")`). The base

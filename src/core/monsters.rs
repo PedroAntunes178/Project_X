@@ -5,6 +5,7 @@ use super::components::Faction;
 use super::ids::{BiomeId, CharacterId, ItemId, ModelId, MonsterId};
 use super::items::WeaponStats;
 use super::registry::{Definition, Registry};
+use super::rigs::MotionProfile;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MonsterRank {
@@ -31,6 +32,8 @@ pub struct MonsterDef {
     /// `"melee_chaser"`, `"stone_warden"`). Bosses use their own behaviour, which reads the
     /// boss slot (1st boss, 2nd boss...) to pick its moveset.
     pub behavior: &'static str,
+    /// How it moves (animation personality). `MotionProfile::DEFAULT` if nothing special.
+    pub motion: MotionProfile,
     /// Where it lives. Bosses also decide their boss floor's biome from these.
     pub habitats: &'static [Habitat],
     /// Items this monster can drop (the `chests`/loot module decides chances).
@@ -66,6 +69,7 @@ pub struct CharacterDef {
     pub description: &'static str,
     pub max_health: f32,
     pub move_speed: f32,
+    pub motion: MotionProfile,
     /// Starting stat values, indexed by `Stat::index()`.
     pub starting_stats: [u32; 5],
     pub model: ModelId,

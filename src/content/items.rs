@@ -10,6 +10,7 @@ use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::*;
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
+use crate::core::rigs::RigTemplate;
 use crate::core::stats::{Requirement, Stat};
 use crate::core::status::Effect;
 
@@ -84,6 +85,7 @@ fn add_with_gltf(
         shape,
         color,
         gltf,
+        rig: RigTemplate::Single,
     })
     .register_content(def);
 }

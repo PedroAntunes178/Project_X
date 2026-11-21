@@ -29,6 +29,12 @@ Turn the `FloorGrid` resource into the 3D floating island, from each biome's Ble
 - Rebuild on `FloorGenerated`; despawn with the floor.
 - **Demo:** a lattice floor with hand-set heights and terrain, `R` to re-roll variants.
 
+## Ground height
+- The terrain surface must match `FloorGrid::ground_height`: bilinear across a quad on ramps,
+  a step at the quad's middle at cliffs. IK feet, loot and projectiles use that function, so if
+  the blocks put cliff edges elsewhere, feet will float or sink. Add a test or a debug overlay
+  that compares the two.
+
 ## Done when
 Any `FloorGrid` renders as a seamless island with cliffs, ramps, water and props; variants differ
 by seed; the demo runs at a smooth frame rate on a 96×96 floor.

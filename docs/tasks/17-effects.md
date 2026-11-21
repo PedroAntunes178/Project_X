@@ -41,6 +41,9 @@ One system for every buff and debuff, and for using items: drink, eat, throw, us
 - `CoatWeaponIntent`: apply the potion's `coating` effects to the user (e.g. Poisoned Blade,
   5 charges), then write `ItemConsumed`. Potions with an empty `coating` can't be used this way.
 
+## Clocks
+- Status timers and damage over time run in `FixedUpdate`.
+
 ## Done when
 Statuses tick and expire, drinking and throwing apply the right effects and identify potions,
 the feather channel works and can be interrupted.

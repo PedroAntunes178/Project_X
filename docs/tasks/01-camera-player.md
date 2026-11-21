@@ -40,6 +40,15 @@ A character you move by clicking, seen from an isometric camera that follows it.
 - Moving while enemies are near sends `StatXpGained` (Agility); keep it small.
 - The I key (inventory window) belongs to the UI task, not here.
 
+## Clocks, safety and the camera
+- Movement runs in `FixedUpdate`. Write the entity's `Velocity` (zero when standing still).
+  Move along path edges by at most `speed × dt` per step; if an entity ends up off the floor
+  graph, snap it to `nearest_point`.
+- Send `Teleported` whenever you place an entity discontinuously (spawn, floor change, travel).
+- **Camera:** follow and zoom with `core::motion::SecondOrder` (tunable f, ζ, r; start from
+  `MotionParams::SMOOTH`), `reset` on the player's `Teleported`. Camera code runs in `Update`.
+- Input stays in `Update` (it writes intents); the movement it triggers happens in `FixedUpdate`.
+
 ## Done when
 Clicking walks around walls, clicking a dummy enemy sends attack intents, keys send the right
 intents (log them), the camera follows.

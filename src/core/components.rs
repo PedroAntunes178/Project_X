@@ -115,3 +115,8 @@ pub const STATION_HOSTILE_RADIUS: f32 = 8.0;
 /// In single-player, the game freezes while any `ModalWindow` exists; in co-op it doesn't.
 #[derive(Component, Debug, Clone, Copy, Default, Reflect)]
 pub struct ModalWindow;
+
+/// Current movement velocity (world m/s). Written by movement (gameplay, `FixedUpdate`); read
+/// by animation (walk cycles, lean, foot stepping). Zero when standing still.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Reflect)]
+pub struct Velocity(pub Vec3);

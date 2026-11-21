@@ -36,6 +36,12 @@ Rules everyone follows:
 - All gameplay randomness comes from `RunRng` (`for_floor(depth, "label")` / `fork("label")`),
   never `rand::rng()`. Floor layouts must depend only on the seed, never on player actions.
 - All depth-based balance numbers live in `core/difficulty.rs`.
+- **Two clocks:** gameplay (movement, combat, AI, statuses, timers) goes in `FixedUpdate`;
+  visuals (animation, camera, UI) in `Update`. Read intents in `FixedUpdate` as usual (Bevy keeps
+  messages until the fixed step has run).
+- **Visual smoothing** uses `core::motion::SecondOrder` (f, ζ, r), never hand-rolled lerps with
+  raw `dt`. Whoever moves an entity discontinuously (spawn, floor change, travel) sends
+  `Teleported`. Keep everything finite: no unchecked `normalize()`, clamp `acos` inputs.
 - Gameplay systems run only when `in_state(PauseState::Running)`; spawn run entities with
   `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
   `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
@@ -72,6 +78,7 @@ Rules everyone follows:
 | 16 Chests + keys + loot | `chests/` | keys section of `content/items.rs` |
 | 17 Effects + consumables | `effects/` | `content/statuses.rs`, potions/tools sections of `content/items.rs` |
 | 18 Terrain meshing | `terrain/`, `tools/blender/` | terrain block sets in `assets/models/terrain_*` |
+| 19 Procedural animation | `animation/` | — (rigs and motion profiles live in each content file) |
 
 New content files must be added to `src/content/mod.rs`; that one-line change is allowed.
 

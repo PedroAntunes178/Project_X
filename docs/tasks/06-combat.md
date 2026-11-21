@@ -36,6 +36,13 @@ Real-time combat for players and monsters, driven by intents.
   like Poisoned Blade are handled by the effects module from `Attack` hits; combat doesn't need
   to know about them.
 
+## Clocks and animation hooks
+- Combat runs in `FixedUpdate`. Cooldowns use fixed time.
+- Write `AttackStarted { attacker, aim, windup_secs }` when an attack begins (players and
+  monsters), before the hit lands; the animation module plays the windup and swing from it.
+- Projectiles always have a maximum lifetime and range, and despawn when they leave the floor
+  (`FloorGrid::ground_height` returns `None`).
+
 ## Done when
 Both weapons hit, respect cooldowns and factions, kill targets, emit the right messages; a test
 spell can be cast with Q.

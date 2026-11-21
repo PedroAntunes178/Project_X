@@ -160,6 +160,16 @@ pub fn validate_content(world: &World) -> Vec<String> {
         }
     };
     for monster in monsters.iter() {
+        if let Err(e) = monster.motion.validate() {
+            errors.push(format!("monster {}: {e}", monster.id));
+        }
+    }
+    for character in characters.iter() {
+        if let Err(e) = character.motion.validate() {
+            errors.push(format!("character {}: {e}", character.id));
+        }
+    }
+    for monster in monsters.iter() {
         check_habitats(
             &format!("monster {}", monster.id),
             monster.habitats,

@@ -25,5 +25,11 @@ Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with
 - On `EntityDied`: drops via `ItemGained` / `GoldGained` to the killer.
 - **Demo:** an arena with a stand-in player and one of each monster; key to switch boss slot.
 
+## Clocks and motion
+- AI runs in `FixedUpdate`. Give every monster a `MotionProfile` that fits it (the Stone Warden
+  is `HEAVY`, critters `SNAPPY`) and register its model with the right `RigTemplate`
+  (see `docs/design/rigs.md`). Your Blender models (rat, skeleton, slime, golem…) already follow
+  the templates.
+
 ## Done when
 Critters flee, monsters chase and attack, the boss changes phase and plays differently in slot 1.

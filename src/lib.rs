@@ -7,6 +7,7 @@
 //!
 //! Modules never call each other directly; they communicate through `core`.
 
+pub mod animation;
 pub mod art;
 pub mod bug_report;
 pub mod camera;
@@ -52,6 +53,7 @@ impl Plugin for GamePlugin {
             ))
             .add_plugins((
                 ui::UiPlugin,
+                animation::AnimationPlugin,
                 runes::RunesPlugin,
                 persistence::PersistencePlugin,
                 bug_report::BugReportPlugin,
