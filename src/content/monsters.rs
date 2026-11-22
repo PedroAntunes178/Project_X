@@ -142,7 +142,8 @@ pub fn register(app: &mut App) {
             rank: MonsterRank::Critter,
             faction: Faction::Passive,
             base_health: 12.0,
-            move_speed: 4.0,
+            // A bit slower than the player (4.0), so it can be hunted down.
+            move_speed: 3.4,
             // Critters never attack; they still need a weapon for combat's bookkeeping.
             attack: melee(0.0, 1.0, 1.0, 90.0),
             behavior: "wander_flee",
