@@ -238,6 +238,27 @@ pub fn nearest_angle(target: f32, reference: f32) -> f32 {
     reference + (target - reference + PI).rem_euclid(TAU) - PI
 }
 
+/// The rotation that makes a character face `direction` on the ground plane, or `None` if
+/// `direction` has no horizontal part (so we never divide by zero).
+///
+/// Characters face **+Z** in their own space (the glTF convention, see `docs/design/rigs.md`).
+/// Careful: Bevy's `Transform::forward()` / `look_to` use −Z as "forward" (the camera
+/// convention), which would make characters walk backwards. A turn of `θ` around Y moves +Z to
+/// `(sin θ, 0, cos θ)`, so `θ = atan2(x, z)` points +Z along the direction.
+pub fn facing_rotation(direction: Vec3) -> Option<Quat> {
+    let flat = Vec2::new(direction.x, direction.z);
+    if !flat.is_finite() || flat.length_squared() < 1e-10 {
+        return None;
+    }
+    Some(Quat::from_rotation_y(flat.x.atan2(flat.y)))
+}
+
+/// The direction a character faces (its local +Z), on the ground plane.
+pub fn facing_direction(transform: &Transform) -> Vec3 {
+    let facing = transform.rotation * Vec3::Z;
+    Vec3::new(facing.x, 0.0, facing.z).normalize_or_zero()
+}
+
 fn warn_once(message: &str) {
     static WARNED: AtomicBool = AtomicBool::new(false);
     if !WARNED.swap(true, Ordering::Relaxed) {

@@ -19,13 +19,14 @@
 use bevy::prelude::*;
 
 use super::attack::Windup;
-use super::health::Dead;
 use super::rules;
-use crate::core::abilities::{AbilityDef, AbilityKind, Inscription};
+use crate::core::abilities::{AbilityCooldowns, AbilityDef, AbilityKind, Inscription};
+use crate::core::components::Dead;
 use crate::core::components::{Player, Race};
 use crate::core::equipment::ActiveGear;
 use crate::core::ids::{AbilityId, RaceId};
 use crate::core::items::{Equipment, ItemInstance};
+use crate::core::messages::AbilityCast;
 use crate::core::messages::{AbilitySlot, AttackStarted, StatXpGained, UseAbilityIntent};
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
@@ -37,54 +38,6 @@ use crate::progression;
 pub const CAST_SECS: f32 = 0.25;
 /// Magic XP for each cast (players only).
 pub const MAGIC_XP_PER_CAST: f32 = 2.0;
-/// Number of active ability slots: weapon Q, W and armor E, D.
-pub const ACTIVE_SLOT_COUNT: usize = 4;
-
-/// Index of a slot in `AbilityCooldowns` (Q, W, E, D = 0..4), or `None` for a slot number that
-/// doesn't exist (weapons and armor have at most 2 active slots).
-pub fn slot_index(slot: AbilitySlot) -> Option<usize> {
-    match slot {
-        AbilitySlot::Weapon(i) if i < 2 => Some(i as usize),
-        AbilitySlot::Armor(i) if i < 2 => Some(2 + i as usize),
-        _ => None,
-    }
-}
-
-/// Seconds left before each active slot (Q, W, E, D) can be used again.
-///
-/// Cooldowns belong to the *slot*, not the ability, so swapping weapons doesn't reset them.
-/// Combat adds this component to every entity with `Equipment`.
-#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
-pub struct AbilityCooldowns {
-    remaining: [f32; ACTIVE_SLOT_COUNT],
-}
-
-impl AbilityCooldowns {
-    /// Seconds left on `slot` (0 = ready).
-    pub fn remaining(&self, slot: AbilitySlot) -> f32 {
-        slot_index(slot).map_or(0.0, |i| self.remaining[i])
-    }
-
-    pub fn is_ready(&self, slot: AbilitySlot) -> bool {
-        self.remaining(slot) <= 0.0
-    }
-
-    fn start(&mut self, slot: AbilitySlot, seconds: f32) {
-        if let Some(i) = slot_index(slot) {
-            self.remaining[i] = if seconds.is_finite() {
-                seconds.max(0.0)
-            } else {
-                0.0
-            };
-        }
-    }
-
-    fn tick(&mut self, dt: f32) {
-        for remaining in &mut self.remaining {
-            *remaining = (*remaining - dt).max(0.0);
-        }
-    }
-}
 
 /// An ability being cast. When `remaining` reaches 0, combat writes `AbilityCast`.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -93,28 +46,6 @@ pub struct Casting {
     pub slot: AbilitySlot,
     pub target: Vec3,
     pub remaining: f32,
-}
-
-/// A cast finished: the spell behaviour named `behavior` should happen now.
-///
-/// Behaviour systems read this and skip casts that aren't theirs:
-/// ```ignore
-/// fn my_spell(mut casts: MessageReader<AbilityCast>, ...) {
-///     for cast in casts.read().filter(|c| c.behavior == "my_spell") { ... }
-/// }
-/// ```
-#[derive(Message, Debug, Clone, Copy)]
-pub struct AbilityCast {
-    pub caster: Entity,
-    pub ability: AbilityId,
-    /// `AbilityDef::behavior`: the name of the code that implements it.
-    pub behavior: &'static str,
-    pub slot: AbilitySlot,
-    /// Where it was aimed (world position).
-    pub target: Vec3,
-    /// Spell power multiplier: Magic (`progression::spell_power_multiplier`) times the caster's
-    /// damage-dealt statuses. Multiply the spell's damage, healing or potency by it.
-    pub power: f32,
 }
 
 /// What a Q/W/E/D slot can do right now (for casting and for the UI).
@@ -261,7 +192,7 @@ pub(super) fn add_ability_cooldowns(
 pub(super) fn tick_ability_cooldowns(time: Res<Time>, mut cooldowns: Query<&mut AbilityCooldowns>) {
     let dt = time.delta_secs();
     for mut cooldown in &mut cooldowns {
-        if cooldown.remaining.iter().any(|r| *r > 0.0) {
+        if cooldown.any_cooling_down() {
             cooldown.tick(dt);
         }
     }
@@ -406,6 +337,7 @@ pub(super) fn finish_casts(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::abilities::slot_index;
     use crate::core::ids::{ItemId, SkillId};
     use crate::core::stats::Requirement;
 

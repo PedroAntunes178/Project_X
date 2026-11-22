@@ -14,7 +14,7 @@ use rand::RngExt;
 use super::apply::EffectApplier;
 use super::rules;
 use super::{
-    Channeling, ChannelInterrupted, ItemUseRefused, PotionSplash, ThrownPotion, UseRefusal,
+    ChannelInterrupted, Channeling, ItemUseRefused, PotionSplash, ThrownPotion, UseRefusal,
 };
 use crate::content::items::POTION_SPLASH_MODEL;
 use crate::core::components::{Faction, Level, Model};
@@ -79,7 +79,12 @@ fn check_usable<'a>(
 }
 
 /// Writes `ItemUseRefused` and logs it (handy in demos without UI).
-fn refuse(refused: &mut MessageWriter<ItemUseRefused>, user: Entity, item: ItemId, reason: UseRefusal) {
+fn refuse(
+    refused: &mut MessageWriter<ItemUseRefused>,
+    user: Entity,
+    item: ItemId,
+    reason: UseRefusal,
+) {
     info!("{user} can't use {item}: {reason:?}");
     refused.write(ItemUseRefused { user, item, reason });
 }
@@ -372,8 +377,11 @@ pub(super) fn fly_thrown_potions(
                 age_secs: 0.0,
             },
             Model(POTION_SPLASH_MODEL),
-            Transform::from_translation(potion.end)
-                .with_scale(Vec3::new(info.splash_radius, 1.0, info.splash_radius)),
+            Transform::from_translation(potion.end).with_scale(Vec3::new(
+                info.splash_radius,
+                1.0,
+                info.splash_radius,
+            )),
             DespawnOnExit(AppState::InRun),
         ));
     }

@@ -63,7 +63,10 @@ pub(super) fn sync_status_indicators(
             let Ok((indicator, mut transform)) = indicators.get_mut(child) else {
                 continue;
             };
-            match wanted.iter().position(|(status, _)| *status == indicator.status) {
+            match wanted
+                .iter()
+                .position(|(status, _)| *status == indicator.status)
+            {
                 Some(index) => {
                     transform.translation = slot(index);
                     shown.push(indicator.status);

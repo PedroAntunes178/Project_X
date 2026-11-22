@@ -8,14 +8,14 @@
 
 use bevy::prelude::*;
 
-use super::abilities::AbilityCast;
-use super::health::Dead;
 use super::projectile::{ProjectileSpec, spawn_projectile};
 use super::rules::{can_hurt, in_melee_arc};
 use super::{DamageRequested, faction_or_neutral};
 use crate::content::items::ARCANE_BOLT_MODEL;
+use crate::core::components::Dead;
 use crate::core::components::{Faction, Health, Weapon};
 use crate::core::items::UNARMED;
+use crate::core::messages::AbilityCast;
 use crate::core::messages::{DamageKind, Teleported};
 use crate::core::stats::{Stat, Stats};
 use crate::progression;

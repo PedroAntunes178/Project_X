@@ -25,6 +25,7 @@ pub mod equipment;
 pub mod grid;
 pub mod ids;
 pub mod ik;
+pub mod input;
 pub mod items;
 pub mod memory;
 pub mod messages;
@@ -97,6 +98,12 @@ impl Plugin for CorePlugin {
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()
             .add_message::<AttackStarted>()
+            .add_message::<DamageRequested>()
+            .add_message::<AbilityCast>()
+            .add_message::<RevealFloorRequested>()
+            .add_message::<RecallPastLifeRequested>()
+            .add_message::<ItemUseRefused>()
+            .add_message::<ChannelInterrupted>()
             .add_message::<EquipIntent>()
             .add_message::<UnequipIntent>()
             .add_message::<AssignQuickSlotIntent>()
@@ -144,6 +151,10 @@ impl Plugin for CorePlugin {
                     .run_if(in_state(AppState::InRun)),
             )
             .add_systems(Update, tick_run_time.run_if(in_state(PauseState::Running)))
+            .add_systems(
+                Update,
+                end_run_on_run_ended.run_if(in_state(AppState::InRun)),
+            )
             .add_systems(Last, sanity::repair_broken_transforms)
             // Leaving a run (e.g. "save & quit" from the pause menu) must not leave time paused.
             .add_systems(
@@ -288,6 +299,15 @@ fn sync_virtual_time(state: Option<Res<State<PauseState>>>, mut time: ResMut<Tim
     }
 }
 
+/// `RunEnded` (death or victory) → `AppState::RunOver`. `core` owns the game state; the UI only
+/// shows the run-over screen. The switch happens at the next state transition, so systems that
+/// react to `RunEnded` this frame (persistence saving the leaderboard) still see the players.
+fn end_run_on_run_ended(mut ended: MessageReader<RunEnded>, mut next: ResMut<NextState<AppState>>) {
+    if ended.read().last().is_some() {
+        next.set(AppState::RunOver);
+    }
+}
+
 /// Run time for the leaderboard. Uses virtual time, which stops while paused.
 fn tick_run_time(time: Res<Time>, mut run: ResMut<RunState>) {
     run.elapsed_secs += time.delta_secs();
@@ -335,6 +355,22 @@ mod tests {
         coop.world_mut().spawn(ModalWindow);
         settle(&mut coop);
         assert_eq!(pause_state(&coop), PauseState::Running);
+    }
+
+    #[test]
+    fn run_ended_switches_to_run_over() {
+        let mut solo = app_in_run(GameMode::SinglePlayer);
+        solo.world_mut().write_message(RunEnded {
+            victory: false,
+            depth: 3,
+            elapsed_secs: 12.0,
+            cause: None,
+        });
+        settle(&mut solo);
+        assert_eq!(
+            *solo.world().resource::<State<AppState>>().get(),
+            AppState::RunOver
+        );
     }
 
     #[test]

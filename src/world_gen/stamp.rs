@@ -26,7 +26,7 @@ use bevy::prelude::*;
 use chacha20::ChaCha8Rng;
 
 use crate::core::arena::ArenaLayout;
-use crate::core::grid::{SpawnKind, StationKind, StationQuality, Terrain};
+use crate::core::grid::{SpawnKind, StationKind, StationQuality, Terrain, npc};
 use crate::core::ids::MonsterId;
 
 use super::canvas::Canvas;
@@ -114,7 +114,7 @@ impl Stamp {
                     '#' => (Terrain::Wall, None),
                     '>' => (Terrain::StairsDown, None),
                     '@' => (Terrain::Ground, Some(Mark::PlayerStart)),
-                    'G' => (Terrain::Ground, Some(Mark::Npc("greeter"))),
+                    'G' => (Terrain::Ground, Some(Mark::Npc(npc::GREETER))),
                     'C' => (Terrain::Ground, Some(Mark::Station(StationKind::Cauldron))),
                     'R' => (Terrain::Ground, Some(Mark::Station(StationKind::RuneDesk))),
                     'F' => (Terrain::Ground, Some(Mark::Station(StationKind::Campfire))),

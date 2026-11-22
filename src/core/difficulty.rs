@@ -42,6 +42,41 @@ pub fn layout_hazard_scale(depth: u32) -> f32 {
     (1.0 + 0.04 * depth.saturating_sub(1) as f32).min(2.0)
 }
 
+// ---------------------------------------------------------------- floor population
+// How much a floor gets, by depth. They return the same values at every depth for now; change
+// them to make deeper floors busier or richer. Densities are "one per this many walkable
+// points", so floors already get more of everything as they grow (`floor_size`).
+
+/// One hostile monster per this many walkable points.
+pub fn points_per_monster(_depth: u32) -> usize {
+    55
+}
+
+/// One passive critter per this many walkable points.
+pub fn points_per_critter(_depth: u32) -> usize {
+    220
+}
+
+/// One gatherable plant per this many walkable points.
+pub fn points_per_gatherable(_depth: u32) -> usize {
+    45
+}
+
+/// Chance (0..1) of a campfire on a normal floor.
+pub fn campfire_chance(_depth: u32) -> f32 {
+    0.35
+}
+
+/// Chance (0..1) of a chest that needs a Gold Key somewhere on the floor.
+pub fn gold_chest_chance(_depth: u32) -> f32 {
+    0.25
+}
+
+/// Chance (0..1) of a chest on top of each plateau ("worth climbing").
+pub fn plateau_chest_chance(_depth: u32) -> f32 {
+    0.5
+}
+
 /// Side length of a normal floor grid, in tiles. Deeper floors are bigger.
 pub fn floor_size(depth: u32) -> u32 {
     (32 + depth * 2).min(96)

@@ -5,15 +5,16 @@ use bevy::ecs::query::QueryData;
 use bevy::prelude::*;
 
 use super::DamageRequested;
-use super::abilities::{AbilityCooldowns, Casting, working_passives};
+use super::abilities::{Casting, working_passives};
 use super::attack::{AttackOrder, Windup};
 use super::rules::{DefenderProfile, mitigated_damage, passives_damage_taken};
+use crate::core::abilities::AbilityCooldowns;
 use crate::core::abilities::AbilityDef;
-use crate::core::components::{Armor, Health, Level, Player, Race};
+use crate::core::components::{Armor, Dead, Health, Level, Player, Race};
 use crate::core::difficulty::xp_scale;
 use crate::core::equipment::ActiveGear;
 use crate::core::items::Equipment;
-use crate::core::messages::{DamageDealt, EntityDied, RunEnded, StatXpGained};
+use crate::core::messages::{DamageDealt, DamageKind, EntityDied, RunEnded, StatXpGained};
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::RunState;
@@ -22,11 +23,6 @@ use crate::core::stats::{Stat, Stats};
 /// Stat XP a player gets for each hit that lands (Strength for melee, Dexterity for
 /// projectiles), before `difficulty::xp_scale`.
 pub const STAT_XP_PER_HIT: f32 = 1.0;
-
-/// Marks a player who died. Players aren't despawned (the run-over screen and saves still
-/// need them); combat ignores entities with `Dead`.
-#[derive(Component, Debug, Clone, Copy, Default)]
-pub struct Dead;
 
 /// The last entity that damaged this one (from any `DamageDealt`, including poison from other
 /// modules). Used as the killer in `EntityDied`.
@@ -84,7 +80,12 @@ pub(super) fn apply_damage(
         if defender.health.is_dead() {
             continue; // already killed this tick
         }
-        let damage = mitigated_damage(request.amount, &defender.profile(&abilities));
+        // Damage over time (poison, burning) ignores defences; everything else is mitigated.
+        let damage = if request.kind == DamageKind::Status {
+            request.amount
+        } else {
+            mitigated_damage(request.amount, &defender.profile(&abilities))
+        };
         // `DamageDealt` reports the health actually lost (no "overkill").
         let lost = damage.min(defender.health.current);
         if lost <= 0.0 {

@@ -44,7 +44,13 @@ fn logged<M: Message + Clone>(app: &App) -> &[M] {
 fn test_app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
-        .add_plugins((CorePlugin, BaseContentPlugin, EffectsPlugin))
+        // Combat applies the damage effects request and reports deaths.
+        .add_plugins((
+            CorePlugin,
+            BaseContentPlugin,
+            EffectsPlugin,
+            crate::combat::CombatPlugin,
+        ))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1.0 / crate::core::GAMEPLAY_HZ,
         )))
@@ -123,7 +129,13 @@ fn poison_ticks_once_per_second_and_expires() {
 #[test]
 fn damage_over_time_can_kill() {
     let mut app = test_app();
-    let victim = spawn(&mut app, Health { current: 3.0, max: 100.0 });
+    let victim = spawn(
+        &mut app,
+        Health {
+            current: 3.0,
+            max: 100.0,
+        },
+    );
     send(
         &mut app,
         ApplyStatus {
@@ -136,8 +148,15 @@ fn damage_over_time_can_kill() {
         },
     );
     run(&mut app, 3 * TICKS_PER_SEC);
-    assert_eq!(health(&app, victim), 0.0);
-    assert_eq!(logged::<EntityDied>(&app).len(), 1, "dies exactly once");
+    // Combat applies the poison damage and handles the death: exactly one `EntityDied`, and the
+    // (non-player) victim is despawned.
+    let deaths = logged::<EntityDied>(&app);
+    assert_eq!(deaths.len(), 1, "dies exactly once");
+    assert_eq!(deaths[0].entity, victim);
+    assert!(
+        app.world().get_entity(victim).is_err(),
+        "despawned by combat"
+    );
 }
 
 #[test]
@@ -145,18 +164,45 @@ fn drinking_heals_identifies_once_and_consumes() {
     let mut app = test_app();
     let drinker = spawn(
         &mut app,
-        (Health { current: 50.0, max: 100.0 }, bag(&[(HEALING_POTION, 2)])),
+        (
+            Health {
+                current: 50.0,
+                max: 100.0,
+            },
+            bag(&[(HEALING_POTION, 2)]),
+        ),
     );
-    send(&mut app, UseItemIntent { user: drinker, item: HEALING_POTION });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: HEALING_POTION,
+        },
+    );
     run(&mut app, 1);
     assert_eq!(health(&app, drinker), 90.0);
-    assert!(app.world().resource::<RunState>().potions.is_identified(HEALING_POTION));
+    assert!(
+        app.world()
+            .resource::<RunState>()
+            .potions
+            .is_identified(HEALING_POTION)
+    );
 
-    send(&mut app, UseItemIntent { user: drinker, item: HEALING_POTION });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: HEALING_POTION,
+        },
+    );
     run(&mut app, 1);
     assert_eq!(health(&app, drinker), 100.0, "never above max");
     assert_eq!(logged::<ItemConsumed>(&app).len(), 2);
-    assert_eq!(logged::<PotionIdentified>(&app).len(), 1, "identified only once");
+    assert_eq!(
+        logged::<PotionIdentified>(&app).len(),
+        1,
+        "identified only once"
+    );
 }
 
 #[test]
@@ -164,16 +210,43 @@ fn cant_use_what_you_dont_have_or_twice_the_last_one() {
     let mut app = test_app();
     let drinker = spawn(
         &mut app,
-        (Health { current: 10.0, max: 100.0 }, bag(&[(HEALING_POTION, 1)])),
+        (
+            Health {
+                current: 10.0,
+                max: 100.0,
+            },
+            bag(&[(HEALING_POTION, 1)]),
+        ),
     );
     // Two intents in the same tick, one potion.
-    send(&mut app, UseItemIntent { user: drinker, item: HEALING_POTION });
-    send(&mut app, UseItemIntent { user: drinker, item: HEALING_POTION });
-    send(&mut app, UseItemIntent { user: drinker, item: FREEZING_POTION });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: HEALING_POTION,
+        },
+    );
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: HEALING_POTION,
+        },
+    );
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: FREEZING_POTION,
+        },
+    );
     run(&mut app, 1);
     assert_eq!(health(&app, drinker), 50.0);
     assert_eq!(logged::<ItemConsumed>(&app).len(), 1);
-    let reasons: Vec<_> = logged::<ItemUseRefused>(&app).iter().map(|r| r.reason).collect();
+    let reasons: Vec<_> = logged::<ItemUseRefused>(&app)
+        .iter()
+        .map(|r| r.reason)
+        .collect();
     assert_eq!(reasons, [UseRefusal::NotCarried, UseRefusal::NotCarried]);
 }
 
@@ -182,9 +255,21 @@ fn frozen_characters_cant_drink() {
     let mut app = test_app();
     let drinker = spawn(
         &mut app,
-        (Health { current: 10.0, max: 100.0 }, bag(&[(HEALING_POTION, 1)])),
+        (
+            Health {
+                current: 10.0,
+                max: 100.0,
+            },
+            bag(&[(HEALING_POTION, 1)]),
+        ),
     );
-    send(&mut app, UseItemIntent { user: drinker, item: FREEZING_POTION });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: FREEZING_POTION,
+        },
+    );
     // Drinking a freezing potion freezes you (you don't have one: refused)...
     run(&mut app, 1);
     send(
@@ -200,7 +285,13 @@ fn frozen_characters_cant_drink() {
     );
     run(&mut app, 1);
     // ...and while frozen you can't drink anything.
-    send(&mut app, UseItemIntent { user: drinker, item: HEALING_POTION });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: HEALING_POTION,
+        },
+    );
     run(&mut app, 1);
     assert_eq!(health(&app, drinker), 10.0);
     assert_eq!(
@@ -221,13 +312,23 @@ fn thrown_freezing_potion_freezes_everything_in_the_splash() {
             Transform::default(),
         ),
     );
-    let dummy = |x: f32, z: f32| (Health::new(50.0), Faction::Hostile, Transform::from_xyz(x, 0.0, z));
+    let dummy = |x: f32, z: f32| {
+        (
+            Health::new(50.0),
+            Faction::Hostile,
+            Transform::from_xyz(x, 0.0, z),
+        )
+    };
     let near = spawn(&mut app, dummy(3.0, 0.0));
     let also_near = spawn(&mut app, dummy(3.5, 1.0));
     let far = spawn(&mut app, dummy(20.0, 0.0));
     let npc = spawn(
         &mut app,
-        (Health::new(50.0), Faction::Neutral, Transform::from_xyz(3.0, 0.0, 0.5)),
+        (
+            Health::new(50.0),
+            Faction::Neutral,
+            Transform::from_xyz(3.0, 0.0, 0.5),
+        ),
     );
 
     send(
@@ -246,14 +347,31 @@ fn thrown_freezing_potion_freezes_everything_in_the_splash() {
     assert!(statuses(&app, near).has(FROZEN));
     assert!(statuses(&app, also_near).has(FROZEN));
     assert!(!statuses(&app, far).has(FROZEN));
-    assert!(!statuses(&app, npc).has(FROZEN), "neutral NPCs are left alone");
+    assert!(
+        !statuses(&app, npc).has(FROZEN),
+        "neutral NPCs are left alone"
+    );
     assert!(!statuses(&app, thrower).has(FROZEN));
-    assert!(app.world().resource::<RunState>().potions.is_identified(FREEZING_POTION));
+    assert!(
+        app.world()
+            .resource::<RunState>()
+            .potions
+            .is_identified(FREEZING_POTION)
+    );
 
     let xp = logged::<StatXpGained>(&app);
     assert_eq!(xp.len(), 2, "Dexterity XP per creature hit");
-    assert!(xp.iter().all(|x| x.stat == Stat::Dexterity && x.entity == thrower));
-    assert_eq!(app.world_mut().query::<&ThrownPotion>().iter(app.world()).count(), 0);
+    assert!(
+        xp.iter()
+            .all(|x| x.stat == Stat::Dexterity && x.entity == thrower)
+    );
+    assert_eq!(
+        app.world_mut()
+            .query::<&ThrownPotion>()
+            .iter(app.world())
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -261,11 +379,26 @@ fn strength_potion_boosts_effective_strength_until_it_wears_off() {
     let mut app = test_app();
     let drinker = spawn(
         &mut app,
-        (Health::new(100.0), Stats::new([10; 5]), bag(&[(STRENGTH_POTION, 1)])),
+        (
+            Health::new(100.0),
+            Stats::new([10; 5]),
+            bag(&[(STRENGTH_POTION, 1)]),
+        ),
     );
-    send(&mut app, UseItemIntent { user: drinker, item: STRENGTH_POTION });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: drinker,
+            item: STRENGTH_POTION,
+        },
+    );
     run(&mut app, 1);
-    let strength = |app: &App| app.world().get::<Stats>(drinker).unwrap().effective(Stat::Strength);
+    let strength = |app: &App| {
+        app.world()
+            .get::<Stats>(drinker)
+            .unwrap()
+            .effective(Stat::Strength)
+    };
     assert_eq!(strength(&app), 20.0);
 
     run(&mut app, 61 * TICKS_PER_SEC);
@@ -279,10 +412,25 @@ fn coating_gives_poisoned_hits_until_the_charges_run_out() {
     let target = spawn(&mut app, Health::new(100.0));
 
     // A potion without coating effects is refused.
-    send(&mut app, CoatWeaponIntent { user: fighter, item: HEALING_POTION });
-    send(&mut app, CoatWeaponIntent { user: fighter, item: SPOILED_BREW });
+    send(
+        &mut app,
+        CoatWeaponIntent {
+            user: fighter,
+            item: HEALING_POTION,
+        },
+    );
+    send(
+        &mut app,
+        CoatWeaponIntent {
+            user: fighter,
+            item: SPOILED_BREW,
+        },
+    );
     run(&mut app, 1);
-    let blade = statuses(&app, fighter).active.iter().find(|s| s.status == POISONED_BLADE);
+    let blade = statuses(&app, fighter)
+        .active
+        .iter()
+        .find(|s| s.status == POISONED_BLADE);
     assert_eq!(blade.and_then(|s| s.charges), Some(5));
     assert_eq!(logged::<ItemConsumed>(&app).len(), 1);
 
@@ -301,7 +449,10 @@ fn coating_gives_poisoned_hits_until_the_charges_run_out() {
         run(&mut app, 1);
     }
     assert!(statuses(&app, target).has(POISON));
-    assert!(!statuses(&app, fighter).has(POISONED_BLADE), "5 charges used up");
+    assert!(
+        !statuses(&app, fighter).has(POISONED_BLADE),
+        "5 charges used up"
+    );
 }
 
 /// A run positioned on a normal floor below the first city, and that city's depth.
@@ -318,15 +469,33 @@ fn below_a_city(app: &mut App) -> u32 {
 fn returning_feather_channels_then_travels() {
     let mut app = test_app();
     let city = below_a_city(&mut app);
-    let player = spawn(&mut app, (Health::new(100.0), bag(&[(RETURNING_FEATHER, 1)])));
-    send(&mut app, UseItemIntent { user: player, item: RETURNING_FEATHER });
+    let player = spawn(
+        &mut app,
+        (Health::new(100.0), bag(&[(RETURNING_FEATHER, 1)])),
+    );
+    send(
+        &mut app,
+        UseItemIntent {
+            user: player,
+            item: RETURNING_FEATHER,
+        },
+    );
     run(&mut app, 1);
     assert!(app.world().get::<Channeling>(player).is_some());
 
     run(&mut app, 2 * TICKS_PER_SEC);
-    assert!(logged::<TravelRequested>(&app).is_empty(), "still channeling");
+    assert!(
+        logged::<TravelRequested>(&app).is_empty(),
+        "still channeling"
+    );
     run(&mut app, TICKS_PER_SEC + 2);
-    assert_eq!(logged::<TravelRequested>(&app).iter().map(|t| t.depth).collect::<Vec<_>>(), [city]);
+    assert_eq!(
+        logged::<TravelRequested>(&app)
+            .iter()
+            .map(|t| t.depth)
+            .collect::<Vec<_>>(),
+        [city]
+    );
     assert_eq!(logged::<ItemConsumed>(&app).len(), 1);
     assert!(app.world().get::<Channeling>(player).is_none());
 }
@@ -335,8 +504,17 @@ fn returning_feather_channels_then_travels() {
 fn damage_interrupts_the_feather_and_keeps_it() {
     let mut app = test_app();
     below_a_city(&mut app);
-    let player = spawn(&mut app, (Health::new(100.0), bag(&[(RETURNING_FEATHER, 1)])));
-    send(&mut app, UseItemIntent { user: player, item: RETURNING_FEATHER });
+    let player = spawn(
+        &mut app,
+        (Health::new(100.0), bag(&[(RETURNING_FEATHER, 1)])),
+    );
+    send(
+        &mut app,
+        UseItemIntent {
+            user: player,
+            item: RETURNING_FEATHER,
+        },
+    );
     run(&mut app, TICKS_PER_SEC);
     send(
         &mut app,
@@ -350,15 +528,27 @@ fn damage_interrupts_the_feather_and_keeps_it() {
     run(&mut app, 3 * TICKS_PER_SEC);
     assert_eq!(logged::<ChannelInterrupted>(&app).len(), 1);
     assert!(logged::<TravelRequested>(&app).is_empty());
-    assert!(logged::<ItemConsumed>(&app).is_empty(), "the feather is kept");
+    assert!(
+        logged::<ItemConsumed>(&app).is_empty(),
+        "the feather is kept"
+    );
 }
 
 #[test]
 fn no_feather_on_boss_floors_or_without_a_city() {
     let mut app = test_app();
-    let player = spawn(&mut app, (Health::new(100.0), bag(&[(RETURNING_FEATHER, 2)])));
+    let player = spawn(
+        &mut app,
+        (Health::new(100.0), bag(&[(RETURNING_FEATHER, 2)])),
+    );
     // The hub (depth 0) has no city above it.
-    send(&mut app, UseItemIntent { user: player, item: RETURNING_FEATHER });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: player,
+            item: RETURNING_FEATHER,
+        },
+    );
     run(&mut app, 1);
 
     let boss_floor = {
@@ -368,10 +558,19 @@ fn no_feather_on_boss_floors_or_without_a_city() {
             .expect("the plan has a boss") as u32
     };
     app.world_mut().resource_mut::<RunState>().depth = boss_floor;
-    send(&mut app, UseItemIntent { user: player, item: RETURNING_FEATHER });
+    send(
+        &mut app,
+        UseItemIntent {
+            user: player,
+            item: RETURNING_FEATHER,
+        },
+    );
     run(&mut app, 1);
 
-    let reasons: Vec<_> = logged::<ItemUseRefused>(&app).iter().map(|r| r.reason).collect();
+    let reasons: Vec<_> = logged::<ItemUseRefused>(&app)
+        .iter()
+        .map(|r| r.reason)
+        .collect();
     assert_eq!(
         reasons,
         [

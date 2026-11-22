@@ -341,7 +341,11 @@ fn the_hub_is_fixed_and_complete() {
     let b = generate_floor(world, &RunRng::new(2), &plan_for(world, 2), 0);
     assert_eq!(a.points, b.points, "the hub is the same in every run");
     assert_eq!(a.spawns, b.spawns);
-    assert_eq!(count(&a, |k| *k == SpawnKind::Npc("greeter")), 1);
+    assert_eq!(
+        count(&a, |k| *k
+            == SpawnKind::Npc(crate::core::grid::npc::GREETER)),
+        1
+    );
     for kind in [
         StationKind::Cauldron,
         StationKind::RuneDesk,

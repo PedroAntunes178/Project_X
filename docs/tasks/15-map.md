@@ -25,6 +25,11 @@ Players reveal floors as they explore; the map remembers; secrets stay hidden un
 ## Windows
 - The full map gets `ModalWindow`; the mini-map doesn't.
 
+## Round 2 is merged
+- The Cartographer's Scroll sends `core::messages::RevealFloorRequested`; handle it here.
+- Terrain chunks carry `core::components::TerrainChunk` (with the points each one draws) and
+  `TerrainPart`: hide chunks with `Visibility::Hidden` for fog of war.
+
 ## Done when
 Exploring reveals the map, revisiting a floor shows the remembered map, secrets stay invisible
 until found or revealed.

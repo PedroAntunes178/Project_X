@@ -127,12 +127,22 @@ pub enum SpawnKind {
     },
     Gatherable(ItemId),
     Monster(MonsterId),
-    /// NPC by name, e.g. `"greeter"`, `"merchant"`, `"healer"`.
+    /// NPC by name: use the constants in `grid::npc` (a typo would silently spawn nobody).
     Npc(&'static str),
     Station {
         kind: StationKind,
         quality: StationQuality,
     },
+}
+
+/// NPC names used in `SpawnKind::Npc`. World generation places them; the `npcs` module spawns
+/// and runs them.
+pub mod npc {
+    pub const GREETER: &str = "greeter";
+    pub const MERCHANT: &str = "merchant";
+    pub const HEALER: &str = "healer";
+    pub const RUNE_TEACHER: &str = "rune_teacher";
+    pub const TAVERN_KEEPER: &str = "tavern_keeper";
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Reflect)]
@@ -314,8 +324,9 @@ impl FloorGrid {
     /// It matches how the terrain is built: inside a quad, ramps slope smoothly (bilinear, the
     /// same mapping the terrain blocks are bent with); where corners are on different levels
     /// without a ramp (a cliff), the height steps at the quad's middle, like the dual-grid
-    /// blocks. Just outside the quads it uses the nearest point's height. `None` means there is
-    /// no floor near this position at all (off the island, over the abyss).
+    /// blocks. Over the quarter of a quad that belongs to a `Void` corner there is no ground.
+    /// Just outside the quads it uses the nearest point's height. `None` means there is no floor
+    /// here (over the abyss, or far off the island).
     pub fn ground_height(&self, world: Vec3) -> Option<f32> {
         let target = Vec2::new(world.x, world.z);
         let nearest = self.nearest_point(world)?;
@@ -335,20 +346,27 @@ impl FloorGrid {
                 continue;
             };
             let h = quad.map(height_of);
+            // The corner whose quarter of the quad we're in.
+            let corner = match (uv.x >= 0.5, uv.y >= 0.5) {
+                (false, false) => 0,
+                (true, false) => 1,
+                (true, true) => 2,
+                (false, true) => 3,
+            };
+            let is_void = |i: usize| self.terrain(quad[i]) == Terrain::Void;
+            let touches_void = (0..4).any(is_void);
+            if touches_void && is_void(corner) {
+                return None; // the edge of the island: no ground in this quarter
+            }
+            // Ramps slope smoothly, but not at the island's edge (the terrain draws those quads
+            // as ordinary blocks, so they step like cliffs).
             let has_ramp = quad.iter().any(|&id| self.terrain(id) == Terrain::Ramp);
             let flat = h.iter().all(|&y| y == h[0]);
-            let y = if flat || has_ramp {
+            let y = if flat || (has_ramp && !touches_void) {
                 let bottom = h[0] + (h[1] - h[0]) * uv.x;
                 let top = h[3] + (h[2] - h[3]) * uv.x;
                 bottom + (top - bottom) * uv.y
             } else {
-                // Cliff: the height of the corner whose quarter of the quad we're in.
-                let corner = match (uv.x >= 0.5, uv.y >= 0.5) {
-                    (false, false) => 0,
-                    (true, false) => 1,
-                    (true, true) => 2,
-                    (false, true) => 3,
-                };
                 h[corner]
             };
             return Some(y);

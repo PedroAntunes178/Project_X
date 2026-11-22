@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use super::layout::{BRIDGE_RAISE, Fill, LIQUID_DROP, Layout, bilinear};
-use crate::core::grid::{FloorGrid, Terrain};
+use crate::core::grid::FloorGrid;
 
 /// How far the drawn surface may be from where it should be, in meters.
 pub const TOLERANCE: f32 = 0.06;
@@ -131,11 +131,6 @@ pub fn compare(
     for quad in 0..grid.quads.len() as u32 {
         let corners = layout.corners(grid, quad);
         let ramp = layout.is_ramp_quad(grid, quad);
-        if !ramp && corners.iter().any(|c| c.terrain == Terrain::Ramp) {
-            // A ramp at the island's edge: `ground_height` blends towards the void point's height
-            // there, while we draw blocks. A known gap in `ground_height`; see the task summary.
-            continue;
-        }
         let xz = grid.quads[quad as usize].map(|id| grid.point(id).pos);
         for (i, corner) in corners.iter().enumerate() {
             // Corner i sits at (u, v) = (0|1, 0|1); sample its quarter.
@@ -145,7 +140,14 @@ pub fn compare(
                 let u = if cu == 0.0 { du } else { 1.0 - du };
                 let v = if cv == 0.0 { dv } else { 1.0 - dv };
                 let pos = bilinear(xz, u - 0.5, v - 0.5);
+                // `None`: no ground here (the void quarter at the island's edge), so nothing
+                // should be drawn either.
                 let Some(height) = grid.ground_height(Vec3::new(pos.x, 0.0, pos.y)) else {
+                    samples.push(HeightSample {
+                        pos,
+                        expected: Expected::Nothing,
+                        drawn: ground.height_at(pos),
+                    });
                     continue;
                 };
                 let (expected, probe) = if ramp {
@@ -194,7 +196,7 @@ pub fn summarize(samples: &[HeightSample]) -> CheckSummary {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::core::grid::FloorGrid;
+    use crate::core::grid::{FloorGrid, Terrain};
     use crate::terrain::blocks::{BlockMesh, BlockSet};
     use crate::terrain::look::BiomeLook;
     use crate::terrain::mesher::build_chunks;

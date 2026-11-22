@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use rand::RngExt;
 
 use super::abilities::Casting;
-use super::health::Dead;
 use super::projectile::{ProjectileSpec, spawn_projectile};
 use super::rules::{
     self, AttackerProfile, attack_cooldown, attack_reach, basic_attack_damage, can_hurt,
@@ -14,6 +13,7 @@ use super::rules::{
 };
 use super::{CombatRng, DamageRequested, faction_or_neutral};
 use crate::content::items::STAFF_BOLT_MODEL;
+use crate::core::components::Dead;
 use crate::core::components::{Faction, Health, Level, Player, Weapon};
 use crate::core::equipment::ActiveGear;
 use crate::core::grid::FloorGrid;

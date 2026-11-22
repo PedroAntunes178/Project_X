@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::ids::{AbilityId, SkillId};
+use super::messages::AbilitySlot;
 use super::registry::Definition;
 use super::stats::Requirement;
 
@@ -67,4 +68,60 @@ pub enum Inscription {
     Ability(AbilityId),
     /// Blocks the slot until the rune teacher removes it (for a fee).
     Cursed(AbilityId),
+}
+
+/// Number of active ability slots: weapon Q, W and armor E, D.
+pub const ACTIVE_SLOT_COUNT: usize = 4;
+
+/// Index of a slot in `AbilityCooldowns` (Q, W, E, D = 0..4), or `None` for a slot number that
+/// doesn't exist (weapons and armor have at most 2 active slots).
+pub fn slot_index(slot: AbilitySlot) -> Option<usize> {
+    match slot {
+        AbilitySlot::Weapon(i) if i < 2 => Some(i as usize),
+        AbilitySlot::Armor(i) if i < 2 => Some(2 + i as usize),
+        _ => None,
+    }
+}
+
+/// Seconds left before each active slot (Q, W, E, D) can be used again.
+///
+/// Cooldowns belong to the *slot*, not the ability, so swapping weapons doesn't reset them.
+/// Combat adds this component to every entity with `Equipment`.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq)]
+pub struct AbilityCooldowns {
+    remaining: [f32; ACTIVE_SLOT_COUNT],
+}
+
+impl AbilityCooldowns {
+    /// Seconds left on `slot` (0 = ready).
+    pub fn remaining(&self, slot: AbilitySlot) -> f32 {
+        slot_index(slot).map_or(0.0, |i| self.remaining[i])
+    }
+
+    pub fn is_ready(&self, slot: AbilitySlot) -> bool {
+        self.remaining(slot) <= 0.0
+    }
+
+    /// True if any slot is still cooling down.
+    pub fn any_cooling_down(&self) -> bool {
+        self.remaining.iter().any(|r| *r > 0.0)
+    }
+
+    /// Starts `slot`'s cooldown. Only combat calls this.
+    pub fn start(&mut self, slot: AbilitySlot, seconds: f32) {
+        if let Some(i) = slot_index(slot) {
+            self.remaining[i] = if seconds.is_finite() {
+                seconds.max(0.0)
+            } else {
+                0.0
+            };
+        }
+    }
+
+    /// Counts every slot down by `dt` seconds. Only combat calls this.
+    pub fn tick(&mut self, dt: f32) {
+        for remaining in &mut self.remaining {
+            *remaining = (*remaining - dt).max(0.0);
+        }
+    }
 }

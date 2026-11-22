@@ -18,13 +18,13 @@ use crate::core::grid::{FloorGrid, Terrain};
 use crate::core::ids::ItemId;
 use crate::core::items::{Equipment, ItemDef, ItemInstance, ItemKind, WeaponStats};
 use crate::core::messages::{
-    AbilitySlot, AttackIntent, AttackStarted, AttackTarget, DamageDealt, EntityDied, MoveToIntent,
-    RunEnded, StatXpGained, UseAbilityIntent,
+    AbilitySlot, AttackIntent, AttackStarted, AttackTarget, DamageDealt, DamageKind, EntityDied,
+    MoveToIntent, RunEnded, StatXpGained, UseAbilityIntent,
 };
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::AppState;
-use crate::core::stats::Stats;
+use crate::core::stats::{Stat, Stats};
 use crate::core::status::{ActiveStatus, StatusEffects};
 
 /// Every message combat writes (or that we want to look at), collected after each tick.

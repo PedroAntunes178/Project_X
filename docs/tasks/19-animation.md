@@ -52,6 +52,14 @@ Make every creature and object move with personality, from maths: no animation c
 - Send `FootPlanted { entity, position, terrain }` every time IK plants a foot (terrain from
   `FloorGrid::nearest_point`). The audio module plays footsteps from it.
 
+## Round 2 is merged
+- **Smooth movement between gameplay ticks:** movement updates positions 60 times per second in
+  `FixedUpdate`, which can stutter on high-refresh screens. The visual child should follow its
+  entity smoothly (e.g. a `SecondOrder` on the visual offset, or interpolation using
+  `Time<Fixed>::overstep_fraction()`), still within `MAX_VISUAL_OFFSET`.
+- Facing: `core::motion::facing_rotation` (models face +Z).
+- Deaths: `EntityDied` comes only from combat; players get `core::components::Dead` and stay.
+
 ## Done when
 Creatures walk with planted feet on slopes, attack and react with distinct personalities, and
 the stress test passes.

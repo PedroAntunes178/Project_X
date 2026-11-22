@@ -3,9 +3,9 @@
 
 use bevy::prelude::*;
 
-use super::health::Dead;
 use super::rules::{BODY_HEIGHT, BODY_RADIUS, PROJECTILE_LAUNCH_HEIGHT, can_hurt, sane_damage};
 use super::{DamageRequested, faction_or_neutral};
+use crate::core::components::Dead;
 use crate::core::components::{Faction, Health, Model};
 use crate::core::grid::FloorGrid;
 use crate::core::ids::ModelId;

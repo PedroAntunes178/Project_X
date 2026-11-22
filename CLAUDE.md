@@ -57,8 +57,15 @@ Rules everyone follows:
   `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
   `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
   then freezes in single-player and keeps running in co-op).
-- Keyboard hotkeys must ignore key presses while a text field has focus (Bevy's `InputFocus`
-  resource is set), e.g. the F9 bug report box or a profile name field.
+- Keyboard hotkeys must ignore key presses while a text field has focus, e.g. the F9 bug report
+  box or a profile name field. Use `core::input::text_field_has_focus`: Bevy gives the window
+  itself focus at startup, so checking `InputFocus` directly blocks every hotkey.
+- **Damage and death:** deal damage by sending `DamageRequested` (combat applies defences, lowers
+  `Health` and writes `DamageDealt`). Combat is the only module that writes `EntityDied` and
+  despawns the dead; players get the `Dead` marker. `core` switches to `AppState::RunOver` on
+  `RunEnded`; the UI only shows that screen.
+- Characters face **+Z** in their own space; use `core::motion::{facing_rotation,
+  facing_direction}`, not Bevy's `forward()` / `look_to` (which use −Z).
 - No physics crate: movement follows the floor's point graph (`FloorGrid`: irregular grid of
   points with heights; use `steps`, `find_path`, `nearest_point`, never `(x, y)` arithmetic),
   hits use distance checks.

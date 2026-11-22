@@ -6,7 +6,7 @@
 use rand::RngExt;
 use rand::seq::SliceRandom;
 
-use crate::core::grid::{SpawnKind, StationKind, StationQuality};
+use crate::core::grid::{SpawnKind, StationKind, StationQuality, npc};
 use crate::core::rng::RunRng;
 
 use super::canvas::Canvas;
@@ -18,10 +18,10 @@ const MARGIN: u32 = 2;
 
 /// Who and what gets a stall, in this order (templates have at least this many slots).
 pub const STALLS: [SpawnKind; 6] = [
-    SpawnKind::Npc("merchant"),
-    SpawnKind::Npc("healer"),
-    SpawnKind::Npc("rune_teacher"),
-    SpawnKind::Npc("tavern_keeper"),
+    SpawnKind::Npc(npc::MERCHANT),
+    SpawnKind::Npc(npc::HEALER),
+    SpawnKind::Npc(npc::RUNE_TEACHER),
+    SpawnKind::Npc(npc::TAVERN_KEEPER),
     SpawnKind::Station {
         kind: StationKind::Cauldron,
         quality: StationQuality::City,

@@ -92,6 +92,47 @@ pub struct UseAbilityIntent {
     pub target: Vec3,
 }
 
+/// Deal `amount` damage to `target` through combat's damage pipeline.
+///
+/// `amount` is the damage *before* the target's defences (armor, Toughness, passives), but
+/// after everything on the attacker's side (stats, statuses, crits). Combat then lowers
+/// `Health`, writes `DamageDealt` and, at 0 health, `EntityDied`.
+///
+/// The sender is responsible for checking factions first (see `combat::rules::can_hurt`).
+/// Damage over time (`DamageKind::Status`) ignores the target's defences.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct DamageRequested {
+    pub source: Option<Entity>,
+    pub target: Entity,
+    pub amount: f32,
+    pub kind: DamageKind,
+    /// Stat the *source* trains by landing this hit, if it's a player (Strength for melee,
+    /// Dexterity for projectiles). Abilities train Magic when cast instead, so they use `None`.
+    pub trains: Option<Stat>,
+}
+
+/// A cast finished: the spell behaviour named `behavior` should happen now.
+///
+/// Behaviour systems read this and skip casts that aren't theirs:
+/// ```ignore
+/// fn my_spell(mut casts: MessageReader<AbilityCast>, ...) {
+///     for cast in casts.read().filter(|c| c.behavior == "my_spell") { ... }
+/// }
+/// ```
+#[derive(Message, Debug, Clone, Copy)]
+pub struct AbilityCast {
+    pub caster: Entity,
+    pub ability: AbilityId,
+    /// `AbilityDef::behavior`: the name of the code that implements it.
+    pub behavior: &'static str,
+    pub slot: AbilitySlot,
+    /// Where it was aimed (world position).
+    pub target: Vec3,
+    /// Spell power multiplier: Magic (`progression::spell_power_multiplier`) times the caster's
+    /// damage-dealt statuses. Multiply the spell's damage, healing or potency by it.
+    pub power: f32,
+}
+
 /// Interact with `target` (clicked) or, if `None`, the nearest `Interactable` in range.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct InteractIntent {
@@ -299,4 +340,66 @@ pub struct RunEnded {
     pub elapsed_secs: f32,
     /// e.g. "Slain by Stone Warden". `None` on victory.
     pub cause: Option<String>,
+}
+
+// ---------------------------------------------------------------- item use (effects module)
+
+/// Why the Returning Feather can't take you anywhere right now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReturnBlocked {
+    /// Boss floors can't be left with a feather.
+    BossFloor,
+    /// No city on this floor or above (e.g. before the first city, or on the hub).
+    NoCity,
+    /// You are standing in the city it would take you to.
+    AlreadyThere,
+}
+
+/// Reveal the whole current floor on the map, secret entrances included (Cartographer's Scroll).
+/// The `map` module handles it.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct RevealFloorRequested {
+    /// Who read the scroll.
+    pub requester: Entity,
+}
+
+/// Recover part of the past life's XP (Past Knowledge Orb). Handled in Phase 2
+/// (see `docs/design/past-life.md`).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct RecallPastLifeRequested {
+    pub entity: Entity,
+}
+
+/// Why an item couldn't be used, thrown or used as a coating.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UseRefusal {
+    /// Not in the user's inventory (or all of them are already being used this tick).
+    NotCarried,
+    /// No such item in the registry.
+    UnknownItem,
+    /// This kind of item can't be used this way (e.g. drinking a sword, throwing food).
+    WrongKind,
+    /// The potion has no `coating` effects.
+    NoCoating,
+    /// Frozen or stunned: can't act.
+    Immobilized,
+    /// Already channeling a tool.
+    Busy,
+    /// Returning Feather: no city to go to, or on a boss floor.
+    CantReturn(ReturnBlocked),
+}
+
+/// An intent was refused. The UI can show a short message ("You can't use that here").
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ItemUseRefused {
+    pub user: Entity,
+    pub item: ItemId,
+    pub reason: UseRefusal,
+}
+
+/// A tool's channel was interrupted (damage, frozen). The item was *not* used up.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ChannelInterrupted {
+    pub user: Entity,
+    pub item: ItemId,
 }

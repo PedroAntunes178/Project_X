@@ -24,7 +24,7 @@ use crate::core::grid::{FloorGrid, POINT_SPACING, PointId, Terrain};
 use crate::core::messages::{MoveToIntent, Teleported};
 use crate::core::registry::Registry;
 use crate::core::stats::{ENCUMBERED_SPEED_MULTIPLIER, Stat, Stats};
-use crate::core::status::{StatusBehavior, StatusDef, StatusEffects};
+use crate::core::status::{StatusDef, StatusEffects};
 
 /// Speed multiplier while standing in `Terrain::ShallowLiquid` (a ford).
 pub const SHALLOW_LIQUID_SPEED_MULTIPLIER: f32 = 0.5;
@@ -200,42 +200,14 @@ pub fn move_speed(
     }
 }
 
-/// The rotation that makes a character face `direction` on the ground plane, or `None` if
-/// `direction` has no horizontal part (so we never divide by zero).
-///
-/// Characters face **+Z** in their own space (the glTF convention, see `docs/design/rigs.md`).
-/// Careful: Bevy's `Transform::forward()` / `look_to` use −Z as "forward" (the camera
-/// convention), which would make characters walk backwards. A turn of `θ` around Y moves +Z to
-/// `(sin θ, 0, cos θ)`, so `θ = atan2(x, z)` points +Z along the direction.
-pub fn facing_rotation(direction: Vec3) -> Option<Quat> {
-    let flat = Vec2::new(direction.x, direction.z);
-    if !flat.is_finite() || flat.length_squared() < 1e-10 {
-        return None;
-    }
-    Some(Quat::from_rotation_y(flat.x.atan2(flat.y)))
-}
-
-/// The direction a character faces (its local +Z), on the ground plane.
-pub fn facing_direction(transform: &Transform) -> Vec3 {
-    let facing = transform.rotation * Vec3::Z;
-    Vec3::new(facing.x, 0.0, facing.z).normalize_or_zero()
-}
+pub use crate::core::motion::{facing_direction, facing_rotation};
 
 /// What the entity's statuses do to its movement: `None` if it can't move at all (frozen,
-/// stunned), otherwise the speed multiplier from slow/haste statuses.
-///
-/// The `effects` module (task 17) will expose helpers for this; until it is merged this reads
-/// the `StatusDef` behaviours itself.
+/// stunned), otherwise the speed multiplier from slow/haste statuses. Uses the effects module's
+/// pure helpers, so statuses are interpreted in one place.
 pub fn status_movement(statuses: &StatusEffects, defs: &Registry<StatusDef>) -> Option<f32> {
-    let mut multiplier = 1.0;
-    for active in &statuses.active {
-        match defs.get(active.status).map(|def| def.behavior) {
-            Some(StatusBehavior::Immobilized) => return None,
-            Some(StatusBehavior::MoveSpeed) => multiplier *= active.potency.max(0.0),
-            _ => {}
-        }
-    }
-    Some(multiplier)
+    let multiplier = crate::effects::move_speed_multiplier(statuses, defs);
+    (multiplier > 0.0).then_some(multiplier)
 }
 
 /// How far an idle entity may stand from a walkable point before it counts as off the floor
@@ -488,6 +460,7 @@ mod tests {
     use crate::core::grid::LAYER_HEIGHT;
     use crate::core::ids::StatusId;
     use crate::core::status::ActiveStatus;
+    use crate::core::status::StatusBehavior;
 
     /// A 7×5 floor: ground everywhere, a wall across column 3 with a gap at the top row, and
     /// a raised plateau (height 1) on column 6 reachable by a ramp at (5, 0).

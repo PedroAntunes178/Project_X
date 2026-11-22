@@ -18,6 +18,8 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
+
+use crate::core::input::text_field_has_focus;
 use bevy::picking::hover::HoverMap;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings};
 use bevy::picking::pointer::PointerId;
@@ -432,16 +434,6 @@ pub(super) fn keyboard_input(
             }
         }
     }
-}
-
-/// True while a text field (or another UI element) has keyboard focus.
-///
-/// Careful: Bevy gives the *window itself* focus at startup (`InputFocus` is "set" even when
-/// nobody is typing), so a focused window doesn't count.
-fn text_field_has_focus(focus: Option<&InputFocus>, windows: &Query<(), With<Window>>) -> bool {
-    focus
-        .and_then(InputFocus::get)
-        .is_some_and(|entity| !windows.contains(entity))
 }
 
 /// Every potion can be thrown (each has a drink and a thrown effect).

@@ -82,7 +82,7 @@ pub struct Weapon(pub WeaponStats);
 #[derive(Component, Debug, Clone, Copy, Default, Reflect)]
 pub struct Armor(pub f32);
 
-/// Base movement speed in tiles per second (status effects can modify it).
+/// Base movement speed in meters per second (Agility, statuses and terrain modify it).
 #[derive(Component, Debug, Clone, Copy, Reflect)]
 pub struct MoveSpeed(pub f32);
 
@@ -125,3 +125,48 @@ pub struct Velocity(pub Vec3);
 /// armor looks and checks `Requirement::Race`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
 pub struct Race(pub RaceId);
+
+/// Marks a player who died. Players aren't despawned (the run-over screen and saves still
+/// need them); combat ignores entities with `Dead`.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct Dead;
+
+/// The entity is using a tool (Returning Feather, Cartographer's Scroll). When `remaining_secs`
+/// reaches 0 the tool's effects happen and the item is used up; taking damage or being frozen
+/// first cancels it (the item is kept). The UI can draw a progress bar from `progress()`.
+#[derive(Component, Debug, Clone, Copy, Reflect)]
+pub struct Channeling {
+    pub item: ItemId,
+    pub total_secs: f32,
+    pub remaining_secs: f32,
+}
+
+impl Channeling {
+    /// 0.0 when started, 1.0 when done.
+    pub fn progress(&self) -> f32 {
+        if self.total_secs <= 0.0 {
+            return 1.0;
+        }
+        (1.0 - self.remaining_secs / self.total_secs).clamp(0.0, 1.0)
+    }
+}
+
+/// One chunk of terrain (about 8 × 8 quads). Its children hold the meshes and lights.
+/// Hide it (`Visibility::Hidden`) to hide that part of the floor, e.g. for fog of war.
+#[derive(Component, Debug, Clone)]
+pub struct TerrainChunk {
+    /// Chunk coordinates: world (x, z) divided by the chunk size, rounded down.
+    pub key: IVec2,
+    /// The points whose ground or props are drawn in this chunk (sorted).
+    pub points: Vec<PointId>,
+}
+
+/// Which mesh of a chunk an entity is.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TerrainPart {
+    /// Walkable surface: ground, ramps, cliffs and bridges. Click targets.
+    Ground,
+    Liquid,
+    /// Wall props, decorations, waterfalls, doors.
+    Props,
+}

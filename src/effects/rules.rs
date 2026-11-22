@@ -130,7 +130,6 @@ pub fn stat_bonus(statuses: &StatusEffects, defs: &Registry<StatusDef>, stat: St
 // Throwing
 // ---------------------------------------------------------------------------------------------
 
-
 /// How far a potion flies at Dexterity 0 (world units). `progression::throw_range_multiplier`
 /// stretches it up to ×1.5.
 pub const BASE_THROW_RANGE: f32 = 8.0;
@@ -331,7 +330,12 @@ mod tests {
         assert!(close(far.x, 8.0) && far.y == 0.5);
 
         // 90° to the left of +X (rotating around Y) is −Z.
-        let turned = throw_landing(from, Vec3::new(4.0, 0.0, 0.0), 8.0, std::f32::consts::FRAC_PI_2);
+        let turned = throw_landing(
+            from,
+            Vec3::new(4.0, 0.0, 0.0),
+            8.0,
+            std::f32::consts::FRAC_PI_2,
+        );
         assert!(close(turned.x, 0.0) && close(turned.z, -4.0));
 
         // Throwing at your own feet is fine (no NaN from normalizing a zero vector).
@@ -347,6 +351,9 @@ mod tests {
         let mid = arc_position(start, end, 2.0, 0.5);
         assert!(close(mid.y, 0.5 + 2.0));
         assert_eq!(flight_secs(0.0), MIN_FLIGHT_SECS);
-        assert!(close(horizontal_distance(Vec3::new(3.0, 5.0, 4.0), Vec3::ZERO), 5.0));
+        assert!(close(
+            horizontal_distance(Vec3::new(3.0, 5.0, 4.0), Vec3::ZERO),
+            5.0
+        ));
     }
 }

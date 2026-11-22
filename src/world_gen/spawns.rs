@@ -10,7 +10,7 @@
 use chacha20::ChaCha8Rng;
 use rand::RngExt;
 
-use crate::core::difficulty::{FIELD_CAULDRON_CHANCE, FIELD_RUNE_STONE_CHANCE};
+use crate::core::difficulty::{self, FIELD_CAULDRON_CHANCE, FIELD_RUNE_STONE_CHANCE};
 use crate::core::grid::{SpawnKind, StationKind, StationQuality, Terrain};
 use crate::core::items::KeyKind;
 
@@ -18,20 +18,12 @@ use super::canvas::Canvas;
 use super::content::FloorContent;
 use super::island::{Island, ZoneKind};
 
-/// Densities (one per this many walkable points). Floors grow with depth
-/// (`difficulty::floor_size`), so deeper floors get more of everything.
-const POINTS_PER_MONSTER: usize = 55;
-const POINTS_PER_CRITTER: usize = 220;
-const POINTS_PER_GATHERABLE: usize = 45;
+// How many monsters, critters, plants and chests a floor gets is tuned in `core::difficulty`
+// (`points_per_monster`, `campfire_chance`...), so it can change with depth.
 /// No monster closer than this (in points) to the player start.
 const MONSTER_SAFE_RADIUS: f32 = 9.0;
 /// The Iron Key lies at least this far (in points) from its door, when possible.
 const KEY_DOOR_DISTANCE: f32 = 8.0;
-const CAMPFIRE_CHANCE: f32 = 0.35;
-/// Chance of a chest that needs a Gold Key somewhere on the floor.
-const GOLD_CHEST_CHANCE: f32 = 0.25;
-/// Chance of a chest on top of each plateau ("worth climbing").
-const PLATEAU_CHEST_CHANCE: f32 = 0.5;
 /// Share of plants that grow on plateaus when there are any.
 const PLATEAU_PLANT_SHARE: f32 = 0.3;
 
@@ -272,7 +264,7 @@ pub fn populate(
     }
 
     // 3. A campfire to rest at.
-    if rng.random::<f32>() < CAMPFIRE_CHANCE {
+    if rng.random::<f32>() < difficulty::campfire_chance(content.depth) {
         let campfire = SpawnKind::Station {
             kind: StationKind::Campfire,
             quality: StationQuality::Field,
@@ -282,12 +274,12 @@ pub fn populate(
 
     // 4. Chests: on plateaus (worth the climb), in side areas, maybe one needing a Gold Key.
     for top in &plateau_tops {
-        if rng.random::<f32>() < PLATEAU_CHEST_CHANCE {
+        if rng.random::<f32>() < difficulty::plateau_chest_chance(content.depth) {
             spots.place(canvas, top, chest, rng);
         }
     }
     spots.place(canvas, &side_points, chest, rng);
-    if rng.random::<f32>() < GOLD_CHEST_CHANCE {
+    if rng.random::<f32>() < difficulty::gold_chest_chance(content.depth) {
         spots.place(canvas, &side_points, SpawnKind::Chest { locked: true }, rng);
     }
 
@@ -304,20 +296,20 @@ pub fn populate(
 
     // 6. Monsters, critters and plants from the biome's habitats.
     if what.monsters && !content.monsters.is_empty() {
-        for _ in 0..(walkable / POINTS_PER_MONSTER).max(2) {
+        for _ in 0..(walkable / difficulty::points_per_monster(content.depth)).max(2) {
             let monster = SpawnKind::Monster(pick_weighted(rng, &content.monsters));
             spots.place(canvas, &away_from_start, monster, rng);
         }
     }
     if !content.critters.is_empty() {
-        for _ in 0..(walkable / POINTS_PER_CRITTER).max(1) {
+        for _ in 0..(walkable / difficulty::points_per_critter(content.depth)).max(1) {
             let critter = SpawnKind::Monster(pick_weighted(rng, &content.critters));
             spots.place(canvas, &main_points, critter, rng);
         }
     }
     if !content.gatherables.is_empty() {
         let on_plateaus: Vec<usize> = plateau_tops.iter().flatten().copied().collect();
-        for _ in 0..walkable / POINTS_PER_GATHERABLE {
+        for _ in 0..walkable / difficulty::points_per_gatherable(content.depth) {
             let plant = SpawnKind::Gatherable(pick_weighted(rng, &content.gatherables));
             let up_there = !on_plateaus.is_empty() && rng.random::<f32>() < PLATEAU_PLANT_SHARE;
             let _ = (up_there && spots.place(canvas, &on_plateaus, plant, rng))

@@ -17,26 +17,19 @@ use super::{RecallPastLifeRequested, RevealFloorRequested, ThrownPotion};
 use crate::core::components::Health;
 use crate::core::ids::ItemId;
 use crate::core::messages::{
-    ApplyStatus, DamageDealt, DamageKind, EntityDied, PotionIdentified, TravelRequested,
+    ApplyStatus, DamageKind, DamageRequested, PotionIdentified, ReturnBlocked, TravelRequested,
 };
 use crate::core::states::RunState;
 use crate::core::status::Effect;
 use crate::core::tower::FloorKind;
 
-/// Why the Returning Feather can't take you anywhere right now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReturnBlocked {
-    /// Boss floors can't be left with a feather.
-    BossFloor,
-    /// No city on this floor or above (e.g. before the first city, or on the hub).
-    NoCity,
-    /// You are standing in the city it would take you to.
-    AlreadyThere,
-}
-
 /// Where `Effect::ReturnToCity` would take you from `depth`: the deepest city at or above it.
 pub fn return_destination(run: &RunState, depth: u32) -> Result<u32, ReturnBlocked> {
-    if run.plan.floor(depth).is_some_and(|f| f.kind == FloorKind::Boss) {
+    if run
+        .plan
+        .floor(depth)
+        .is_some_and(|f| f.kind == FloorKind::Boss)
+    {
         return Err(ReturnBlocked::BossFloor);
     }
     match run.plan.last_city_at_or_above(depth) {
@@ -51,10 +44,12 @@ pub fn return_destination(run: &RunState, depth: u32) -> Result<u32, ReturnBlock
 pub struct EffectApplier<'w, 's> {
     /// `Without<ThrownPotion>` promises Bevy this query never touches flying potions, so a
     /// system can also *move* potions (`&mut Transform`) without a borrow conflict.
-    targets: Query<'w, 's, (&'static mut Health, Option<&'static Transform>), Without<ThrownPotion>>,
+    targets:
+        Query<'w, 's, (&'static mut Health, Option<&'static Transform>), Without<ThrownPotion>>,
     statuses: MessageWriter<'w, ApplyStatus>,
-    damage: MessageWriter<'w, DamageDealt>,
-    deaths: MessageWriter<'w, EntityDied>,
+    /// Damage goes through combat's pipeline, which lowers `Health`, writes `DamageDealt` and is
+    /// the only place that reports deaths (`EntityDied`).
+    damage: MessageWriter<'w, DamageRequested>,
     travel: MessageWriter<'w, TravelRequested>,
     reveal: MessageWriter<'w, RevealFloorRequested>,
     recall: MessageWriter<'w, RecallPastLifeRequested>,
@@ -67,7 +62,7 @@ impl EffectApplier<'_, '_> {
     /// Carries out `effects` on `target`, in order.
     ///
     /// - `source`: who caused it (the thrower, the drinker...). Becomes `DamageDealt::source`,
-    ///   `ApplyStatus::source` and `EntityDied::killer`.
+    ///   `ApplyStatus::source` (and, through combat, `EntityDied::killer`).
     /// - `kind`: how `Effect::Damage` is reported (`Thrown` for splashes, `Status` otherwise).
     ///
     /// Statuses are *requested* with `ApplyStatus` (handled later in the same gameplay tick), so
@@ -99,7 +94,8 @@ impl EffectApplier<'_, '_> {
                     });
                 }
                 Effect::RevealFloor => {
-                    self.reveal.write(RevealFloorRequested { requester: target });
+                    self.reveal
+                        .write(RevealFloorRequested { requester: target });
                 }
                 Effect::ReturnToCity => match self.return_destination() {
                     Ok(depth) => {
@@ -108,7 +104,8 @@ impl EffectApplier<'_, '_> {
                     Err(why) => warn!("{target} can't return to a city: {why:?}"),
                 },
                 Effect::RecallPastLife => {
-                    self.recall.write(RecallPastLifeRequested { entity: target });
+                    self.recall
+                        .write(RecallPastLifeRequested { entity: target });
                 }
             }
         }
@@ -125,30 +122,30 @@ impl EffectApplier<'_, '_> {
         health.current = (health.current + amount).min(health.max);
     }
 
-    /// Removes health (never below 0) and reports it with `DamageDealt`. If this kills the
-    /// target, also writes `EntityDied` (combat then despawns it or ends the run).
-    pub fn damage(&mut self, target: Entity, amount: f32, source: Option<Entity>, kind: DamageKind) {
-        let Ok((mut health, transform)) = self.targets.get_mut(target) else {
+    /// Requests `amount` damage on `target` through combat's damage pipeline
+    /// (`DamageRequested`). Combat lowers `Health`, reports `DamageDealt`, and at 0 health is the
+    /// one place that writes `EntityDied`. Damage over time (`DamageKind::Status`) ignores
+    /// armor; thrown splashes go through the target's defences like any hit.
+    pub fn damage(
+        &mut self,
+        target: Entity,
+        amount: f32,
+        source: Option<Entity>,
+        kind: DamageKind,
+    ) {
+        let Ok((health, _)) = self.targets.get(target) else {
             return;
         };
         if health.is_dead() || !amount.is_finite() || amount <= 0.0 {
             return;
         }
-        let dealt = amount.min(health.current);
-        health.current -= dealt;
-        self.damage.write(DamageDealt {
+        self.damage.write(DamageRequested {
             source,
             target,
-            amount: dealt,
+            amount,
             kind,
+            trains: None,
         });
-        if health.is_dead() {
-            self.deaths.write(EntityDied {
-                entity: target,
-                killer: source,
-                position: transform.map_or(Vec3::ZERO, |t| t.translation),
-            });
-        }
     }
 
     /// Marks a potion type as identified for this run. Writes `PotionIdentified` only the first

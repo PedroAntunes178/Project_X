@@ -41,5 +41,12 @@ Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with
 - Monsters can name `MonsterSounds` (attack, hurt, death); leave `NONE` until task 20 has
   sounds to point at. Never play sounds yourself.
 
+## Round 2 is merged
+- Monsters attack through combat like players (`AttackIntent`); to deal special damage (boss
+  slams, area attacks) send `DamageRequested`. Combat handles death and loot timing: drop loot on
+  `EntityDied`.
+- Movement: send `MoveToIntent`; the player module's movement system moves every entity with
+  `MoveSpeed`. Use `core::motion::facing_rotation` to face targets.
+
 ## Done when
 Critters flee, monsters chase and attack, the boss changes phase and plays differently in slot 1.

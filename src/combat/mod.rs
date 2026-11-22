@@ -51,33 +51,17 @@ use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
 
 use crate::core::components::Faction;
-use crate::core::messages::DamageKind;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, PauseState};
-use crate::core::stats::Stat;
 
-pub use abilities::{AbilityCast, AbilityCooldowns, Casting, SlotAvailability};
+pub use abilities::{Casting, SlotAvailability};
+// Shared with other modules (effects, runes, UI, animation), so they are defined in `core`.
+pub use crate::core::abilities::{ACTIVE_SLOT_COUNT, AbilityCooldowns, slot_index};
+pub use crate::core::components::Dead;
+pub use crate::core::messages::{AbilityCast, DamageRequested};
 pub use attack::{AttackCooldown, AttackOrder, Windup};
-pub use health::{Dead, LastAttacker};
+pub use health::LastAttacker;
 pub use projectile::Projectile;
-
-/// Deal `amount` damage to `target` through combat's damage pipeline.
-///
-/// `amount` is the damage *before* the target's defences (armor, Toughness, passives), but
-/// after everything on the attacker's side (stats, statuses, crits). Combat then lowers
-/// `Health`, writes `DamageDealt` and, at 0 health, `EntityDied`.
-///
-/// The sender is responsible for checking factions first (see `rules::can_hurt`).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct DamageRequested {
-    pub source: Option<Entity>,
-    pub target: Entity,
-    pub amount: f32,
-    pub kind: DamageKind,
-    /// Stat the *source* trains by landing this hit, if it's a player (Strength for melee,
-    /// Dexterity for projectiles). Abilities train Magic when cast instead, so they use `None`.
-    pub trains: Option<Stat>,
-}
 
 /// Every combat system runs in this set (in `FixedUpdate`), so other modules can order
 /// against it, e.g. `.before(CombatSystems)` to apply statuses before attacks are checked.
@@ -106,9 +90,7 @@ pub struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<DamageRequested>()
-            .add_message::<AbilityCast>()
-            .init_resource::<CombatRng>()
+        app.init_resource::<CombatRng>()
             .add_systems(OnEnter(AppState::InRun), seed_combat_rng)
             .add_systems(
                 FixedUpdate,

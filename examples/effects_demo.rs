@@ -101,7 +101,13 @@ fn main() {
         .add_systems(PostStartup, (stand_below_a_city, give_kit))
         .add_systems(
             Update,
-            (keyboard, throw_on_click, log_events, show_panel, scripted_screenshot),
+            (
+                keyboard,
+                throw_on_click,
+                log_events,
+                show_panel,
+                scripted_screenshot,
+            ),
         )
         .run();
 }
@@ -403,7 +409,10 @@ fn log_events(
         log.push(format!("Identified: it was a {}!", name(p.potion)));
     }
     for t in travel.read() {
-        log.push(format!("TravelRequested to floor {} (world_gen would take you there)", t.depth));
+        log.push(format!(
+            "TravelRequested to floor {} (world_gen would take you there)",
+            t.depth
+        ));
     }
     for _ in reveal.read() {
         log.push("RevealFloorRequested (the map would reveal the floor)".into());
@@ -423,7 +432,13 @@ fn show_panel(
     selected: Res<Selected>,
     log: Res<EventLog>,
     players: Query<
-        (&Health, &Stats, &Inventory, Option<&StatusEffects>, Option<&Channeling>),
+        (
+            &Health,
+            &Stats,
+            &Inventory,
+            Option<&StatusEffects>,
+            Option<&Channeling>,
+        ),
         With<Player>,
     >,
     dummies: Query<(&Health, Option<&StatusEffects>), With<Dummy>>,
@@ -431,7 +446,10 @@ fn show_panel(
     // Unidentified potions show the generic name, like the real UI will.
     let display = |id: ItemId| match items.get(id) {
         Some(def) if matches!(def.kind, ItemKind::Potion(_)) && !run.potions.is_identified(id) => {
-            format!("{UNIDENTIFIED_POTION_NAME} ({:?} bottle)", run.potions.bottle_shape(id))
+            format!(
+                "{UNIDENTIFIED_POTION_NAME} ({:?} bottle)",
+                run.potions.bottle_shape(id)
+            )
         }
         Some(def) => def.name.to_string(),
         None => id.0.to_string(),
@@ -446,10 +464,18 @@ fn show_panel(
                 format!("{name} {:.1}s{charges}", s.remaining_secs)
             })
             .collect();
-        if list.is_empty() { "-".to_string() } else { list.join(" | ") }
+        if list.is_empty() {
+            "-".to_string()
+        } else {
+            list.join(" | ")
+        }
     };
 
-    let mut out = format!("{HELP}\n\nFloor {} ({:?})\n", run.depth, run.plan.floor(run.depth).map(|f| f.kind));
+    let mut out = format!(
+        "{HELP}\n\nFloor {} ({:?})\n",
+        run.depth,
+        run.plan.floor(run.depth).map(|f| f.kind)
+    );
     for (health, stats, inventory, statuses, channel) in &players {
         out += &format!(
             "PLAYER  HP {:.0}/{:.0}   Strength {:.0}   Dexterity {:.0} (xp {:.1})\n  Statuses: {}\n",
