@@ -7,10 +7,12 @@ use bevy::prelude::*;
 
 use super::content::FloorContent;
 use super::stamp::{Mark, Stamp};
+use super::styles::Style;
 use super::{build_floor, city, generate_floor, hub, systems};
 use crate::content::BaseContentPlugin;
+use crate::content::biomes::{FROST_CAVERNS, TOWER_ARENA, VERDANT_RUINS};
 use crate::core::CorePlugin;
-use crate::core::biomes::{Barrier, BiomeDef};
+use crate::core::biomes::{Barrier, BiomeDef, LayoutRules};
 use crate::core::grid::{
     FloorGrid, PointId, SpawnKind, StationKind, StationQuality, Terrain, validate_floor,
 };
@@ -225,8 +227,9 @@ fn normal_floors_have_zones_terraces_secrets_and_life() {
         }
     }
     let n = floors.len();
+    // Ruins roll 1-3 height levels, so about a third of them are flat on purpose.
     assert!(
-        terraced * 10 >= n * 8,
+        terraced * 10 >= n * 6,
         "{terraced}/{n} floors have terraces"
     );
     assert!(locked * 5 >= n, "{locked}/{n} floors have a locked room");
@@ -490,6 +493,377 @@ fn memory_opens_doors_and_secrets() {
         grid.terrain(PointId(2)),
         Terrain::Wall,
         "plain walls stay walls"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Per-biome generation rules
+// ---------------------------------------------------------------------------------------------
+
+/// The plan for `seed` with every floor below the hub set to `biome`.
+fn plan_with_biome(world: &World, seed: u64, biome: BiomeId) -> TowerPlan {
+    let mut plan = plan_for(world, seed);
+    for floor in plan.floors.iter_mut().skip(1) {
+        floor.biome = Some(biome);
+    }
+    plan
+}
+
+#[test]
+fn every_layout_style_is_fair_for_500_seeds() {
+    for (biome, style) in [
+        (VERDANT_RUINS, Style::Ruins),
+        (FROST_CAVERNS, Style::Caverns),
+        (TOWER_ARENA, Style::Arena),
+    ] {
+        for_many_seeds(500, false, |world, seed| {
+            let plan = plan_with_biome(world, seed, biome);
+            for depth in 0..=plan.total_floors {
+                let content = FloorContent::read(world, &plan, depth);
+                if depth > 0 {
+                    assert_eq!(content.style, style);
+                }
+                let grid = build_floor(&content, &RunRng::new(seed), 0);
+                if let Err(error) = validate_floor(&grid, !plan.is_final_floor(depth)) {
+                    panic!(
+                        "{style:?}, seed {seed}, floor {depth} ({:?}): {error:?}",
+                        content.kind
+                    );
+                }
+            }
+        });
+    }
+}
+
+/// Share of each terrain among the points that aren't the abyss around the island.
+#[derive(Debug, Default, Clone, Copy)]
+struct Shares {
+    wall: f32,
+    liquid: f32,
+    holes: f32,
+    ramps: f32,
+    bridges: f32,
+}
+
+/// Void points the abyss outside can't reach through other void points: chasm holes.
+fn interior_void(grid: &FloorGrid) -> usize {
+    let outside = grid.flood_fill(PointId(0), |_| true);
+    let _ = outside; // (flood_fill follows the height rule; walk the void by hand instead)
+    let mut seen = vec![false; grid.len()];
+    let mut queue = std::collections::VecDeque::from([0usize]);
+    seen[0] = true;
+    while let Some(p) = queue.pop_front() {
+        for n in &grid.neighbors[p] {
+            if !seen[n.index()] && grid.terrain(*n) == Terrain::Void {
+                seen[n.index()] = true;
+                queue.push_back(n.index());
+            }
+        }
+    }
+    grid.ids()
+        .filter(|&p| grid.terrain(p) == Terrain::Void && !seen[p.index()])
+        .count()
+}
+
+fn shares(grid: &FloorGrid) -> Shares {
+    let holes = interior_void(grid);
+    let solid = grid
+        .ids()
+        .filter(|&p| grid.terrain(p) != Terrain::Void)
+        .count()
+        + holes;
+    let share = |terrain: Terrain| grid.points_with(terrain).count() as f32 / solid as f32;
+    Shares {
+        wall: share(Terrain::Wall),
+        liquid: share(Terrain::Liquid),
+        holes: holes as f32 / solid as f32,
+        ramps: share(Terrain::Ramp),
+        bridges: share(Terrain::Bridge) + share(Terrain::ShallowLiquid),
+    }
+}
+
+/// Average shares over `seeds` normal floors at depth 4 built with `content` (as given).
+fn average_shares(world: &World, seeds: u64, tweak: impl Fn(&mut FloorContent)) -> Shares {
+    let mut total = Shares::default();
+    for seed in 0..seeds {
+        let plan = plan_with_biome(world, seed, VERDANT_RUINS);
+        let mut content = FloorContent::read(world, &plan, 4);
+        content.kind = FloorKind::Normal;
+        tweak(&mut content);
+        let grid = build_floor(&content, &RunRng::new(seed), 0);
+        assert_eq!(
+            validate_floor(&grid, true),
+            Ok(()),
+            "seed {seed}: {:?}",
+            content.rules
+        );
+        let s = shares(&grid);
+        total.wall += s.wall;
+        total.liquid += s.liquid;
+        total.holes += s.holes;
+        total.ramps += s.ramps;
+        total.bridges += s.bridges;
+    }
+    let n = seeds as f32;
+    Shares {
+        wall: total.wall / n,
+        liquid: total.liquid / n,
+        holes: total.holes / n,
+        ramps: total.ramps / n,
+        bridges: total.bridges / n,
+    }
+}
+
+#[test]
+fn biomes_from_the_same_seed_look_different() {
+    let app = content_world(false);
+    let world = app.world();
+    let floor = |seed: u64, biome: BiomeId| {
+        let plan = plan_with_biome(world, seed, biome);
+        let mut content = FloorContent::read(world, &plan, 5);
+        content.kind = FloorKind::Normal;
+        build_floor(&content, &RunRng::new(seed), 0)
+    };
+    let mut sums = [Shares::default(); 3];
+    for seed in 0..40 {
+        let grids = [
+            floor(seed, VERDANT_RUINS),
+            floor(seed, FROST_CAVERNS),
+            floor(seed, TOWER_ARENA),
+        ];
+        assert_ne!(grids[0].points, grids[1].points, "seed {seed}");
+        assert_ne!(grids[0].points, grids[2].points, "seed {seed}");
+        for (sum, grid) in sums.iter_mut().zip(&grids) {
+            let s = shares(grid);
+            sum.wall += s.wall;
+            sum.liquid += s.liquid;
+            sum.holes += s.holes;
+            sum.bridges += s.bridges;
+        }
+    }
+    let [ruins, caverns, arena] = sums;
+    // Ruins: rivers and ponds. Caverns: rock walls and chasms. Arena: one open zone.
+    assert!(
+        ruins.liquid > caverns.liquid,
+        "liquid {ruins:?} vs {caverns:?}"
+    );
+    assert!(
+        caverns.wall > 2.0 * ruins.wall,
+        "walls {caverns:?} vs {ruins:?}"
+    );
+    assert!(
+        caverns.holes > ruins.holes,
+        "chasms {caverns:?} vs {ruins:?}"
+    );
+    assert_eq!(arena.bridges, 0.0, "the arena is one zone: no crossings");
+    assert!(
+        arena.wall < ruins.wall && arena.liquid < ruins.liquid,
+        "{arena:?}"
+    );
+}
+
+#[test]
+fn every_layout_parameter_changes_the_floor() {
+    let app = content_world(false);
+    let world = app.world();
+    // A plain base: rivers between zones, no extras, so each parameter shows on its own.
+    let base = LayoutRules {
+        generator: "ruins",
+        zones: (4, 4),
+        passage_width: (1, 1),
+        height_levels: (2, 2),
+        liquid: 0.0,
+        chasms: 0.0,
+        obstacles: 0.0,
+        ramps: 0.5,
+        secret_zone_chance: 0.0,
+        locked_zone_chance: 0.0,
+        props: 0.3,
+    };
+    let with = |rules: LayoutRules, barrier: Barrier| {
+        move |content: &mut FloorContent| {
+            content.rules = rules;
+            content.style = Style::from_name(rules.generator);
+            content.barrier = barrier;
+        }
+    };
+    let measure =
+        |rules: LayoutRules, barrier: Barrier| average_shares(world, 30, with(rules, barrier));
+
+    let few = measure(
+        LayoutRules {
+            zones: (2, 2),
+            ..base
+        },
+        Barrier::River,
+    );
+    let many = measure(
+        LayoutRules {
+            zones: (8, 8),
+            ..base
+        },
+        Barrier::River,
+    );
+    assert!(
+        many.bridges > few.bridges * 1.5,
+        "zones: {few:?} vs {many:?}"
+    );
+
+    let narrow = measure(base, Barrier::River);
+    let wide = measure(
+        LayoutRules {
+            passage_width: (3, 3),
+            ..base
+        },
+        Barrier::River,
+    );
+    assert!(
+        wide.bridges > narrow.bridges * 1.8,
+        "passage width: {narrow:?} vs {wide:?}"
+    );
+
+    let dry = measure(base, Barrier::Wall);
+    let wet = measure(
+        LayoutRules {
+            liquid: 0.2,
+            ..base
+        },
+        Barrier::Wall,
+    );
+    assert_eq!(dry.liquid, 0.0);
+    assert!(wet.liquid > 0.08, "liquid: {wet:?}");
+
+    let whole = measure(base, Barrier::Wall);
+    let holed = measure(
+        LayoutRules {
+            chasms: 0.2,
+            ..base
+        },
+        Barrier::Wall,
+    );
+    assert!(
+        holed.holes > whole.holes + 0.08,
+        "chasms: {whole:?} vs {holed:?}"
+    );
+
+    let open = measure(base, Barrier::River);
+    let cluttered = measure(
+        LayoutRules {
+            obstacles: 0.5,
+            ..base
+        },
+        Barrier::River,
+    );
+    assert!(
+        cluttered.wall > open.wall + 0.08,
+        "obstacles: {open:?} vs {cluttered:?}"
+    );
+
+    let hilly = LayoutRules {
+        height_levels: (4, 4),
+        ..base
+    };
+    let steep = measure(
+        LayoutRules {
+            ramps: 0.0,
+            ..hilly
+        },
+        Barrier::Wall,
+    );
+    let gentle = measure(
+        LayoutRules {
+            ramps: 1.0,
+            ..hilly
+        },
+        Barrier::Wall,
+    );
+    assert!(
+        gentle.ramps > steep.ramps * 1.5,
+        "ramps: {steep:?} vs {gentle:?}"
+    );
+
+    // Height levels: one level is completely flat; four levels climb high.
+    for seed in 0..20 {
+        let levels = |height_levels| {
+            let plan = plan_with_biome(world, seed, VERDANT_RUINS);
+            let mut content = FloorContent::read(world, &plan, 4);
+            content.kind = FloorKind::Normal;
+            with(
+                LayoutRules {
+                    height_levels,
+                    ..base
+                },
+                Barrier::River,
+            )(&mut content);
+            let grid = build_floor(&content, &RunRng::new(seed), 0);
+            grid.points
+                .iter()
+                .filter(|p| p.terrain.is_walkable())
+                .map(|p| p.height)
+                .max()
+                .unwrap_or(0)
+        };
+        assert_eq!(levels((1, 1)), 0, "seed {seed}: one level is flat");
+        assert!(
+            levels((4, 4)) <= 3,
+            "seed {seed}: never above the highest level"
+        );
+    }
+    // More levels: higher floors on average.
+    let mean_top = |height_levels| {
+        (0..20)
+            .map(|seed| {
+                let plan = plan_with_biome(world, seed, VERDANT_RUINS);
+                let mut content = FloorContent::read(world, &plan, 4);
+                content.kind = FloorKind::Normal;
+                with(
+                    LayoutRules {
+                        height_levels,
+                        ..base
+                    },
+                    Barrier::River,
+                )(&mut content);
+                let grid = build_floor(&content, &RunRng::new(seed), 0);
+                grid.points
+                    .iter()
+                    .filter(|p| p.terrain.is_walkable())
+                    .map(|p| p.height as f32)
+                    .fold(0.0, f32::max)
+            })
+            .sum::<f32>()
+            / 20.0
+    };
+    let (two, four) = (mean_top((2, 2)), mean_top((4, 4)));
+    assert!(
+        four > two + 0.8,
+        "height levels: highest point {two} vs {four}"
+    );
+
+    // Secret and locked zone chances.
+    let rooms = |rules: LayoutRules| {
+        (0..30)
+            .map(|seed| {
+                let plan = plan_with_biome(world, seed, VERDANT_RUINS);
+                let mut content = FloorContent::read(world, &plan, 4);
+                content.kind = FloorKind::Normal;
+                with(rules, Barrier::River)(&mut content);
+                let grid = build_floor(&content, &RunRng::new(seed), 0);
+                (
+                    grid.points_with(Terrain::SecretWall).count(),
+                    grid.points_with(Terrain::LockedDoor).count(),
+                )
+            })
+            .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+    };
+    assert_eq!(rooms(base), (0, 0));
+    let (secret, locked) = rooms(LayoutRules {
+        secret_zone_chance: 1.0,
+        locked_zone_chance: 1.0,
+        ..base
+    });
+    assert!(
+        secret >= 20 && locked >= 20,
+        "{secret} secret, {locked} locked of 30"
     );
 }
 

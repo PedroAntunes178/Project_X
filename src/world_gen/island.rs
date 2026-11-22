@@ -18,7 +18,10 @@
 //!    Rooms get their door (locked door or secret wall). Zones that can't be connected vanish.
 //! 5. **Plateaus.** Inside zones, away from borders, noise raises plateaus (and plateaus on
 //!    plateaus), each reached by one or two ramps.
-//! 6. **Pillars.** Rock pillars and short ruin walls are scattered where they can't cut a path.
+//! 6. **Features** (`features.rs`): pools, chasm holes and obstacles, shaped by the style.
+//!
+//! How much of each (zones, crossing width, height levels, ramps...) comes from the biome's
+//! `LayoutRules` (see `Shaping` and `styles.rs`).
 //!
 //! The rule that keeps everything fair: every change that *connects* things (crossings, doors,
 //! ramps) is checked so that it only connects the two zones it's meant for, and every change
@@ -41,19 +44,15 @@ use crate::core::grid::Terrain;
 const MIN_ZONE_POINTS: usize = 30;
 /// Zone seeds closer than this (in points) would make tiny zones: stop adding zones.
 const MIN_SEED_DISTANCE: f32 = 6.0;
-/// Highest base height for zones in biomes without cliffs (plateaus add up to 2 on top).
-const MAX_FLAT_ZONE_HEIGHT: u8 = 2;
 /// Room size range, in points (walls included).
 const ROOM_POINTS: (usize, usize) = (16, 26);
 /// Chance of a river crossing being a ford (`ShallowLiquid`) instead of a bridge.
 const FORD_CHANCE: f32 = 0.35;
 /// Extra crossings (loops) on top of the spanning tree: up to this many.
 const MAX_LOOPS: usize = 2;
-/// Plateaus: noise above this threshold rises (higher = fewer, smaller plateaus).
-const PLATEAU_THRESHOLD: f32 = 0.58;
 const MIN_PLATEAU_POINTS: usize = 6;
-/// One pillar or ruin wall per this many walkable points.
-const POINTS_PER_PILLAR: usize = 90;
+/// One terrace edge point in this many becomes a ramp when `Shaping::ramps` is 1.
+const EDGE_POINTS_PER_RAMP: f32 = 5.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZoneKind {
@@ -117,6 +116,20 @@ pub struct IslandSpec {
     pub root_height: u8,
     pub locked_rooms: usize,
     pub secret_rooms: usize,
+    pub shaping: Shaping,
+}
+
+/// The biome's layout parameters that shape heights and crossings (see `LayoutRules`).
+#[derive(Debug, Clone, Copy)]
+pub struct Shaping {
+    /// Highest height level zones and terraces may use (`height_levels - 1`; 0 = flat).
+    pub max_height: u8,
+    /// Crossing width range, in points.
+    pub passage_width: (u32, u32),
+    /// How many of a terrace's edge points become ramps (0 = just one ramp per terrace).
+    pub ramps: f32,
+    /// Terrace noise threshold from the style (lower = bigger terraces).
+    pub terrace_threshold: f32,
 }
 
 pub struct Island {
@@ -135,6 +148,7 @@ pub struct Island {
     pub plateau_tops: Vec<Vec<usize>>,
     /// Pairs of zones joined by a crossing or a door.
     pub links: Vec<(usize, usize)>,
+    pub shaping: Shaping,
 }
 
 impl Island {
@@ -157,6 +171,7 @@ impl Island {
             reserved,
             plateau_tops: Vec::new(),
             links: Vec::new(),
+            shaping: spec.shaping,
         };
         island.grow_zones(spec.root_seed, spec.zone_count, &spec.root_points, rng);
         for _ in 0..spec.locked_rooms {
@@ -635,10 +650,12 @@ impl Island {
             options.shuffle(rng);
             let attached = options.into_iter().find(|&(u, v)| {
                 if self.barrier != Barrier::Cliff {
-                    // Neighbouring zones differ by at most one level (a ramp can fix that).
+                    // Neighbouring zones differ by at most one level (a ramp can fix that), and
+                    // stay within the biome's height levels.
                     let h = self.zones[u].height;
                     let mut heights = vec![h, h.saturating_add(1), h.saturating_sub(1)];
-                    heights.retain(|&h| h <= MAX_FLAT_ZONE_HEIGHT.max(root_height));
+                    let max = self.shaping.max_height.max(root_height);
+                    heights.retain(|&h| h <= max);
                     heights.dedup();
                     heights.shuffle(rng);
                     heights.into_iter().any(|h| {
@@ -725,24 +742,30 @@ impl Island {
         }
     }
 
-    /// Tries to build one crossing between zones `u` and `v`. Picks a random spot among all
+    /// Tries to build one crossing between zones `u` and `v`, as wide as the biome's
+    /// `passage_width` allows there (narrower if it doesn't fit). Picks a random spot among all
     /// that only connect these two zones and are away from other crossings.
     fn try_crossing(&mut self, u: usize, v: usize, rng: &mut ChaCha8Rng) -> bool {
-        let mut plans = if self.barrier == Barrier::Cliff {
+        let (min_width, max_width) = self.shaping.passage_width;
+        let wanted = rng.random_range(min_width.max(1)..=max_width.max(min_width).max(1));
+        let lanes = if self.barrier == Barrier::Cliff {
             self.staircase_plans(u, v)
         } else {
             let ford = self.barrier == Barrier::River && rng.random::<f32>() < FORD_CHANCE;
             self.bridge_plans(u, v, ford)
         };
-        plans.shuffle(rng);
-        let Some(plan) = plans.into_iter().find(|plan| self.is_clean(plan, u, v)) else {
-            return false;
-        };
-        self.apply(&plan);
-        self.links.push((u, v));
-        self.zones[u].links += 1;
-        self.zones[v].links += 1;
-        true
+        for width in (1..=wanted).rev() {
+            let mut plans = widen(&self.canvas, &lanes, width);
+            plans.shuffle(rng);
+            if let Some(plan) = plans.into_iter().find(|plan| self.is_clean(plan, u, v)) {
+                self.apply(&plan);
+                self.links.push((u, v));
+                self.zones[u].links += 1;
+                self.zones[v].links += 1;
+                return true;
+            }
+        }
+        false
     }
 
     /// Straight crossings over a barrier band: ground point of `u`, 1–3 band points, ground
@@ -788,7 +811,8 @@ impl Island {
                         }
                         plans.push(Plan {
                             cells,
-                            ends: [a, p],
+                            ends: vec![a, p],
+                            lane: Some((a, d)),
                         });
                     }
                     break;
@@ -832,7 +856,8 @@ impl Island {
                     } else {
                         plans.push(Plan {
                             cells: std::mem::take(&mut cells),
-                            ends: [a, p],
+                            ends: vec![a, p],
+                            lane: Some((a, d)),
                         });
                     }
                 }
@@ -847,7 +872,11 @@ impl Island {
     fn is_clean(&self, plan: &Plan, u: usize, v: usize) -> bool {
         let c = &self.canvas;
         let changed = |p: usize| plan.cells.iter().find(|cell| cell.0 == p);
-        let all_points = plan.cells.iter().map(|cell| cell.0).chain(plan.ends);
+        let all_points = plan
+            .cells
+            .iter()
+            .map(|cell| cell.0)
+            .chain(plan.ends.iter().copied());
         for p in all_points {
             let (x, z) = c.xz(p);
             for dz in -2..=2_i32 {
@@ -887,7 +916,7 @@ impl Island {
             self.canvas.set(p, terrain, height);
             self.crossing[p] = true;
         }
-        for p in plan.ends {
+        for &p in &plan.ends {
             self.crossing[p] = true;
         }
     }
@@ -916,7 +945,8 @@ impl Island {
                 if let (Some(o), Some(i)) = (outside, inside) {
                     plans.push(Plan {
                         cells: vec![(w, door, height)],
-                        ends: [o, i],
+                        ends: vec![o, i],
+                        lane: None,
                     });
                 }
             }
@@ -936,12 +966,15 @@ impl Island {
     // 5. Plateaus
     // -----------------------------------------------------------------------------------------
 
-    /// Raises plateaus inside main zones (two tiers at most), each with ramps. `start` is a
-    /// point that must stay reachable from everything (the player start).
+    /// Raises terraces inside main zones, tier on tier up to the biome's highest height level,
+    /// each with ramps. `start` is a point that must stay reachable from everything (the player
+    /// start).
     pub fn raise_plateaus(&mut self, start: usize, rng: &mut ChaCha8Rng) {
         let noise_seed: u64 = rng.random();
         let border_distance = self.distance_from_borders();
         let reachable_before = count_true(&self.canvas.reachable_with_secrets(start));
+        let threshold = self.shaping.terrace_threshold;
+        let max_height = self.shaping.max_height;
 
         // Tier 1: zone points 2+ steps from borders, crossings and reserved points.
         let protected =
@@ -953,45 +986,53 @@ impl Island {
                     && border_distance[p] >= 2
                     && !near_protected[p]
                     && self.canvas.terrain[p] == Terrain::Ground
-                    && self.noise_at(noise_seed, 20, p) > PLATEAU_THRESHOLD
+                    && self.canvas.height[p] < max_height
+                    && self.noise_at(noise_seed, 20, p) > threshold
             })
             .collect();
-        let mut tops = Vec::new();
-        for plateau in components(&self.canvas, &tier1) {
-            if let Some(raised) = self.raise(&plateau, start, reachable_before, rng) {
-                tops.push(raised);
-            }
-        }
+        let mut tops: Vec<Vec<usize>> = components(&self.canvas, &tier1)
+            .iter()
+            .filter_map(|plateau| self.raise(plateau, start, reachable_before, rng))
+            .collect();
 
-        // Tier 2: on big plateaus, 2+ steps inside their edge.
-        let mut final_tops = Vec::new();
-        for plateau in tops {
-            let on_plateau = mask_of(self.canvas.len(), &plateau);
-            let edge_near = spread(
-                &self.canvas,
-                |p| !on_plateau[p] || self.canvas.terrain[p] == Terrain::Ramp,
-                2,
-            );
-            let tier2: Vec<bool> = (0..self.canvas.len())
-                .map(|p| {
-                    on_plateau[p]
-                        && !edge_near[p]
-                        && self.canvas.terrain[p] == Terrain::Ground
-                        && self.noise_at(noise_seed, 21, p) > PLATEAU_THRESHOLD - 0.1
-                })
-                .collect();
+        // Higher tiers: on big enough terraces, 2+ steps inside their edge, while levels last.
+        for tier in 2.. {
+            let mut next_tops = Vec::new();
             let mut raised_any = false;
-            for upper in components(&self.canvas, &tier2) {
-                if let Some(raised) = self.raise(&upper, start, reachable_before, rng) {
-                    final_tops.push(raised);
-                    raised_any = true;
+            for plateau in tops {
+                let on_plateau = mask_of(self.canvas.len(), &plateau);
+                let edge_near = spread(
+                    &self.canvas,
+                    |p| !on_plateau[p] || self.canvas.terrain[p] == Terrain::Ramp,
+                    2,
+                );
+                let upper: Vec<bool> = (0..self.canvas.len())
+                    .map(|p| {
+                        on_plateau[p]
+                            && !edge_near[p]
+                            && self.canvas.terrain[p] == Terrain::Ground
+                            && self.canvas.height[p] < max_height
+                            && self.noise_at(noise_seed, 20 + tier, p) > threshold - 0.1
+                    })
+                    .collect();
+                let mut raised_here = false;
+                for piece in components(&self.canvas, &upper) {
+                    if let Some(raised) = self.raise(&piece, start, reachable_before, rng) {
+                        next_tops.push(raised);
+                        raised_here = true;
+                    }
                 }
+                if !raised_here {
+                    next_tops.push(plateau);
+                }
+                raised_any |= raised_here;
             }
+            tops = next_tops;
             if !raised_any {
-                final_tops.push(plateau);
+                break;
             }
         }
-        self.plateau_tops = final_tops;
+        self.plateau_tops = tops;
     }
 
     fn noise_at(&self, seed: u64, channel: u64, p: usize) -> f32 {
@@ -1029,7 +1070,10 @@ impl Island {
             return None;
         }
         edges.shuffle(rng);
-        let ramp_count = if points.len() > 25 { 2 } else { 1 };
+        // More ramps for biomes with gentle slopes, at least one so the top stays reachable.
+        let ramp_count = ((self.shaping.ramps * edges.len() as f32 / EDGE_POINTS_PER_RAMP).round()
+            as usize)
+            .max(1);
         let ramps: Vec<usize> = edges.into_iter().take(ramp_count).collect();
 
         for &p in points {
@@ -1058,43 +1102,12 @@ impl Island {
     }
 
     // -----------------------------------------------------------------------------------------
-    // 6. Pillars and finishing touches
+    // 6. Finishing touches (obstacles, pools and chasms are in `features.rs`)
     // -----------------------------------------------------------------------------------------
-
-    /// Scatters rock pillars (one point) and short ruin walls (two or three points in a line).
-    /// A piece only goes where the ring of points around it is flat walkable ground, so walking
-    /// around it is always possible and nothing gets cut off.
-    pub fn scatter_pillars(&mut self, rng: &mut ChaCha8Rng) {
-        let c = &self.canvas;
-        let walkable = (0..c.len()).filter(|&p| c.is_walkable(p)).count();
-        let wanted = walkable / POINTS_PER_PILLAR;
-        let mut candidates: Vec<usize> = (0..c.len())
-            .filter(|&p| self.zone_of[p].is_some_and(|z| self.zones[z].kind == ZoneKind::Main))
-            .collect();
-        candidates.shuffle(rng);
-        let mut placed = 0;
-        for p in candidates {
-            if placed >= wanted {
-                break;
-            }
-            let length = rng.random_range(1..=3);
-            let direction = DIRECTIONS[rng.random_range(0..2)];
-            let piece: Option<Vec<usize>> = (0..length)
-                .map(|i| self.canvas.offset(p, direction, i))
-                .collect();
-            let Some(piece) = piece else { continue };
-            if self.ring_is_clear(&piece) {
-                for &q in &piece {
-                    self.canvas.terrain[q] = Terrain::Wall;
-                }
-                placed += 1;
-            }
-        }
-    }
 
     /// True if `piece` and every point around it (8 directions) are plain ground at one height,
     /// with no crossing, reserved point or spawn.
-    fn ring_is_clear(&self, piece: &[usize]) -> bool {
+    pub(super) fn ring_is_clear(&self, piece: &[usize]) -> bool {
         let c = &self.canvas;
         let height = c.height[piece[0]];
         piece.iter().all(|&p| {
@@ -1117,6 +1130,24 @@ impl Island {
         })
     }
 
+    /// Fills `rock` points that are still abyss with solid rock (`Wall`), as high as the
+    /// highest ground next to them (cave walls in the caverns style).
+    pub fn fill_rock(&mut self, rock: &[bool]) {
+        for (p, &is_rock) in rock.iter().enumerate() {
+            if !is_rock || self.canvas.terrain[p] != Terrain::Void {
+                continue;
+            }
+            let top = self
+                .canvas
+                .neighbors(p)
+                .filter(|&q| self.canvas.terrain[q] != Terrain::Void)
+                .map(|q| self.canvas.height[q])
+                .max()
+                .unwrap_or(0);
+            self.canvas.set(p, Terrain::Wall, top);
+        }
+    }
+
     /// Liquids sit at the level of their lower bank (they were painted before heights were
     /// known). Call once the layout is done.
     pub fn settle_liquids(&mut self) {
@@ -1137,10 +1168,47 @@ impl Island {
     }
 }
 
-/// A crossing (or door) to build: the points to change, and the two ground points it joins.
+/// A crossing (or door) to build: the points to change, and the ground points it joins.
 struct Plan {
     cells: Vec<(usize, Terrain, u8)>,
-    ends: [usize; 2],
+    ends: Vec<usize>,
+    /// Single-lane crossings: where the lane starts and which way it goes (to widen it).
+    lane: Option<(usize, (i32, i32))>,
+}
+
+/// Crossings `width` lanes wide: each lane plus the next `width - 1` parallel lanes beside it
+/// (going the same way), merged into one plan. Only where all those lanes exist.
+fn widen(c: &Canvas, lanes: &[Plan], width: u32) -> Vec<Plan> {
+    use std::collections::HashMap;
+    let by_start: HashMap<(usize, (i32, i32)), &Plan> = lanes
+        .iter()
+        .filter_map(|plan| plan.lane.map(|lane| (lane, plan)))
+        .collect();
+    let mut plans = Vec::new();
+    for plan in lanes {
+        let Some((start, d)) = plan.lane else {
+            continue;
+        };
+        // Sideways to the crossing's direction.
+        let side = (d.1.abs(), d.0.abs());
+        let mut merged = Plan {
+            cells: plan.cells.clone(),
+            ends: plan.ends.clone(),
+            lane: None,
+        };
+        let all_lanes = (1..width as i32).all(|k| {
+            let Some(next) = c.offset(start, side, k).and_then(|s| by_start.get(&(s, d))) else {
+                return false;
+            };
+            merged.cells.extend(next.cells.iter().copied());
+            merged.ends.extend(next.ends.iter().copied());
+            true
+        });
+        if all_lanes {
+            plans.push(merged);
+        }
+    }
+    plans
 }
 
 /// How many points `inside` accepts are 4-connected to `start` (0 if `start` itself isn't).
@@ -1222,7 +1290,8 @@ pub fn count_true(mask: &[bool]) -> usize {
 }
 
 /// The outline of an island: a wobbly, turned ellipse around `centre` (in lattice points),
-/// keeping only the biggest connected piece (or the piece containing `keep[0]`).
+/// keeping only the biggest connected piece (or the piece containing `keep[0]`). `wobble` is
+/// how much the outline wavers (1 = a lot, 0 = a clean ellipse).
 /// `keep` points are always land. The canvas border is never land.
 pub fn island_outline(
     c: &Canvas,
@@ -1230,6 +1299,7 @@ pub fn island_outline(
     radii: bevy::math::Vec2,
     angle: f32,
     noise_seed: u64,
+    wobble: f32,
     keep: &[usize],
 ) -> Vec<bool> {
     let (sin, cos) = angle.sin_cos();
@@ -1247,8 +1317,8 @@ pub fn island_outline(
             );
             let distance = (local / radii).length();
             // The outline wobbles in and out, so the island isn't a perfect ellipse.
-            let wobble = 0.75 + 0.5 * value_noise(noise_seed, 6, x as f32 / 4.0, z as f32 / 4.0);
-            distance < wobble
+            let noise = value_noise(noise_seed, 6, x as f32 / 4.0, z as f32 / 4.0);
+            distance < 1.0 + wobble * (noise - 0.5) * 0.5
         })
         .collect();
     for &p in keep {

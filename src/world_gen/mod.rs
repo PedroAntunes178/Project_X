@@ -25,12 +25,14 @@ mod canvas;
 mod city;
 mod content;
 mod distort;
+mod features;
 mod hub;
 mod island;
 mod noise;
 mod normal;
 mod spawns;
 mod stamp;
+mod styles;
 mod systems;
 #[cfg(test)]
 mod tests;

@@ -3,8 +3,9 @@
 //! `cargo run --example world_gen_demo`
 //!
 //! Keys: `N` next floor (sends `DescendRequested`, like the stairs), `P` previous floor
-//! (`TravelRequested`), `R` new run (new seed), `Left`/`Right` orbit, `Up`/`Down` tilt,
-//! mouse wheel zoom.
+//! (`TravelRequested`), `B` cycle the shown floor's biome (same seed, so you see what each
+//! biome's layout style and rules do with it), `R` new run (new seed), `Left`/`Right` orbit,
+//! `Up`/`Down` tilt, mouse wheel zoom.
 //!
 //! What you see:
 //! - one dot per floor point, coloured by terrain (legend on screen), at its height;
@@ -14,11 +15,11 @@
 //!   mini-boss and boss big), chests (yellow, gold-locked: orange), Iron Keys (cyan),
 //!   stations (purple), NPCs (green), plants (lime).
 //!
-//! The demo adds two demo-only biomes ("Demo Peaks" with cliffs, "Demo Rift" with chasms), so
-//! all four barrier kinds show up. Set `DEMO_BIOMES=0` to see only the base game's biomes.
+//! The demo adds two demo-only biomes ("Demo Peaks": cliffs between zones, up to five levels;
+//! "Demo Rift": caverns cut by chasms), so all four barrier kinds show up. Set `DEMO_BIOMES=0` to see only the base game's biomes.
 //!
-//! `SEED=42` replays a tower; `FLOOR=10` starts on that floor; `SCREENSHOT=out.png` saves a
-//! screenshot and quits.
+//! `SEED=42` replays a tower; `FLOOR=10` starts on that floor; `BIOME=frost_caverns` (with
+//! `FLOOR=`) gives that floor another biome; `SCREENSHOT=out.png` saves a screenshot and quits.
 //!
 //! (On startup, `core`'s content check logs that no monsters live in the two demo biomes.
 //! That's expected: they only exist to show the layouts.)
@@ -28,7 +29,7 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use project_x::content::BaseContentPlugin;
 use project_x::core::CorePlugin;
-use project_x::core::biomes::{Barrier, BiomeDef};
+use project_x::core::biomes::{Barrier, BiomeDef, LayoutRules};
 use project_x::core::grid::{FloorGrid, SpawnKind, StationQuality, Terrain};
 use project_x::core::ids::BiomeId;
 use project_x::core::items::KeyKind;
@@ -79,18 +80,29 @@ fn main() {
 /// Biomes with the barriers the base game doesn't use yet. No monsters live there, so their
 /// floors only show the layout.
 fn add_demo_biomes(app: &mut App) {
-    for (id, name, barrier, color) in [
+    let peaks = LayoutRules {
+        height_levels: (3, 5),
+        ..LayoutRules::DEFAULT
+    };
+    let rift = LayoutRules {
+        generator: "caverns",
+        chasms: 0.12,
+        ..LayoutRules::DEFAULT
+    };
+    for (id, name, barrier, color, layout) in [
         (
             "demo_peaks",
             "Demo Peaks",
             Barrier::Cliff,
             Color::srgb(0.6, 0.6, 0.55),
+            peaks,
         ),
         (
             "demo_rift",
             "Demo Rift",
             Barrier::Chasm,
             Color::srgb(0.5, 0.4, 0.6),
+            rift,
         ),
     ] {
         app.register_content(BiomeDef {
@@ -103,7 +115,7 @@ fn add_demo_biomes(app: &mut App) {
             wall_color: Color::BLACK,
             block_set: "models/terrain_blocks.glb",
             barrier,
-            layout: project_x::core::biomes::LayoutRules::DEFAULT,
+            layout,
             terrain_style: "ruins",
             music: None,
             ambience: None,
@@ -146,20 +158,33 @@ fn back_into_the_run(mut next: ResMut<NextState<AppState>>) {
 }
 
 /// `FLOOR=n`: travel there once the first floor is built.
-fn start_on_floor(mut done: Local<bool>, mut travel: MessageWriter<TravelRequested>) {
+fn start_on_floor(
+    mut done: Local<bool>,
+    mut run: ResMut<RunState>,
+    mut travel: MessageWriter<TravelRequested>,
+) {
     if *done {
         return;
     }
     *done = true;
-    if let Some(depth) = std::env::var("FLOOR").ok().and_then(|f| f.parse().ok()) {
+    let depth = std::env::var("FLOOR").ok().and_then(|f| f.parse().ok());
+    let biome = std::env::var("BIOME").ok();
+    if let (Some(depth), Some(biome)) = (depth, &biome)
+        && let Some(floor) = run.plan.floors.get_mut(depth as usize)
+    {
+        // `BiomeId` wants a `&'static str`; leaking one small string in a demo is fine.
+        floor.biome = Some(BiomeId(Box::leak(biome.clone().into_boxed_str())));
+    }
+    if let Some(depth) = depth {
         travel.write(TravelRequested { depth });
     }
 }
 
-/// Floor keys: next, previous, new run.
+/// Floor keys: next, previous, next biome, new run.
 fn floor_keys(
     keys: Res<ButtonInput<KeyCode>>,
-    run: Option<Res<RunState>>,
+    run: Option<ResMut<RunState>>,
+    biomes: Res<Registry<BiomeDef>>,
     mut descend: MessageWriter<DescendRequested>,
     mut travel: MessageWriter<TravelRequested>,
     mut next: ResMut<NextState<AppState>>,
@@ -167,10 +192,24 @@ fn floor_keys(
     if keys.just_pressed(KeyCode::KeyN) {
         descend.write(DescendRequested);
     }
-    if let (true, Some(run)) = (keys.just_pressed(KeyCode::KeyP), run) {
+    let Some(mut run) = run else { return };
+    if keys.just_pressed(KeyCode::KeyP) {
         travel.write(TravelRequested {
             depth: run.depth.saturating_sub(1),
         });
+    }
+    if keys.just_pressed(KeyCode::KeyB) {
+        // Swap this floor's biome in the plan for the next registered one (the arena too),
+        // then rebuild the floor: same seed, different rules.
+        let depth = run.depth;
+        let all: Vec<BiomeId> = biomes.iter().map(|b| b.id).collect();
+        if let Some(floor) = run.plan.floors.get_mut(depth as usize)
+            && !all.is_empty()
+        {
+            let current = floor.biome.and_then(|b| all.iter().position(|&id| id == b));
+            floor.biome = Some(all[current.map_or(0, |i| (i + 1) % all.len())]);
+            travel.write(TravelRequested { depth });
+        }
     }
     if keys.just_pressed(KeyCode::KeyR) {
         next.set(AppState::CharacterSelect);
@@ -330,7 +369,10 @@ fn update_text(
         .and_then(|f| f.biome)
         .and_then(|b| biomes.get(b))
         .map_or("-".to_string(), |b| {
-            format!("{} ({:?} barrier)", b.name, b.barrier)
+            format!(
+                "{}  ({} style, {:?} barrier)",
+                b.name, b.layout.generator, b.barrier
+            )
         });
     let name = |id| monsters.get(id).map_or("?", |m: &MonsterDef| m.name);
     let mut lines = vec![
@@ -374,7 +416,9 @@ fn update_text(
         "Dots: green ground, yellow ramp, blue liquid, light blue ford, brown bridge,".into(),
     );
     lines.push("grey wall, orange locked door, pink secret wall, magenta stairs".into());
-    lines.push("N next floor  P previous  R new seed  arrows orbit/tilt  wheel zoom".into());
+    lines.push(
+        "N next floor  P previous  B next biome  R new seed  arrows orbit/tilt  wheel zoom".into(),
+    );
     text.0 = lines.join("\n");
 }
 

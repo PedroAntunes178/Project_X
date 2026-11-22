@@ -21,18 +21,18 @@ use crate::core::rng::RunRng;
 
 use super::canvas::Canvas;
 use super::content::FloorContent;
-use super::island::{Island, IslandSpec, ZoneKind, island_outline};
+use super::features::{furnish, shaping};
+use super::island::{Island, IslandSpec, ZoneKind};
 use super::spawns::{Populate, place_start, populate};
 use super::stamp::{Mark, Stamp};
 use super::stream_label;
+use super::styles::outline;
 
 /// Rows of abyss between the approach and the arena (crossed by bridges).
 const GAP_ROWS: u32 = 2;
 /// The plaza in front of the arena: rows deep, and points wider than the entrances on each side.
 const PLAZA_ROWS: u32 = 3;
 const PLAZA_MARGIN: u32 = 3;
-const LOCKED_ROOM_CHANCE: f32 = 0.3;
-const SECRET_ROOM_CHANCE: f32 = 0.3;
 
 pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
     let depth = content.depth;
@@ -75,30 +75,35 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
         half_width * rng.random_range(0.85..1.0),
         half_height * rng.random_range(0.95..1.15),
     );
-    let mut land = island_outline(&canvas, centre, radii, 0.0, rng.random(), &plaza);
-    for (p, is_land) in land.iter_mut().enumerate() {
+    let mut shape = outline(content.style, &canvas, centre, radii, 0.0, &plaza, &mut rng);
+    for p in 0..canvas.len() {
         if canvas.xz(p).1 > last_row {
-            *is_land = false;
+            shape.land[p] = false;
+            shape.rock[p] = false;
         }
     }
 
     // The plaza is the root zone. In cliff biomes, keep the arena level with the plaza.
+    let shaping = shaping(content, &mut rng);
     let cliff = content.barrier == Barrier::Cliff;
     let root_height = entrance_height.max(if cliff {
         rng.random_range(0..=2)
     } else {
-        rng.random_range(0..=1)
+        rng.random_range(0..=shaping.max_height.min(1))
     });
-    let rows_of_approach = last_row;
+    // The approach is smaller than a whole floor: at most 5 zones.
+    let rules = &content.rules;
+    let (min_zones, max_zones) = (rules.zones.0.min(4), rules.zones.1.clamp(1, 5));
     let spec = IslandSpec {
-        land,
-        zone_count: rng.random_range(3..=(3 + rows_of_approach / 12).min(5) as usize),
+        land: shape.land,
+        zone_count: rng.random_range(min_zones..=max_zones.max(min_zones)) as usize,
         barrier: content.barrier,
         root_seed: plaza[plaza.len() / 2],
         root_points: plaza.clone(),
         root_height,
-        locked_rooms: usize::from(rng.random::<f32>() < LOCKED_ROOM_CHANCE),
-        secret_rooms: usize::from(rng.random::<f32>() < SECRET_ROOM_CHANCE),
+        locked_rooms: usize::from(rng.random::<f32>() < rules.locked_zone_chance),
+        secret_rooms: usize::from(rng.random::<f32>() < rules.secret_zone_chance),
+        shaping,
     };
     let mut island = Island::build(size, size, spec, &mut rng);
 
@@ -134,8 +139,7 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
         })
         .unwrap_or(0);
     let start = place_start(&mut island, start_zone, &mut rng);
-    island.raise_plateaus(start, &mut rng);
-    island.scatter_pillars(&mut rng);
+    furnish(&mut island, content, &shape.rock, start, &mut rng);
     island.settle_liquids();
 
     // Stairs (except on the final floor) wait behind the boss: the arena ground farthest
