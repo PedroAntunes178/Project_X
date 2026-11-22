@@ -165,8 +165,8 @@ impl Canvas {
         };
         let reachable = self.reachable_with_secrets(start);
         let mut removed = 0;
-        for i in 0..self.len() {
-            if self.is_walkable(i) && !reachable[i] {
+        for (i, &reached) in reachable.iter().enumerate() {
+            if self.is_walkable(i) && !reached {
                 self.set(i, Terrain::Void, 0);
                 removed += 1;
             }

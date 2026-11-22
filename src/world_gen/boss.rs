@@ -40,9 +40,7 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
     let arena = face_north(content.arena.clone().unwrap_or_else(Stamp::round_arena));
 
     // Room for the arena at the south end plus an approach of at least ~20 rows.
-    let size = floor_size(depth)
-        .max(arena.width + 10)
-        .max(arena.rows + 24);
+    let size = floor_size(depth).max(arena.width + 10).max(arena.rows + 24);
     let canvas = Canvas::new(size, size);
     let arena_x = (size - arena.width) / 2;
     let arena_z = size - 2 - arena.rows;
@@ -129,7 +127,9 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
     let start_zone = (0..island.zones.len())
         .filter(|&z| island.zones[z].kind == ZoneKind::Main && island.zones[z].connected)
         .max_by_key(|&z| {
-            let far = island.canvas.distance(island.zones[z].seed, island.zones[0].seed);
+            let far = island
+                .canvas
+                .distance(island.zones[z].seed, island.zones[0].seed);
             (island.zones[z].tree_depth, far as u32)
         })
         .unwrap_or(0);
@@ -164,7 +164,8 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
                 open[p]
                     && c.terrain[p] == Terrain::Ground
                     && Some(p) != boss_at
-                    && c.neighbors(p).all(|q| c.is_walkable(q) && c.height[q] == c.height[p])
+                    && c.neighbors(p)
+                        .all(|q| c.is_walkable(q) && c.height[q] == c.height[p])
             })
             .max_by(|&a, &b| distance_to_entrances(a).total_cmp(&distance_to_entrances(b)));
         if let Some(stairs) = stairs {
@@ -199,7 +200,9 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
 /// Turns the arena so that most of its entrances are on its first row (facing the approach).
 fn face_north(arena: Stamp) -> Stamp {
     let (w, h) = (arena.width, arena.rows);
-    let count = |on_edge: &dyn Fn(UVec2) -> bool| arena.marked(Mark::Entrance).filter(|&e| on_edge(e)).count();
+    let count = |on_edge: &dyn Fn(UVec2) -> bool| {
+        arena.marked(Mark::Entrance).filter(|&e| on_edge(e)).count()
+    };
     // Quarter turns (clockwise) that bring each edge to the top: top, left, bottom, right.
     let edges = [
         (count(&|e| e.y == 0), 0),
@@ -223,7 +226,10 @@ mod tests {
         let arena = Stamp::round_arena();
         for turns in 0..4 {
             let facing = face_north(arena.transformed(turns, false));
-            assert!(facing.marked(Mark::Entrance).all(|e| e.y == 0), "turns {turns}");
+            assert!(
+                facing.marked(Mark::Entrance).all(|e| e.y == 0),
+                "turns {turns}"
+            );
         }
     }
 }

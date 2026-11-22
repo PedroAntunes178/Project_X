@@ -58,6 +58,12 @@ pub fn build(content: &FloorContent) -> Canvas {
     let stamp = Stamp::parse(HUB).expect("the hub template is valid (see the tests)");
     let mut canvas = Canvas::new(stamp.width + 2 * MARGIN, stamp.rows + 2 * MARGIN);
     stamp.paint(&mut canvas, MARGIN, MARGIN, 0);
-    stamp.spawn_marks(&mut canvas, MARGIN, MARGIN, &content.critters, &mut hub_rng());
+    stamp.spawn_marks(
+        &mut canvas,
+        MARGIN,
+        MARGIN,
+        &content.critters,
+        &mut hub_rng(),
+    );
     canvas
 }

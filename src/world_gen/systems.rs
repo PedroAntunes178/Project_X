@@ -76,8 +76,10 @@ pub fn read_floor_requests(
 /// parallel), which is fine for something that happens once per floor.
 pub fn build_pending_floor(world: &mut World) {
     let pending = *world.resource::<PendingFloor>();
-    let (Some(run), Some(&rng)) = (world.get_resource::<RunState>(), world.get_resource::<RunRng>())
-    else {
+    let (Some(run), Some(&rng)) = (
+        world.get_resource::<RunState>(),
+        world.get_resource::<RunRng>(),
+    ) else {
         return; // the run doesn't exist yet (keep the request for later)
     };
     let depth = match pending {
@@ -101,7 +103,11 @@ pub fn build_pending_floor(world: &mut World) {
     let plan = {
         let mut run = world.resource_mut::<RunState>();
         run.depth = depth;
-        if run.plan.floor(depth).is_some_and(|f| f.kind == FloorKind::City) {
+        if run
+            .plan
+            .floor(depth)
+            .is_some_and(|f| f.kind == FloorKind::City)
+        {
             run.last_city = Some(run.last_city.map_or(depth, |c| c.max(depth)));
         }
         run.plan.clone()
@@ -110,7 +116,9 @@ pub fn build_pending_floor(world: &mut World) {
     // 3. Generate (with the registered generator, so tests and demos can swap it).
     let generator = world
         .get_resource::<FloorGenerator>()
-        .map_or(generate_floor as crate::core::grid::FloorGeneratorFn, |g| g.0);
+        .map_or(generate_floor as crate::core::grid::FloorGeneratorFn, |g| {
+            g.0
+        });
     let mut grid = generator(world, &rng, &plan, depth);
 
     // 4. Doors opened and secrets found on an earlier visit stay open.
@@ -122,7 +130,11 @@ pub fn build_pending_floor(world: &mut World) {
     let next_is_boss = plan
         .floor(depth + 1)
         .is_some_and(|f| f.kind == FloorKind::Boss);
-    let model = if next_is_boss { OMINOUS_STAIRS } else { STAIRS_DOWN };
+    let model = if next_is_boss {
+        OMINOUS_STAIRS
+    } else {
+        STAIRS_DOWN
+    };
     let stairs: Vec<_> = grid
         .points_with(Terrain::StairsDown)
         .map(|p| (p, grid.world_pos(p)))

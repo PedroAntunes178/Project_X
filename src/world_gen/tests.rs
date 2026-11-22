@@ -9,6 +9,7 @@ use super::content::FloorContent;
 use super::stamp::{Mark, Stamp};
 use super::{build_floor, city, generate_floor, hub, systems};
 use crate::content::BaseContentPlugin;
+use crate::core::CorePlugin;
 use crate::core::biomes::{Barrier, BiomeDef};
 use crate::core::grid::{
     FloorGrid, PointId, SpawnKind, StationKind, StationQuality, Terrain, validate_floor,
@@ -20,15 +21,21 @@ use crate::core::monsters::{MonsterDef, MonsterRank};
 use crate::core::registry::{RegisterContent, Registry};
 use crate::core::rng::RunRng;
 use crate::core::tower::{FloorKind, TOTAL_FLOORS, TowerPlan, generate_plan};
-use crate::core::CorePlugin;
 
 /// A world with the base content, plus test-only biomes for the barriers the base game
 /// doesn't use yet (cliffs, chasms on normal floors).
 fn content_world(extra_biomes: bool) -> App {
     let mut app = App::new();
-    app.add_plugins((bevy::state::app::StatesPlugin, CorePlugin, BaseContentPlugin));
+    app.add_plugins((
+        bevy::state::app::StatesPlugin,
+        CorePlugin,
+        BaseContentPlugin,
+    ));
     if extra_biomes {
-        for (id, barrier) in [("test_peaks", Barrier::Cliff), ("test_rift", Barrier::Chasm)] {
+        for (id, barrier) in [
+            ("test_peaks", Barrier::Cliff),
+            ("test_rift", Barrier::Chasm),
+        ] {
             app.register_content(BiomeDef {
                 id: BiomeId(id),
                 name: id,
@@ -100,7 +107,10 @@ fn every_floor_of_a_thousand_seeds_is_fair_on_the_first_try() {
             // Fair *and* complete: every locked door has its key, every boss is there.
             let doors = grid.points_with(Terrain::LockedDoor).count();
             let keys = count(&grid, |k| *k == SpawnKind::Key(KeyKind::Iron));
-            assert_eq!(doors, keys, "seed {seed}, floor {depth}: doors and Iron Keys");
+            assert_eq!(
+                doors, keys,
+                "seed {seed}, floor {depth}: doors and Iron Keys"
+            );
             if let Some(boss) = content.boss {
                 let bosses = count(&grid, |k| *k == SpawnKind::Monster(boss));
                 assert_eq!(bosses, 1, "seed {seed}, floor {depth}: the boss");
@@ -146,7 +156,11 @@ fn same_seed_same_floor() {
 }
 
 /// Every normal floor of a seed, as `(grid, content)`.
-fn floors_of_kind(world: &World, seeds: std::ops::Range<u64>, kind: FloorKind) -> Vec<(FloorGrid, FloorContent)> {
+fn floors_of_kind(
+    world: &World,
+    seeds: std::ops::Range<u64>,
+    kind: FloorKind,
+) -> Vec<(FloorGrid, FloorContent)> {
     let mut floors = Vec::new();
     for seed in seeds {
         let plan = plan_for(world, seed);
@@ -173,8 +187,14 @@ fn normal_floors_have_zones_terraces_secrets_and_life() {
     for (grid, content) in &floors {
         assert_eq!(count(grid, |k| *k == SpawnKind::PlayerStart), 1);
         assert_eq!(grid.points_with(Terrain::StairsDown).count(), 1);
-        assert!(count(grid, |k| matches!(k, SpawnKind::Monster(_))) >= 2, "monsters");
-        assert!(count(grid, |k| matches!(k, SpawnKind::Chest { .. })) >= 1, "chests");
+        assert!(
+            count(grid, |k| matches!(k, SpawnKind::Monster(_))) >= 2,
+            "monsters"
+        );
+        assert!(
+            count(grid, |k| matches!(k, SpawnKind::Chest { .. })) >= 1,
+            "chests"
+        );
         let heights: HashSet<u8> = grid
             .points
             .iter()
@@ -201,7 +221,10 @@ fn normal_floors_have_zones_terraces_secrets_and_life() {
         }
     }
     let n = floors.len();
-    assert!(terraced * 10 >= n * 8, "{terraced}/{n} floors have terraces");
+    assert!(
+        terraced * 10 >= n * 8,
+        "{terraced}/{n} floors have terraces"
+    );
     assert!(locked * 5 >= n, "{locked}/{n} floors have a locked room");
     assert!(secret * 5 >= n, "{secret}/{n} floors have a secret room");
     assert_eq!(mini_bosses, hosts, "every planned mini-boss is spawned");
@@ -295,7 +318,10 @@ fn each_barrier_kind_appears_with_its_crossings() {
             }
         }
     }
-    assert!(bridges > 0 && fords > 0, "rivers: {bridges} bridges, {fords} fords");
+    assert!(
+        bridges > 0 && fords > 0,
+        "rivers: {bridges} bridges, {fords} fords"
+    );
     assert!(chasm_bridges > 0, "chasms need bridges");
     assert!(cliff_ramps > 0, "cliffs need staircases");
 }
@@ -309,14 +335,21 @@ fn the_hub_is_fixed_and_complete() {
     assert_eq!(a.points, b.points, "the hub is the same in every run");
     assert_eq!(a.spawns, b.spawns);
     assert_eq!(count(&a, |k| *k == SpawnKind::Npc("greeter")), 1);
-    for kind in [StationKind::Cauldron, StationKind::RuneDesk, StationKind::Campfire] {
+    for kind in [
+        StationKind::Cauldron,
+        StationKind::RuneDesk,
+        StationKind::Campfire,
+    ] {
         let station = SpawnKind::Station {
             kind,
             quality: StationQuality::City,
         };
         assert_eq!(count(&a, |k| *k == station), 1, "{kind:?}");
     }
-    assert!(count(&a, |k| matches!(k, SpawnKind::Monster(_))) >= 2, "critters");
+    assert!(
+        count(&a, |k| matches!(k, SpawnKind::Monster(_))) >= 2,
+        "critters"
+    );
     assert_eq!(a.points_with(Terrain::StairsDown).count(), 1);
     assert_eq!(validate_floor(&a, true), Ok(()));
 }
@@ -330,7 +363,11 @@ fn templates_parse_and_have_what_they_need() {
         assert_eq!(stamp.marked(Mark::PlayerStart).count(), 1);
         assert!(stamp.marked(Mark::Stall).count() >= city::STALLS.len());
         assert_eq!(
-            stamp.cells.iter().filter(|c| c.0 == Terrain::StairsDown).count(),
+            stamp
+                .cells
+                .iter()
+                .filter(|c| c.0 == Terrain::StairsDown)
+                .count(),
             1
         );
     }
@@ -350,7 +387,10 @@ fn cities_have_every_npc_and_station_and_no_monsters() {
         // Mostly flat: at most two height levels.
         let heights: HashSet<u8> = grid.points.iter().map(|p| p.height).collect();
         assert!(heights.len() <= 2);
-        layouts.insert(format!("{:?}", grid.points.iter().map(|p| p.terrain).collect::<Vec<_>>()));
+        layouts.insert(format!(
+            "{:?}",
+            grid.points.iter().map(|p| p.terrain).collect::<Vec<_>>()
+        ));
     }
     assert!(layouts.len() >= 4, "cities vary: {} layouts", layouts.len());
 }
@@ -365,7 +405,12 @@ fn boss_floors_have_the_arena_the_boss_and_stairs_only_if_not_last() {
         let boss = content.boss.expect("boss floors have a boss");
         assert_eq!(count(grid, |k| *k == SpawnKind::Monster(boss)), 1);
         let stairs = grid.points_with(Terrain::StairsDown).count();
-        assert_eq!(stairs, usize::from(!content.is_final), "depth {}", content.depth);
+        assert_eq!(
+            stairs,
+            usize::from(!content.is_final),
+            "depth {}",
+            content.depth
+        );
         // Monsters on the approach too.
         assert!(count(grid, |k| matches!(k, SpawnKind::Monster(_))) >= 2);
         // The boss stands in the arena's moat ring (stone warden) or open ground: reachable.
@@ -381,7 +426,10 @@ fn boss_floors_have_the_arena_the_boss_and_stairs_only_if_not_last() {
             .find(|s| s.kind == SpawnKind::Monster(boss))
             .unwrap()
             .point;
-        assert!(grid.find_path(start, boss_point).is_some(), "the boss can be reached");
+        assert!(
+            grid.find_path(start, boss_point).is_some(),
+            "the boss can be reached"
+        );
     }
     // The Stone Warden's arena keeps its moat and its raised dais.
     let (grid, _) = floors
@@ -400,7 +448,10 @@ fn bosses_without_an_arena_get_a_round_one() {
     content.arena = None;
     let grid = build_floor(&content, &RunRng::new(5), 0);
     assert_eq!(validate_floor(&grid, false), Ok(()));
-    assert_eq!(count(&grid, |k| *k == SpawnKind::Monster(content.boss.unwrap())), 1);
+    assert_eq!(
+        count(&grid, |k| *k == SpawnKind::Monster(content.boss.unwrap())),
+        1
+    );
 }
 
 #[test]
@@ -431,9 +482,12 @@ fn memory_opens_doors_and_secrets() {
     systems::apply_memory(&mut grid, &memory);
     assert_eq!(grid.terrain(PointId(0)), Terrain::Ground);
     assert_eq!(grid.terrain(PointId(1)), Terrain::Ground);
-    assert_eq!(grid.terrain(PointId(2)), Terrain::Wall, "plain walls stay walls");
+    assert_eq!(
+        grid.terrain(PointId(2)),
+        Terrain::Wall,
+        "plain walls stay walls"
+    );
 }
-
 
 mod ecs {
     use super::*;
@@ -494,7 +548,8 @@ mod ecs {
         let city = (1..plan.total_floors)
             .find(|&d| plan.floor(d).unwrap().kind == FloorKind::City)
             .expect("a city in the first ten floors");
-        app.world_mut().write_message(TravelRequested { depth: city });
+        app.world_mut()
+            .write_message(TravelRequested { depth: city });
         app.update();
         assert_eq!(depth(&app), city);
         assert_eq!(app.world().resource::<RunState>().last_city, Some(city));
@@ -504,7 +559,9 @@ mod ecs {
             app.world_mut().write_message(TravelRequested { depth: d });
             app.update();
             let grid = app.world().resource::<FloorGrid>();
-            grid.points_with(Terrain::LockedDoor).next().map(|door| (d, door))
+            grid.points_with(Terrain::LockedDoor)
+                .next()
+                .map(|door| (d, door))
         });
         let Some((d, door)) = with_door else {
             return; // this seed has no locked room on its first floors: nothing to check
@@ -519,6 +576,9 @@ mod ecs {
         app.update();
         app.world_mut().write_message(TravelRequested { depth: d });
         app.update();
-        assert_eq!(app.world().resource::<FloorGrid>().terrain(door), Terrain::Ground);
+        assert_eq!(
+            app.world().resource::<FloorGrid>().terrain(door),
+            Terrain::Ground
+        );
     }
 }

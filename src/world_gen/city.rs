@@ -3,8 +3,8 @@
 //! template's stall slots (`s`), so no two cities are laid out quite the same.
 //! No monsters: cities are safe zones.
 
-use rand::seq::SliceRandom;
 use rand::RngExt;
+use rand::seq::SliceRandom;
 
 use crate::core::grid::{SpawnKind, StationKind, StationQuality};
 use crate::core::rng::RunRng;

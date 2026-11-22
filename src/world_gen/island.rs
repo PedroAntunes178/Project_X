@@ -180,7 +180,10 @@ impl Island {
     /// things can stand without blocking anything.
     pub fn open_ground_of(&self, z: usize) -> impl Iterator<Item = usize> + '_ {
         self.points_of(z).filter(move |&p| {
-            !self.band[p] && !self.crossing[p] && self.canvas.terrain[p] == Terrain::Ground
+            !self.band[p]
+                && !self.crossing[p]
+                && !self.reserved[p]
+                && self.canvas.terrain[p] == Terrain::Ground
         })
     }
 
@@ -355,12 +358,12 @@ impl Island {
         let c = &self.canvas;
         let mut dist = vec![u32::MAX; c.len()];
         let mut queue = VecDeque::new();
-        for p in 0..c.len() {
+        for (p, distance) in dist.iter_mut().enumerate() {
             let touches_other = self.land[p]
                 && c.neighbors(p)
                     .any(|q| self.land[q] && self.zone_of[q] != self.zone_of[p]);
             if touches_other || self.reserved[p] {
-                dist[p] = 0;
+                *distance = 0;
                 queue.push_back(p);
             }
         }
@@ -429,7 +432,10 @@ impl Island {
 
             // The room's inside (points not touching the host, which become walls) must be in
             // one piece, big enough, and have somewhere to put a door.
-            let is_wall = |p: usize| c.neighbors(p).any(|q| self.zone_of[q] == Some(host) && !in_room[q]);
+            let is_wall = |p: usize| {
+                c.neighbors(p)
+                    .any(|q| self.zone_of[q] == Some(host) && !in_room[q])
+            };
             let inside: Vec<usize> = room.iter().copied().filter(|&p| !is_wall(p)).collect();
             if inside.len() < 5 {
                 continue;
@@ -476,7 +482,7 @@ impl Island {
             Barrier::Wall | Barrier::Cliff => Terrain::Wall,
         };
         let mut terrain = vec![Terrain::Void; c.len()];
-        for p in 0..c.len() {
+        for (p, slot) in terrain.iter_mut().enumerate() {
             let Some(z) = self.zone_of[p].filter(|_| self.land[p]) else {
                 continue;
             };
@@ -503,7 +509,7 @@ impl Island {
                 }
             }
             self.band[p] = band.is_some();
-            terrain[p] = band.unwrap_or(Terrain::Ground);
+            *slot = band.unwrap_or(Terrain::Ground);
         }
         self.canvas.terrain = terrain;
     }
@@ -521,7 +527,10 @@ impl Island {
             }
             let inner = mask_of(
                 len,
-                &self.points_of(z).filter(|&p| !self.band[p]).collect::<Vec<_>>(),
+                &self
+                    .points_of(z)
+                    .filter(|&p| !self.band[p])
+                    .collect::<Vec<_>>(),
             );
             let mut pieces = components(&self.canvas, &inner);
             if pieces.len() <= 1 {
@@ -533,7 +542,9 @@ impl Island {
                 .or(Some(self.zones[z].seed))
                 .and_then(|k| pieces.iter().position(|piece| piece.contains(&k)))
                 .unwrap_or_else(|| {
-                    (0..pieces.len()).max_by_key(|&i| pieces[i].len()).unwrap_or(0)
+                    (0..pieces.len())
+                        .max_by_key(|&i| pieces[i].len())
+                        .unwrap_or(0)
                 });
             pieces.swap(0, keeper);
 
@@ -575,9 +586,9 @@ impl Island {
                     }
                 }
             }
-            for p in 0..len {
-                if self.zone_of[p] == Some(z) {
-                    self.zone_of[p] = label[p].or(Some(z));
+            for (zone, new_zone) in self.zone_of.iter_mut().zip(&label) {
+                if *zone == Some(z) {
+                    *zone = new_zone.or(Some(z));
                 }
             }
         }
@@ -696,7 +707,9 @@ impl Island {
                     continue;
                 }
                 let fits = |h: u8| {
-                    (0..n).all(|w| shared[v][w] == 0 || height[w].is_none_or(|hw| hw.abs_diff(h) >= 2))
+                    (0..n).all(|w| {
+                        shared[v][w] == 0 || height[w].is_none_or(|hw| hw.abs_diff(h) >= 2)
+                    })
                 };
                 let valid: Vec<u8> = (0..=12).filter(|&h| fits(h)).collect();
                 // Among the lowest few valid heights, so cliffs don't tower too high.
@@ -763,6 +776,7 @@ impl Island {
                     }
                     let lands_in_v = zone == Some(v)
                         && !self.crossing[p]
+                        && !self.reserved[p]
                         && c.terrain[p] == Terrain::Ground
                         && !path.is_empty();
                     if lands_in_v {
@@ -930,9 +944,8 @@ impl Island {
         let reachable_before = count_true(&self.canvas.reachable_with_secrets(start));
 
         // Tier 1: zone points 2+ steps from borders, crossings and reserved points.
-        let protected = |island: &Self, p: usize| {
-            island.crossing[p] || island.reserved[p] || island.band[p]
-        };
+        let protected =
+            |island: &Self, p: usize| island.crossing[p] || island.reserved[p] || island.band[p];
         let near_protected = spread(&self.canvas, |p| protected(self, p), 2);
         let tier1: Vec<bool> = (0..self.canvas.len())
             .map(|p| {
@@ -1035,7 +1048,13 @@ impl Island {
             }
             return None;
         }
-        Some(points.iter().copied().filter(|p| !ramps.contains(p)).collect())
+        Some(
+            points
+                .iter()
+                .copied()
+                .filter(|p| !ramps.contains(p))
+                .collect(),
+        )
     }
 
     // -----------------------------------------------------------------------------------------

@@ -130,7 +130,10 @@ mod tests {
             }
             // The border stays where it was, the inside moved.
             let corner = FloorGrid::lattice_id(30, 0, 0);
-            assert_eq!(grid.point(corner).pos, FloorGrid::lattice(1, 30, 24).point(corner).pos);
+            assert_eq!(
+                grid.point(corner).pos,
+                FloorGrid::lattice(1, 30, 24).point(corner).pos
+            );
         }
     }
 

@@ -20,6 +20,7 @@
 //! All randomness comes from `RunRng::for_floor(depth, "...")` streams, so the same seed always
 //! gives the same floor, whatever the player did before.
 
+mod boss;
 mod canvas;
 mod city;
 mod content;
@@ -33,7 +34,6 @@ mod stamp;
 mod systems;
 #[cfg(test)]
 mod tests;
-mod boss;
 
 use bevy::prelude::*;
 

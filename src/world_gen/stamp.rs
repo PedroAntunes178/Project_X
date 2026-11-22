@@ -81,7 +81,11 @@ impl Stamp {
             }
         }
         let rows = terrain_rows.len() as u32;
-        let width = terrain_rows.iter().map(|r| r.chars().count()).max().unwrap_or(0) as u32;
+        let width = terrain_rows
+            .iter()
+            .map(|r| r.chars().count())
+            .max()
+            .unwrap_or(0) as u32;
         if rows == 0 || width == 0 {
             return Err("empty `terrain:` section".into());
         }
@@ -305,8 +309,14 @@ heights:
         assert_eq!(stamp.get(0, 1), (Terrain::Wall, 0));
         assert_eq!(stamp.get(1, 1), (Terrain::Liquid, 0));
         assert_eq!(stamp.get(2, 1), (Terrain::StairsDown, 0));
-        assert_eq!(stamp.marked(Mark::PlayerStart).collect::<Vec<_>>(), [UVec2::ZERO]);
-        assert_eq!(stamp.marked(Mark::Stall).collect::<Vec<_>>(), [UVec2::new(2, 0)]);
+        assert_eq!(
+            stamp.marked(Mark::PlayerStart).collect::<Vec<_>>(),
+            [UVec2::ZERO]
+        );
+        assert_eq!(
+            stamp.marked(Mark::Stall).collect::<Vec<_>>(),
+            [UVec2::new(2, 0)]
+        );
     }
 
     #[test]
@@ -320,7 +330,10 @@ heights:
         // Clockwise: the old bottom-left (wall) is now the top-left.
         assert_eq!(turned.get(0, 0).0, Terrain::Wall);
         assert_eq!(turned.get(1, 0).0, Terrain::Ground);
-        assert_eq!(turned.marked(Mark::PlayerStart).next(), Some(UVec2::new(1, 0)));
+        assert_eq!(
+            turned.marked(Mark::PlayerStart).next(),
+            Some(UVec2::new(1, 0))
+        );
     }
 
     #[test]

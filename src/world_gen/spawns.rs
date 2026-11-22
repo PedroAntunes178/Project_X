@@ -94,7 +94,8 @@ pub fn place_stairs(island: &mut Island, zones: &[usize], start: usize, rng: &mu
             && c.terrain[p] == Terrain::Ground
             && !island.crossing[p]
             && !island.reserved[p]
-            && c.neighbors(p).all(|q| c.is_walkable(q) && c.height[q] == c.height[p])
+            && c.neighbors(p)
+                .all(|q| c.is_walkable(q) && c.height[q] == c.height[p])
     };
     let in_zones: Vec<usize> = zones
         .iter()
@@ -126,7 +127,10 @@ pub fn reserve_around(island: &mut Island, p: usize) {
     for dz in -1..=1_i32 {
         for dx in -1..=1_i32 {
             let (nx, nz) = (x as i32 + dx, z as i32 + dz);
-            if nx >= 0 && nz >= 0 && nx < island.canvas.cols as i32 && nz < island.canvas.rows as i32
+            if nx >= 0
+                && nz >= 0
+                && nx < island.canvas.cols as i32
+                && nz < island.canvas.rows as i32
             {
                 let q = island.canvas.index(nx as u32, nz as u32);
                 island.reserved[q] = true;
@@ -147,10 +151,11 @@ pub fn populate(
     let len = island.canvas.len();
     let mut spots = Spots::new(island, start);
     let start_zone = island.zone_of[start];
-    let connected_main = |z: usize| {
-        island.zones[z].kind == ZoneKind::Main && island.zones[z].connected
-    };
-    let main_zones: Vec<usize> = (0..island.zones.len()).filter(|&z| connected_main(z)).collect();
+    let connected_main =
+        |z: usize| island.zones[z].kind == ZoneKind::Main && island.zones[z].connected;
+    let main_zones: Vec<usize> = (0..island.zones.len())
+        .filter(|&z| connected_main(z))
+        .collect();
     // Side areas: dead-end zones (one crossing) other than the start zone.
     let side_zones: Vec<usize> = main_zones
         .iter()
@@ -180,7 +185,9 @@ pub fn populate(
     let rooms: Vec<(ZoneKind, usize, Vec<usize>)> = (0..island.zones.len())
         .filter_map(|r| {
             let zone = &island.zones[r];
-            let door = zone.door.filter(|_| zone.connected && zone.kind.is_room())?;
+            let door = zone
+                .door
+                .filter(|_| zone.connected && zone.kind.is_room())?;
             Some((zone.kind, door, island.room_interior(r)))
         })
         .collect();
