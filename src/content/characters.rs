@@ -10,6 +10,8 @@ use crate::core::registry::RegisterContent;
 use crate::core::rigs::{MotionProfile, RigTemplate};
 
 pub const WANDERER: CharacterId = CharacterId("wanderer");
+/// Shown where the player clicks to walk.
+pub const CLICK_MARKER: ModelId = ModelId("click_marker");
 
 pub fn register(app: &mut App) {
     app.register_content(ModelDef {
@@ -21,6 +23,17 @@ pub fn register(app: &mut App) {
         color: Color::srgb(0.2, 0.45, 0.8),
         gltf: Some("models/human.glb"),
         rig: RigTemplate::Biped,
+    })
+    // The marker shown where the player clicks to walk (see `player::input`).
+    .register_content(ModelDef {
+        id: CLICK_MARKER,
+        shape: PlaceholderShape::Cylinder {
+            radius: 0.35,
+            height: 0.04,
+        },
+        color: Color::srgb(1.0, 0.85, 0.3),
+        gltf: None,
+        rig: RigTemplate::Single,
     })
     .register_content(CharacterDef {
         id: WANDERER,
