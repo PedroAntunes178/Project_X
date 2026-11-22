@@ -1,9 +1,14 @@
 //! Biomes: how floors look and at which depths they appear. Owned by: world_gen (task 2).
 //! What lives in a biome is declared by monsters and gatherables themselves (their habitats).
+//! Each biome also has its own layout rules (generator style + parameters) and terrain style.
 
 use bevy::prelude::*;
 
-use crate::core::biomes::{Barrier, BiomeDef};
+use super::sounds::{
+    AMBIENCE_FROST_CAVERNS, AMBIENCE_VERDANT_RUINS, MUSIC_FROST_CAVERNS, MUSIC_TOWER_ARENA,
+    MUSIC_VERDANT_RUINS,
+};
+use crate::core::biomes::{Barrier, BiomeDef, LayoutRules};
 use crate::core::ids::{BiomeId, ModelId};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
@@ -31,6 +36,23 @@ pub fn register(app: &mut App) {
         block_set: "models/terrain_blocks.glb",
         // Forest rivers between the ruins.
         barrier: Barrier::River,
+        // Rooms of crumbling walls on gentle terraces, ponds, lots of ruin props.
+        layout: LayoutRules {
+            generator: "ruins",
+            zones: (6, 10),
+            passage_width: (1, 2),
+            height_levels: (1, 3),
+            liquid: 0.08,
+            chasms: 0.03,
+            obstacles: 0.15,
+            ramps: 0.7,
+            secret_zone_chance: 0.3,
+            locked_zone_chance: 0.25,
+            props: 0.4,
+        },
+        terrain_style: "ruins",
+        music: Some(MUSIC_VERDANT_RUINS),
+        ambience: Some(AMBIENCE_VERDANT_RUINS),
         arena_only: false,
     })
     .register_content(BiomeDef {
@@ -45,6 +67,23 @@ pub fn register(app: &mut App) {
         block_set: "models/terrain_blocks.glb",
         // Ice and rock walls between the caverns.
         barrier: Barrier::Wall,
+        // Winding caves, icy pools and chasms, high cliffs and few ramps.
+        layout: LayoutRules {
+            generator: "caverns",
+            zones: (3, 6),
+            passage_width: (1, 3),
+            height_levels: (2, 4),
+            liquid: 0.12,
+            chasms: 0.1,
+            obstacles: 0.05,
+            ramps: 0.4,
+            secret_zone_chance: 0.2,
+            locked_zone_chance: 0.2,
+            props: 0.2,
+        },
+        terrain_style: "ice_caves",
+        music: Some(MUSIC_FROST_CAVERNS),
+        ambience: Some(AMBIENCE_FROST_CAVERNS),
         arena_only: false,
     })
     .register_content(BiomeDef {
@@ -57,6 +96,22 @@ pub fn register(app: &mut App) {
         wall_color: Color::srgb(0.25, 0.23, 0.28),
         block_set: "models/terrain_blocks.glb",
         barrier: Barrier::Chasm,
+        // One open zone ringed by the abyss.
+        layout: LayoutRules {
+            generator: "arena",
+            zones: (1, 1),
+            height_levels: (1, 1),
+            liquid: 0.0,
+            chasms: 0.0,
+            obstacles: 0.05,
+            secret_zone_chance: 0.0,
+            locked_zone_chance: 0.0,
+            props: 0.2,
+            ..LayoutRules::DEFAULT
+        },
+        terrain_style: "arena",
+        music: Some(MUSIC_TOWER_ARENA),
+        ambience: None,
         arena_only: true,
     })
     .register_content(ModelDef {

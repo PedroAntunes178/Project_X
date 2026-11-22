@@ -48,6 +48,10 @@ Make every creature and object move with personality, from maths: no animation c
 - Add appearances for new armor in `src/content/appearances.rs` (placeholders until the Blender
   models exist; see `docs/design/rigs.md`).
 
+## Footsteps
+- Send `FootPlanted { entity, position, terrain }` every time IK plants a foot (terrain from
+  `FloorGrid::nearest_point`). The audio module plays footsteps from it.
+
 ## Done when
 Creatures walk with planted feet on slopes, attack and react with distinct personalities, and
 the stress test passes.

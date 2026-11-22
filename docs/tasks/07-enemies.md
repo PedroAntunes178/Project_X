@@ -37,5 +37,9 @@ Creatures, monsters, mini-bosses and bosses that make floors alive, scaling with
   (see `docs/design/rigs.md`). Your Blender models (rat, skeleton, slime, golem…) already follow
   the templates.
 
+## Sounds
+- Monsters can name `MonsterSounds` (attack, hurt, death); leave `NONE` until task 20 has
+  sounds to point at. Never play sounds yourself.
+
 ## Done when
 Critters flee, monsters chase and attack, the boss changes phase and plays differently in slot 1.

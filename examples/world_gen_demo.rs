@@ -103,6 +103,10 @@ fn add_demo_biomes(app: &mut App) {
             wall_color: Color::BLACK,
             block_set: "models/terrain_blocks.glb",
             barrier,
+            layout: project_x::core::biomes::LayoutRules::DEFAULT,
+            terrain_style: "ruins",
+            music: None,
+            ambience: None,
             arena_only: false,
         });
     }
