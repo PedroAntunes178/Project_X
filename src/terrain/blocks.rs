@@ -76,6 +76,10 @@ pub enum Prop {
     Crystal,
     /// Hangs from y = 0 down to y = -1 (stretched to the height of the drop).
     Waterfall,
+    /// Hang from a cliff edge (y = 0) down its face, facing +z.
+    Icicles,
+    /// Ice floating on a liquid's surface (frozen pools).
+    IceFloe,
 }
 
 /// Which biome colour a prop is painted with (multiplied with its greys).
@@ -94,7 +98,7 @@ pub enum Tint {
 }
 
 impl Prop {
-    pub const ALL: [Prop; 12] = [
+    pub const ALL: [Prop; 14] = [
         Prop::Pillar,
         Prop::Ruin,
         Prop::Boulder,
@@ -107,6 +111,8 @@ impl Prop {
         Prop::Torch,
         Prop::Crystal,
         Prop::Waterfall,
+        Prop::Icicles,
+        Prop::IceFloe,
     ];
 
     /// The mesh name in the block set.
@@ -124,6 +130,8 @@ impl Prop {
             Prop::Torch => "prop_torch",
             Prop::Crystal => "prop_crystal",
             Prop::Waterfall => "prop_waterfall",
+            Prop::Icicles => "prop_icicles",
+            Prop::IceFloe => "prop_ice_floe",
         }
     }
 
@@ -132,7 +140,7 @@ impl Prop {
             Prop::Grass => Tint::Floor,
             Prop::Crystal => Tint::Light,
             Prop::Waterfall => Tint::Liquid,
-            Prop::Door | Prop::Torch => Tint::Painted,
+            Prop::Door | Prop::Torch | Prop::Icicles | Prop::IceFloe => Tint::Painted,
             _ => Tint::Wall,
         }
     }
@@ -142,8 +150,11 @@ impl Prop {
 #[derive(Debug, Clone)]
 pub struct BlockSet {
     /// Ground blocks by shape. Index 0 is the base block (`block_<shape>`), the rest are
-    /// variants (`block_<shape>_v2`...), in name order.
+    /// variants (`block_<shape>_<name>`, e.g. `block_15_moss`), in name order.
     pub ground: HashMap<u8, Vec<BlockMesh>>,
+    /// The variants' names, in the same order as `ground` (`""` for the base block), so terrain
+    /// styles can pick variants by name (`"moss"`, `"rocky"`...).
+    pub variant_names: HashMap<u8, Vec<String>>,
     pub liquid: HashMap<u8, BlockMesh>,
     pub bridge: HashMap<u8, BlockMesh>,
     pub ramp: BlockMesh,
@@ -176,18 +187,16 @@ impl BlockSet {
                 set.bridge.insert(shape, mesh);
             } else if let Some(shape) = parse_shape(&name, "block_") {
                 set.ground.insert(shape, vec![mesh]);
-            } else if let Some((base, _)) = name.split_once("_v")
-                && let Some(shape) = parse_shape(base, "block_")
-            {
-                variants.push((name.clone(), shape, mesh));
+            } else if let Some((shape, variant)) = parse_variant(&name) {
+                variants.push((variant.to_string(), shape, mesh));
             } else {
                 continue;
             }
             found.push(name);
         }
         variants.sort_by(|a, b| a.0.cmp(&b.0));
-        for (_, shape, mesh) in variants {
-            set.ground.entry(shape).or_default().push(mesh);
+        for (name, shape, mesh) in variants {
+            set.add_variant(shape, &name, mesh);
         }
 
         let mut expected: Vec<String> = Vec::new();
@@ -246,6 +255,8 @@ impl BlockSet {
                     Prop::WallSegment => (Vec3::new(0.0, 0.0, -0.28), Vec3::new(1.0, 1.4, 0.28)),
                     Prop::Door => (Vec3::new(-1.0, 0.0, -0.2), Vec3::new(1.0, 2.4, 0.2)),
                     Prop::Waterfall => (Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 0.0, 0.1)),
+                    Prop::Icicles => (Vec3::new(-1.0, -0.8, 0.0), Vec3::new(1.0, 0.0, 0.15)),
+                    Prop::IceFloe => (Vec3::new(-0.8, 0.0, -0.8), Vec3::new(0.8, 0.06, 0.8)),
                     Prop::Torch => (Vec3::new(-0.08, 0.0, -0.08), Vec3::new(0.08, 1.5, 0.08)),
                     Prop::Boulder => (Vec3::splat(-0.8).with_y(0.0), Vec3::splat(0.8)),
                     _ => (Vec3::splat(-0.25).with_y(0.0), Vec3::splat(0.25)),
@@ -256,6 +267,7 @@ impl BlockSet {
 
         Self {
             ground,
+            variant_names: SHAPES.iter().map(|&s| (s, vec![String::new()])).collect(),
             liquid,
             bridge,
             ramp,
@@ -273,6 +285,30 @@ impl BlockSet {
     pub fn variant_count(&self, shape: u8) -> usize {
         self.ground.get(&shape).map_or(1, Vec::len)
     }
+
+    /// The name of variant `variant` of `shape` (`""` for the base block).
+    pub fn variant_name(&self, shape: u8, variant: u8) -> &str {
+        self.variant_names
+            .get(&shape)
+            .and_then(|names| names.get(variant as usize))
+            .map_or("", String::as_str)
+    }
+
+    /// Adds a variant of a ground block.
+    pub fn add_variant(&mut self, shape: u8, name: &str, mesh: BlockMesh) {
+        self.ground.entry(shape).or_default().push(mesh);
+        self.variant_names
+            .entry(shape)
+            .or_insert_with(|| vec![String::new()])
+            .push(name.to_string());
+    }
+}
+
+/// `"block_15_moss"` -> `Some((15, "moss"))`.
+fn parse_variant(name: &str) -> Option<(u8, &str)> {
+    let (shape, variant) = name.strip_prefix("block_")?.split_once('_')?;
+    let shape = shape.parse::<u8>().ok()?;
+    (SHAPES.contains(&shape) && !variant.is_empty()).then_some((shape, variant))
 }
 
 /// `"block_7"` with prefix `"block_"` -> `Some(7)`, if 7 is one of the 5 shapes.
@@ -404,11 +440,18 @@ mod tests {
         let block = quarter_block(15, 0.0, 1.0, [1.0; 4]);
         let (set, missing) = BlockSet::from_named_meshes([
             ("block_15".to_string(), block.clone()),
-            ("block_15_v3".to_string(), block.clone()),
-            ("block_15_v2".to_string(), block.clone()),
+            ("block_15_moss".to_string(), block.clone()),
+            ("block_15_dirt".to_string(), block.clone()),
             ("prop_pillar".to_string(), block),
         ]);
         assert_eq!(set.variant_count(15), 3);
+        assert_eq!(
+            set.variant_name(15, 1),
+            "dirt",
+            "variants are sorted by name"
+        );
+        assert_eq!(set.variant_name(15, 2), "moss");
+        assert_eq!(set.variant_name(15, 0), "");
         assert_eq!(set.variant_count(3), 1);
         assert!(missing.contains(&"block_3".to_string()));
         assert!(!missing.contains(&"block_15".to_string()));

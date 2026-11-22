@@ -379,51 +379,51 @@ impl Mesher<'_> {
                 self.light_prop
             }
             Decor::Waterfall => {
-                self.waterfall(quad, chunk);
+                // Falling liquid from the lip, stretched down to what's below (or the abyss).
+                if let Some((at, angle, height)) = self.lip(quad, Fill::Liquid) {
+                    let scale = Vec3::new(1.0, height, 1.0);
+                    self.prop(&mut chunk.props, Prop::Waterfall, at, angle, scale);
+                }
+                return;
+            }
+            Decor::Icicles => {
+                if let Some((at, angle, _)) = self.lip(quad, Fill::Solid) {
+                    self.prop(&mut chunk.props, Prop::Icicles, at, angle, Vec3::ONE);
+                }
+                return;
+            }
+            Decor::IceFloe => {
+                let surface = corners.iter().filter_map(|c| c.surface()).reduce(f32::max);
+                let at = at.with_y(surface.unwrap_or(ground) + 0.01);
+                self.prop(&mut chunk.props, Prop::IceFloe, at, angle, Vec3::ONE);
                 return;
             }
         };
         self.prop(&mut chunk.props, prop, at, angle, Vec3::ONE);
     }
 
-    /// Falling liquid at the lip of a liquid quad, stretched down to the ground below (or into
-    /// the abyss), facing the drop.
-    fn waterfall(&self, quad: u32, chunk: &mut Chunk) {
-        let corners = self.layout.corners(self.grid, quad);
+    /// The lip of a drop in this quad (see `Layout::drop`): where to put a prop that hangs over
+    /// it (the quad's centre at the lip's height), the angle that turns the prop's +z towards
+    /// the drop, and the height of the drop.
+    fn lip(&self, quad: u32, upper: Fill) -> Option<(Vec3, f32, f32)> {
+        let drop = self.layout.drop(self.grid, quad, upper)?;
         let xz = self.corners_xz(quad);
-        let Some(top) = corners
-            .iter()
-            .filter(|c| c.fill == Fill::Liquid)
-            .filter_map(|c| c.surface())
-            .reduce(f32::max)
-        else {
-            return;
+        let average = |pick: [bool; 4]| {
+            let points: Vec<Vec2> = xz
+                .iter()
+                .zip(pick)
+                .filter(|(_, p)| *p)
+                .map(|(x, _)| *x)
+                .collect();
+            points.iter().sum::<Vec2>() / points.len().max(1) as f32
         };
-        let (mut wet, mut dry, mut bottom) = (Vec2::ZERO, Vec2::ZERO, top);
-        let (mut wet_count, mut dry_count) = (0.0, 0.0);
-        for (c, pos) in corners.iter().zip(xz) {
-            if c.fill == Fill::Liquid {
-                wet += pos;
-                wet_count += 1.0;
-            } else if let Some(surface) = c.surface().filter(|&s| s < top - 0.5) {
-                dry += pos;
-                dry_count += 1.0;
-                bottom = bottom.min(surface);
-            } else if c.surface().is_none() {
-                dry += pos;
-                dry_count += 1.0;
-                bottom = -ISLAND_DEPTH;
-            }
-        }
-        if dry_count == 0.0 {
-            return;
-        }
-        let direction = (dry / dry_count - wet / wet_count).normalize_or(Vec2::Y);
-        let angle = direction.x.atan2(direction.y);
+        let direction = (average(drop.low) - average(drop.high)).normalize_or(Vec2::Y);
         let centre = self.quad_centre(quad);
-        let at = Vec3::new(centre.x, top, centre.y);
-        let scale = Vec3::new(1.0, top - bottom, 1.0);
-        self.prop(&mut chunk.props, Prop::Waterfall, at, angle, scale);
+        Some((
+            Vec3::new(centre.x, drop.top, centre.y),
+            direction.x.atan2(direction.y),
+            drop.top - drop.bottom,
+        ))
     }
 
     /// Props on a wall-like point: the wall prop or door, and wall segments to its neighbours.

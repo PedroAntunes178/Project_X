@@ -202,6 +202,34 @@ impl Layout {
         mask != 0 && !(mask == 0b1111 && self.ground_mask(grid, quad, layer + 1) == 0b1111)
     }
 
+    /// Is there a drop in this quad from the highest `upper` corners (ground or liquid) down to
+    /// lower ground, a lower liquid or the abyss? That's where waterfalls and icicles go.
+    pub fn drop(&self, grid: &FloorGrid, quad: u32, upper: Fill) -> Option<Drop> {
+        let corners = self.corners(grid, quad);
+        if corners.iter().any(|c| c.deck) {
+            return None; // a bridge spans it
+        }
+        let top = corners
+            .iter()
+            .filter(|c| c.fill == upper)
+            .filter_map(|c| c.surface())
+            .reduce(f32::max)?;
+        let high = corners.map(|c| c.fill == upper && c.surface() == Some(top));
+        let low = corners.map(|c| c.surface().is_none_or(|s| s < top - 0.5));
+        let bottom = corners
+            .iter()
+            .zip(low)
+            .filter(|(_, low)| *low)
+            .map(|(c, _)| c.surface().unwrap_or(-ISLAND_DEPTH))
+            .reduce(f32::min)?;
+        Some(Drop {
+            top,
+            bottom,
+            high,
+            low,
+        })
+    }
+
     /// The highest layer anything in this quad reaches (ground, liquid or a bridge deck).
     pub fn top_layer(&self, grid: &FloorGrid, quad: u32) -> u8 {
         self.corners(grid, quad)
@@ -211,6 +239,19 @@ impl Layout {
             .max()
             .unwrap_or(0)
     }
+}
+
+/// A drop inside a quad (see `Layout::drop`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Drop {
+    /// Height of the upper surface (the lip).
+    pub top: f32,
+    /// Height of the lowest surface below it (`-ISLAND_DEPTH` over the abyss).
+    pub bottom: f32,
+    /// Which corners are at the top.
+    pub high: [bool; 4],
+    /// Which corners are below the lip.
+    pub low: [bool; 4],
 }
 
 fn mask(corners: [PointLook; 4], test: impl Fn(&PointLook) -> bool) -> u8 {

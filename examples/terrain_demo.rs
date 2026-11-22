@@ -5,7 +5,11 @@
 //!
 //! Keys:
 //! - `R`: re-roll the variants (new seed; the layout stays the same)
-//! - `B`: next biome (Verdant Ruins, Frost Caverns, Tower Arena)
+//! - `B`: next biome (Verdant Ruins, Frost Caverns, Tower Arena), each with its terrain style
+//!   (`BiomeDef::terrain_style`: ruins, ice caves, arena) and prop density (`layout.props`)
+//! - `T`: try another terrain style on this biome (ruins, ice_caves, arena, and "volcano", an
+//!   unknown name, to see the plain fallback), back to the biome's own after the last one
+//! - `[` / `]`: less / more props (prop density override)
 //! - `H`: ground-height check overlay (green = drawn ground matches `FloorGrid::ground_height`,
 //!   red = it doesn't; the summary is shown and logged)
 //! - `O`: open the secret wall and the locked door (only the chunks around them are rebuilt)
@@ -16,7 +20,8 @@
 //! `LOOK=-60,20,40` to start looking at world (x, z) from 40 m away,
 //! `SCREENSHOT=out.png` saves a screenshot once the terrain is built and quits
 //! (`CHECK=1` turns the height check on first, `BIOME=1` starts with the second biome,
-//! `OPEN=1` opens the secret wall and the door before the screenshot).
+//! `OPEN=1` opens the secret wall and the door before the screenshot, `STYLE=ice_caves` and
+//! `PROPS=0.8` override the terrain style and prop density).
 //!
 //! What's on the floor: rolling ground, a plateau with ramps and a second level, a high block
 //! with a two-level cliff, a river with a bridge and a ford that falls into a lower basin and
@@ -42,6 +47,15 @@ use project_x::terrain::{TerrainChunk, TerrainDebug, TerrainPlugin};
 /// The demo floor's depth (floor 1).
 const DEPTH: u32 = 1;
 const BIOMES: [BiomeId; 3] = [VERDANT_RUINS, FROST_CAVERNS, TOWER_ARENA];
+/// Styles `T` cycles through (`None` = the biome's own). "volcano" doesn't exist: it shows the
+/// fallback to the plain style.
+const STYLES: [Option<&str>; 5] = [
+    None,
+    Some("ruins"),
+    Some("ice_caves"),
+    Some("arena"),
+    Some("volcano"),
+];
 
 fn main() {
     App::new()
@@ -139,6 +153,8 @@ fn setup(
         .max(16);
     commands.insert_resource(demo_floor(size));
     debug.height_check = std::env::var("CHECK").is_ok();
+    debug.style_override = std::env::var("STYLE").ok();
+    debug.prop_density_override = std::env::var("PROPS").ok().and_then(|s| s.parse().ok());
     // The terrain reads the floor's biome from the run's tower plan.
     set_biome(&mut run, BIOMES[demo.biome]);
     commands.insert_resource(RunRng::new(demo.seed));
@@ -323,6 +339,7 @@ fn controls(
     mut run: ResMut<RunState>,
     mut debug: ResMut<TerrainDebug>,
     mut grid: ResMut<FloorGrid>,
+    biomes: Res<Registry<BiomeDef>>,
     mut commands: Commands,
     mut floors: MessageWriter<FloorGenerated>,
 ) {
@@ -333,11 +350,32 @@ fn controls(
     }
     if keys.just_pressed(KeyCode::KeyB) {
         demo.biome = (demo.biome + 1) % BIOMES.len();
+        // Show the new biome as it is: its own style and prop density.
+        debug.style_override = None;
+        debug.prop_density_override = None;
         set_biome(&mut run, BIOMES[demo.biome]);
         floors.write(FloorGenerated { depth: DEPTH });
     }
     if keys.just_pressed(KeyCode::KeyH) {
         debug.height_check = !debug.height_check;
+    }
+    if keys.just_pressed(KeyCode::KeyT) {
+        let current = STYLES
+            .iter()
+            .position(|&s| s == debug.style_override.as_deref());
+        let next = current.map_or(0, |i| (i + 1) % STYLES.len());
+        debug.style_override = STYLES[next].map(String::from);
+        floors.write(FloorGenerated { depth: DEPTH });
+    }
+    let more = keys.just_pressed(KeyCode::BracketRight) as i32 as f32
+        - keys.just_pressed(KeyCode::BracketLeft) as i32 as f32;
+    if more != 0.0 {
+        let biome_density = biomes
+            .get(BIOMES[demo.biome])
+            .map_or(0.3, |b| b.layout.props);
+        let density = debug.prop_density_override.unwrap_or(biome_density);
+        debug.prop_density_override = Some((density + 0.1 * more).clamp(0.0, 1.0));
+        floors.write(FloorGenerated { depth: DEPTH });
     }
     if keys.just_pressed(KeyCode::KeyG) {
         demo.show_grid = !demo.show_grid;
@@ -422,7 +460,16 @@ fn update_help(
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|d| d.smoothed())
         .unwrap_or(0.0);
-    let biome = biomes.get(BIOMES[demo.biome]).map_or("?", |b| b.name);
+    let def = biomes.get(BIOMES[demo.biome]);
+    let biome = def.map_or("?", |b| b.name);
+    let style = match &debug.style_override {
+        Some(style) => format!("{style} (T)"),
+        None => def.map_or("?", |b| b.terrain_style).to_string(),
+    };
+    let density = debug
+        .prop_density_override
+        .or(def.map(|b| b.layout.props))
+        .unwrap_or(0.0);
     let check = match (debug.height_check, debug.summary) {
         (false, _) => "off (H)".to_string(),
         (true, None) => "checking...".to_string(),
@@ -433,9 +480,10 @@ fn update_help(
     };
     for mut text in &mut text {
         text.0 = format!(
-            "{biome}, seed {}   {} chunks   {fps:.0} fps\nheight check: {check}\n\
-             R: re-roll variants   B: biome   H: height check   O: open secrets   G: grid\n\
-             arrows: orbit   wheel: zoom   WASD: move",
+            "{biome}, style {style}, props {density:.1}, seed {}   {} chunks   {fps:.0} fps\n\
+             height check: {check}\n\
+             R: re-roll variants   B: biome   T: style   [ ]: props   H: height check\n\
+             O: open secrets   G: grid   arrows: orbit   wheel: zoom   WASD: move",
             demo.seed,
             chunks.iter().count(),
         );

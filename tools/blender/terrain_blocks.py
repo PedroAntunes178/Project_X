@@ -54,9 +54,11 @@ Colours (vertex colours, linear):
 The pieces (mesh names are what the game looks for)
 ------------------------------------------------------------------------------------------------
     block_<shape>            the 5 ground shapes
-    block_<shape>_v<n>       optional variants (same outline, different detail); the game picks
-                             them with wave function collapse ("no two identical variants side by
-                             side")
+    block_<shape>_<name>     optional variants (same outline, different detail), e.g.
+                             block_15_moss. The game picks them with wave function collapse ("no
+                             two identical variants side by side"); each terrain style lists the
+                             variant names it uses (src/terrain/style.rs). Starter variants:
+                             dirt, moss (tops), rocky, icy (cliffs).
     ramp                     the top of a ramp quad (a subdivided square at y = 1). The game bends
                              it to the quad and lifts each vertex to the bilinear height of the
                              quad's corners, so keep it a flat grid at y = 1.
@@ -67,8 +69,12 @@ The pieces (mesh names are what the game looks for)
         wall_segment            between neighbouring wall points: x from 0 to 1 (stretched)
         secret_wall             a ruin with a subtle crack (`Terrain::SecretWall`)
         door                    locked door, spanning x = -1..1 (`Terrain::LockedDoor`)
-        grass, rocks, rubble    decoration on flat ground (WFC)
+        grass, rocks, rubble    decoration on flat ground (WFC, per terrain style)
         torch, crystal          light sources (the biome picks which; the game adds a light)
+        icicles                 hang from a cliff edge: x = -1..1, from y = 0 down, in front of
+                                the face (z >= 0), facing +z (ice caves)
+        ice_floe                ice on a liquid's surface, about 1.8 m across (ice caves'
+                                frozen pools)
         waterfall               falling liquid below a cliff edge: x = -1..1, hangs from y = 0
                                 down to y = -1 (stretched to the drop; what's above y = 0, the
                                 foam, isn't stretched), faces +z (the drop side)
@@ -293,7 +299,7 @@ def ground_block(mask, name, style="base"):
         if solid(mask, i):
             b.grid(quarter(i), n, lambda x, z: 1.0, top_colour, (0, 1, 0))
 
-    bulge = 0.12 if style == "rocky" else 0.06
+    bulge = 0.12 if style in ("rocky", "icy") else 0.06
     for k, s, e in cut_lines(mask):
         mid = MIDS[k]
         sc, ec = quarter_centre(s), quarter_centre(e)
@@ -314,7 +320,10 @@ def ground_block(mask, name, style="base"):
             shade = 0.65 + 0.35 * p[1]  # darker towards the bottom of each layer
             if style == "rocky" and abs(p[1] - 0.5) < 0.01:
                 shade *= 0.8  # a darker stratum
-            return grey(NEUTRAL * shade)
+            if style == "icy":
+                # Pale frost running down from the top edge.
+                shade = 0.9 + 0.35 * p[1]
+            return grey(min(1.0, NEUTRAL * shade))
 
         for t0, t1 in ((0.0, 0.5), (0.5, 1.0)):
             for y0, y1 in ((0.0, 0.5), (0.5, 1.0)):
@@ -572,8 +581,43 @@ def prop_waterfall():
     return b.build("prop_waterfall")
 
 
+ICE = (0.62, 0.8, 0.95, 1.0)
+ICE_PALE = (0.85, 0.93, 1.0, 1.0)
+
+
+def prop_icicles():
+    """A row of icicles hanging from a cliff edge (y = 0) down its face, in front of it (z >= 0)."""
+    b = Builder()
+    for i in range(9):
+        x = -0.9 + i * 0.225
+        length = 0.3 + 0.5 * jitter(i, 0, 0, 51)
+        z = 0.05 + 0.06 * jitter(i, 1, 0, 52)
+        ring = circle(0.05 + 0.03 * jitter(i, 2, 0, 53), 4, 0.4)
+        top = [(x + rx, 0.02, z + rz) for rx, rz in ring]
+        tip = (x, -length, z)
+        for j in range(4):
+            face = [top[j], top[(j + 1) % 4], tip]
+            mid = tuple(sum(p[k] for p in face) / 3 for k in range(3))
+            b.face(face, [ICE_PALE, ICE_PALE, ICE], (mid[0] - x, 0.0, mid[2] - z))
+        b.face(top, ICE_PALE, (0.0, 1.0, 0.0))
+    return b.build("prop_icicles")
+
+
+def prop_ice_floe():
+    """Thin plates of ice floating on a liquid (frozen pools), about 1.8 m across."""
+    b = Builder()
+    plates = [((0.0, 0.0), 0.75, 7), ((0.75, 0.55), 0.35, 6), ((-0.7, 0.5), 0.3, 5)]
+    for (x, z), radius, sides in plates:
+        outline = [(x + px * (0.85 + 0.3 * jitter(px, pz, radius, 61)),
+                    z + pz * (0.85 + 0.3 * jitter(pz, px, radius, 62)))
+                   for px, pz in circle(radius, sides, 0.3)]
+        b.prism(outline, 0.0, 0.06, lambda p: ICE_PALE if p[1] > 0.03 else ICE, (x, z))
+    return b.build("prop_ice_floe")
+
+
 PROPS = [prop_pillar, prop_ruin, prop_secret_wall, prop_wall_segment, prop_boulder, prop_door,
-         prop_grass, prop_rocks, prop_rubble, prop_torch, prop_crystal, prop_waterfall]
+         prop_grass, prop_rocks, prop_rubble, prop_torch, prop_crystal, prop_waterfall,
+         prop_icicles, prop_ice_floe]
 
 
 def main():
@@ -581,11 +625,14 @@ def main():
     rows = []
     rows.append([ground_block(m, f"block_{m}") for m in SHAPES])
     rows.append([
-        ground_block(15, "block_15_v2", "dirt"),
-        ground_block(15, "block_15_v3", "moss"),
-        ground_block(1, "block_1_v2", "rocky"),
-        ground_block(3, "block_3_v2", "rocky"),
-        ground_block(7, "block_7_v2", "rocky"),
+        ground_block(15, "block_15_dirt", "dirt"),
+        ground_block(15, "block_15_moss", "moss"),
+        ground_block(1, "block_1_rocky", "rocky"),
+        ground_block(3, "block_3_rocky", "rocky"),
+        ground_block(7, "block_7_rocky", "rocky"),
+        ground_block(1, "block_1_icy", "icy"),
+        ground_block(3, "block_3_icy", "icy"),
+        ground_block(7, "block_7_icy", "icy"),
         ramp_block(),
     ])
     rows.append([liquid_block(m) for m in SHAPES])

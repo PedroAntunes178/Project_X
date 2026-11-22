@@ -198,6 +198,7 @@ pub(crate) mod tests {
     use crate::terrain::blocks::{BlockMesh, BlockSet};
     use crate::terrain::look::BiomeLook;
     use crate::terrain::mesher::build_chunks;
+    use crate::terrain::style::{PLAIN, STYLES, TerrainStyle};
     use crate::terrain::variety::choose;
     use chacha20::ChaCha8Rng;
     use rand::SeedableRng;
@@ -268,10 +269,15 @@ pub(crate) mod tests {
         g
     }
 
-    /// Builds the whole floor and runs the comparison.
-    pub(crate) fn check(grid: &FloorGrid, blocks: &BlockSet) -> Vec<HeightSample> {
+    /// Builds the whole floor in a terrain style and runs the comparison.
+    pub(crate) fn check(
+        grid: &FloorGrid,
+        blocks: &BlockSet,
+        style: &TerrainStyle,
+    ) -> Vec<HeightSample> {
         let layout = Layout::new(grid);
-        let choices = choose(grid, &layout, blocks, &mut ChaCha8Rng::seed_from_u64(5));
+        let mut rng = ChaCha8Rng::seed_from_u64(5);
+        let choices = choose(grid, &layout, blocks, style, 0.5, &mut rng);
         let chunks = build_chunks(grid, &layout, blocks, &choices, &BiomeLook::hub(), None);
         let ground = SurfaceProbe::new(chunks.values().flat_map(|c| c.ground.triangles()));
         let liquid = SurfaceProbe::new(chunks.values().flat_map(|c| c.liquid.triangles()));
@@ -312,7 +318,7 @@ pub(crate) mod tests {
 
     #[test]
     fn procedural_blocks_match_ground_height() {
-        let samples = check(&showcase_floor(), &BlockSet::procedural());
+        let samples = check(&showcase_floor(), &BlockSet::procedural(), &PLAIN);
         assert_matches(&samples);
     }
 
@@ -334,7 +340,7 @@ pub(crate) mod tests {
                 }
             }
         }
-        let samples = check(&showcase_floor(), &blocks);
+        let samples = check(&showcase_floor(), &blocks, &PLAIN);
         assert!(summarize(&samples).failures > 0);
     }
 
@@ -366,7 +372,10 @@ pub(crate) mod tests {
             "the starter set has every piece: {missing:?}"
         );
         assert!(blocks.variant_count(15) > 1, "and some variants");
-        assert_matches(&check(&showcase_floor(), &blocks));
+        // Every style (they use different variants), and the plain style (all variants).
+        for style in STYLES.iter().chain([&PLAIN]) {
+            assert_matches(&check(&showcase_floor(), &blocks, style));
+        }
     }
 
     /// Just enough of a glTF binary (.glb) reader for the test above: mesh names, positions,

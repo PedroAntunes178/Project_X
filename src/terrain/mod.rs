@@ -9,6 +9,7 @@
 //! - `blocks`: the block set (Blender file → triangles we can bend), and procedural stand-ins.
 //! - `layout`: what each point and quad means for the mesher (solid at which layer, liquid...).
 //! - `wfc` + `variety`: the wave function collapse solver and the terrain's rules for it.
+//! - `style`: per-biome rule sets (`BiomeDef::terrain_style`): variants, props, WFC rules.
 //! - `mesher`: builds the triangles, chunk by chunk.
 //! - `look`: biome colours, liquid, fog, ambient light, light props.
 //! - `check`: compares the drawn ground with `FloorGrid::ground_height` (tests + debug overlay).
@@ -24,6 +25,7 @@ mod check;
 mod layout;
 mod look;
 mod mesher;
+mod style;
 mod variety;
 mod wfc;
 
@@ -44,7 +46,7 @@ use layout::Layout;
 use mesher::{Chunk, build_chunks, chunk_of};
 use variety::Choices;
 
-use crate::core::biomes::BiomeDef;
+use crate::core::biomes::{BiomeDef, LayoutRules};
 use crate::core::grid::{FloorGrid, PointId, Terrain};
 use crate::core::messages::FloorGenerated;
 use crate::core::registry::Registry;
@@ -53,6 +55,8 @@ use crate::core::states::{AppState, RunState};
 
 /// The block set for floors without a biome (the hub) or whose biome names none.
 pub const DEFAULT_BLOCK_SET: &str = "models/terrain_blocks.glb";
+/// The terrain style for floors without a biome (the hub).
+pub const HUB_STYLE: &str = "ruins";
 
 /// Light emitted by a torch or crystal prop, in lumens.
 const PROP_LIGHT_INTENSITY: f32 = 60_000.0;
@@ -117,6 +121,11 @@ pub enum TerrainPart {
 #[derive(Resource, Debug, Default)]
 pub struct TerrainDebug {
     pub height_check: bool,
+    /// Use this terrain style instead of the biome's (`"ruins"`, `"ice_caves"`, `"arena"`;
+    /// unknown names fall back to a plain style). Takes effect on the next rebuild.
+    pub style_override: Option<String>,
+    /// Use this prop density instead of the biome's `layout.props`. Next rebuild.
+    pub prop_density_override: Option<f32>,
     /// Results of the last check (when `height_check` is on).
     pub summary: Option<CheckSummary>,
     samples: Vec<HeightSample>,
@@ -309,7 +318,20 @@ fn rebuild_floor(
     let layout = Layout::new(&grid);
     let rng_source = run_rng.as_deref().copied().unwrap_or(RunRng::new(0));
     let mut rng = rng_source.for_floor(depth, "terrain");
-    let choices = variety::choose(&grid, &layout, blocks, &mut rng);
+    let style_name = debug
+        .style_override
+        .as_deref()
+        .or(biome.map(|b| b.terrain_style))
+        .unwrap_or(HUB_STYLE);
+    let style = style::named(style_name).unwrap_or_else(|| {
+        warn!("unknown terrain style {style_name:?}; using the plain style");
+        &style::PLAIN
+    });
+    let density = debug
+        .prop_density_override
+        .or(biome.map(|b| b.layout.props))
+        .unwrap_or(LayoutRules::DEFAULT.props);
+    let choices = variety::choose(&grid, &layout, blocks, style, density, &mut rng);
     let chunks = build_chunks(&grid, &layout, blocks, &choices, &look, None);
 
     let materials = make_materials(&look, &mut materials);
@@ -329,8 +351,10 @@ fn rebuild_floor(
         .collect();
 
     info!(
-        "terrain for floor {depth} ({}): {count} chunks, {triangles} triangles, {:.0} ms",
+        "terrain for floor {depth} ({}, style {}, props {density}): {count} chunks, \
+         {triangles} triangles, {:.0} ms",
         biome.map_or("hub", |b| b.name),
+        style.name,
         started.elapsed().as_secs_f32() * 1000.0
     );
     commands.insert_resource(look.clone());
