@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use super::biomes::{FROST_CAVERNS, VERDANT_RUINS};
+use crate::core::audio::MonsterSounds;
 use crate::core::biomes::Habitat;
 use crate::core::components::Faction;
 use crate::core::ids::{ModelId, MonsterId};
@@ -76,6 +77,7 @@ pub fn register(app: &mut App) {
                 step_length: 0.25,
                 ..MotionProfile::DEFAULT
             },
+            sounds: MonsterSounds::NONE,
             habitats: &[Habitat {
                 biome: VERDANT_RUINS,
                 from_depth: 1,
@@ -106,6 +108,7 @@ pub fn register(app: &mut App) {
             attack: claws,
             behavior: "melee_chaser",
             motion: MotionProfile::DEFAULT,
+            sounds: MonsterSounds::NONE,
             habitats: &[Habitat {
                 biome: VERDANT_RUINS,
                 from_depth: 1,
@@ -141,6 +144,7 @@ pub fn register(app: &mut App) {
                 body: MotionParams::BOUNCY,
                 ..MotionProfile::DEFAULT
             },
+            sounds: MonsterSounds::NONE,
             habitats: &[Habitat {
                 biome: FROST_CAVERNS,
                 from_depth: 3,
@@ -174,6 +178,7 @@ pub fn register(app: &mut App) {
                 body: MotionParams::SNAPPY,
                 ..MotionProfile::DEFAULT
             },
+            sounds: MonsterSounds::NONE,
             habitats: &[
                 Habitat {
                     biome: VERDANT_RUINS,
@@ -219,6 +224,7 @@ pub fn register(app: &mut App) {
                 step_height: 0.2,
                 ..MotionProfile::DEFAULT
             },
+            sounds: MonsterSounds::NONE,
             habitats: &[Habitat {
                 biome: VERDANT_RUINS,
                 from_depth: 1,

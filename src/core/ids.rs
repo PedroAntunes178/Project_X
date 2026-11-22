@@ -95,6 +95,10 @@ content_id!(
     AbilityId
 );
 content_id!(
+    /// A sound: music, ambience, effect or UI sound (see `core::audio`).
+    SoundId
+);
+content_id!(
     /// A visual model. The `art` module turns it into a mesh (placeholder shapes now, glTF later).
     ModelId
 );
