@@ -37,6 +37,13 @@ Turn the `FloorGrid` resource into the 3D floating island, from each biome's Ble
   the blocks put cliff edges elsewhere, feet will float or sink. Add a test or a debug overlay
   that compares the two.
 
+## Per-biome terrain style
+- `BiomeDef::terrain_style` names a rule set in this module (`"ruins"`, `"ice_caves"`,
+  `"arena"`): which block variants and props to use and the WFC rules (e.g. ruins cluster and
+  overgrow, ice caves get icicles and frozen pools, the arena stays clean). Use
+  `layout.props` as the prop density. Unknown styles fall back to a plain rule set with a
+  warning.
+
 ## Done when
 Any `FloorGrid` renders as a seamless island with cliffs, ramps, liquids, bridges and props; variants differ
 by seed; the demo runs at a smooth frame rate on a 96×96 floor.

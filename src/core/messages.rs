@@ -12,7 +12,8 @@
 use bevy::prelude::*;
 
 use super::equipment::EquipSlot;
-use super::ids::{AbilityId, ItemId, SkillId, StatusId};
+use super::grid::Terrain;
+use super::ids::{AbilityId, ItemId, SkillId, SoundId, StatusId};
 use super::items::ItemInstance;
 use super::stats::Stat;
 
@@ -64,6 +65,23 @@ pub struct AttackStarted {
 #[derive(Message, Debug, Clone, Copy)]
 pub struct Teleported {
     pub entity: Entity,
+}
+
+/// Play a one-off sound (when no other message already describes what happened).
+/// `at` = world position for spatial sounds; `None` = play it flat (UI, notifications).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PlaySound {
+    pub sound: SoundId,
+    pub at: Option<Vec3>,
+}
+
+/// A foot touched the ground (sent by `animation` when IK plants a foot). The `audio` module
+/// plays a footstep for the terrain under it; others may use it for dust or splashes.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct FootPlanted {
+    pub entity: Entity,
+    pub position: Vec3,
+    pub terrain: Terrain,
 }
 
 /// Cast the spell inscribed in `slot`, aimed at `target`.
