@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::abilities::{ARCANE_BOLT, POWER_STRIKE, STONESKIN};
 use super::skills::{HEAVY_ARMOR, LIGHT_ARMOR, STAFF, SWORD};
-use super::statuses::{FROZEN, POISON, POISONED_BLADE};
+use super::statuses::{BURNING, FROZEN, POISON, POISONED_BLADE, STRENGTHENED};
 use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::*;
 use crate::core::models::{ModelDef, PlaceholderShape};
@@ -26,6 +26,8 @@ pub const GOLD_KEY: ItemId = ItemId("gold_key");
 pub const HEALING_POTION: ItemId = ItemId("healing_potion");
 pub const FREEZING_POTION: ItemId = ItemId("freezing_potion");
 pub const SPOILED_BREW: ItemId = ItemId("spoiled_brew");
+pub const FIRE_POTION: ItemId = ItemId("fire_potion");
+pub const STRENGTH_POTION: ItemId = ItemId("strength_potion");
 pub const RETURNING_FEATHER: ItemId = ItemId("returning_feather");
 pub const CARTOGRAPHERS_SCROLL: ItemId = ItemId("cartographers_scroll");
 pub const PAST_KNOWLEDGE_ORB: ItemId = ItemId("past_knowledge_orb");
@@ -36,6 +38,10 @@ pub const RUNE_INK: ItemId = ItemId("rune_ink");
 pub const RUNE_POWER_STRIKE: ItemId = ItemId("rune_power_strike");
 pub const RUNE_ARCANE_BOLT: ItemId = ItemId("rune_arcane_bolt");
 pub const RUNE_STONESKIN: ItemId = ItemId("rune_stoneskin");
+
+/// The puddle shown for a moment where a thrown potion shatters (scaled to its splash radius).
+/// Owned by: effects (task 17).
+pub const POTION_SPLASH_MODEL: ModelId = ModelId("potion_splash");
 
 /// An item definition with the common defaults: tier 1, no description, no requirements or
 /// bonuses, and a typical weight for its kind. Override fields with struct update syntax:
@@ -397,6 +403,85 @@ pub fn register(app: &mut App) {
             }),
         ),
     );
+    add(
+        app,
+        bottle,
+        Color::srgb(1.0, 0.6, 0.1),
+        ItemDef {
+            description: "Liquid fire. Burns whoever drinks it; better thrown.",
+            ..item(
+                FIRE_POTION,
+                "Fire Potion",
+                10,
+                30,
+                ItemKind::Potion(PotionInfo {
+                    color: Color::srgb(1.0, 0.6, 0.1),
+                    drink: &[Effect::ApplyStatus {
+                        status: BURNING,
+                        seconds: 4.0,
+                        potency: 3.0,
+                        charges: None,
+                    }],
+                    thrown: &[
+                        Effect::Damage(8.0),
+                        Effect::ApplyStatus {
+                            status: BURNING,
+                            seconds: 5.0,
+                            potency: 3.0,
+                            charges: None,
+                        },
+                    ],
+                    splash_radius: 2.0,
+                    coating: &[],
+                }),
+            )
+        },
+    );
+    // A temporary stat boost: enough Strength can switch on gear or abilities whose
+    // requirements you don't meet yet (requirements are checked against effective stats).
+    add(
+        app,
+        bottle,
+        Color::srgb(0.7, 0.15, 0.4),
+        ItemDef {
+            description: "Your arms feel like iron for a minute.",
+            ..item(
+                STRENGTH_POTION,
+                "Potion of Strength",
+                10,
+                45,
+                ItemKind::Potion(PotionInfo {
+                    color: Color::srgb(0.7, 0.15, 0.4),
+                    drink: &[Effect::ApplyStatus {
+                        status: STRENGTHENED,
+                        seconds: 60.0,
+                        potency: 10.0,
+                        charges: None,
+                    }],
+                    // Splashed on friends it still helps, a little.
+                    thrown: &[Effect::ApplyStatus {
+                        status: STRENGTHENED,
+                        seconds: 20.0,
+                        potency: 5.0,
+                        charges: None,
+                    }],
+                    splash_radius: 2.0,
+                    coating: &[],
+                }),
+            )
+        },
+    );
+    // Shown where a thrown potion shatters; the effects module scales it to the splash radius.
+    app.register_content(ModelDef {
+        id: POTION_SPLASH_MODEL,
+        shape: PlaceholderShape::Cylinder {
+            radius: 1.0,
+            height: 0.04,
+        },
+        color: Color::srgba(0.8, 0.9, 1.0, 0.6),
+        gltf: None,
+        rig: RigTemplate::Single,
+    });
     // What a failed brew turns into (owned by crafting, task 8): a weak poison that can be
     // thrown, used to coat a weapon, or sold for a few coins.
     add(
@@ -433,7 +518,7 @@ pub fn register(app: &mut App) {
         ),
     );
 
-    // --- Special items. Owned by: effects (task 17); the orb by Phase 2. ---
+    // --- Tools and special items. Owned by: effects (task 17); the orb by Phase 2. ---
     add(
         app,
         small,
