@@ -12,6 +12,46 @@ pub struct Settings {
     pub keys: Keybindings,
     /// Clicking the ground with this button walks there (Left or Right for left-handed players).
     pub move_button: MouseButton,
+    /// Volume sliders. `#[serde(default)]`: settings files saved before audio existed still load.
+    #[serde(default)]
+    pub audio: AudioSettings,
+}
+
+/// Volume per sound category, each `0.0..=1.0`, multiplied by `master`.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioSettings {
+    pub master: f32,
+    pub music: f32,
+    pub ambience: f32,
+    pub effects: f32,
+    pub ui: f32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            master: 0.8,
+            music: 0.6,
+            ambience: 0.7,
+            effects: 0.8,
+            ui: 0.7,
+        }
+    }
+}
+
+impl AudioSettings {
+    /// Final volume factor for a category (category × master, clamped to `0.0..=1.0`).
+    pub fn volume(&self, category: super::audio::SoundCategory) -> f32 {
+        use super::audio::SoundCategory::*;
+        let slider = match category {
+            Music => self.music,
+            Ambience => self.ambience,
+            Effects => self.effects,
+            Ui => self.ui,
+        };
+        (slider * self.master).clamp(0.0, 1.0)
+    }
 }
 
 impl Default for Settings {
@@ -19,6 +59,7 @@ impl Default for Settings {
         Self {
             keys: Keybindings::default(),
             move_button: MouseButton::Left,
+            audio: AudioSettings::default(),
         }
     }
 }

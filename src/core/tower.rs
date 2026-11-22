@@ -469,6 +469,10 @@ mod tests {
             wall_color: Color::BLACK,
             block_set: "",
             barrier: Barrier::River,
+            layout: crate::core::biomes::LayoutRules::DEFAULT,
+            terrain_style: "test",
+            music: None,
+            ambience: None,
             arena_only: false,
         }
     }

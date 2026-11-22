@@ -61,6 +61,20 @@ heights and terrain on its points, and where everything spawns. Turning it into 
   separately (with a `for_floor` stream) for `StationQuality::Field` stations; prefer side areas
   and secret rooms. Campfires may appear on any floor.
 
+## Per-biome generation rules
+- Every biome has `BiomeDef::layout` (`core::biomes::LayoutRules`): a `generator` style name plus
+  parameters (zones, passage width, height levels, liquid, chasms, obstacles, ramps, secret and
+  locked zone chances, props). Use `layout.at_depth(depth)` so hazards grow with depth.
+- Implement the styles the content names: `"ruins"` (rooms of broken walls on terraces, ponds),
+  `"caverns"` (cellular-automata caves, icy pools, chasms, high cliffs, few ramps) and `"arena"`
+  (one open zone ringed by the abyss, for the Tower Arena). Keep the shared steps (grid,
+  barriers, crossings, spawns, stairs, secrets, fairness) common; a style only changes how zones
+  and heights are shaped. Unknown style names fall back to `"ruins"` with a warning.
+- Every parameter must visibly change the result (e.g. more `liquid` = more ponds), and every
+  style must pass `validate_floor`: test 500 seeds per biome style, and that two biomes generated
+  from the same seed look different (e.g. share of walls vs liquid vs chasm points).
+- Demo: a key to cycle the biome of the shown floor.
+
 ## Done when
 Floors are varied, deterministic per seed, always pass validation, and cities/boss floors are
 recognisable in the demo.

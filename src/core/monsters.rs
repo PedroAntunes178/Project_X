@@ -1,5 +1,6 @@
 //! Monster and character definitions.
 
+use super::audio::MonsterSounds;
 use super::biomes::{Habitat, habitat_weight};
 use super::components::Faction;
 use super::ids::{BiomeId, CharacterId, ItemId, ModelId, MonsterId, RaceId};
@@ -34,6 +35,8 @@ pub struct MonsterDef {
     pub behavior: &'static str,
     /// How it moves (animation personality). `MotionProfile::DEFAULT` if nothing special.
     pub motion: MotionProfile,
+    /// Sounds for its attack, hurt and death (`MonsterSounds::NONE` = generic sounds).
+    pub sounds: MonsterSounds,
     /// Where it lives. Bosses also decide their boss floor's biome from these.
     pub habitats: &'static [Habitat],
     /// Items this monster can drop (the `chests`/loot module decides chances).

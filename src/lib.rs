@@ -9,6 +9,7 @@
 
 pub mod animation;
 pub mod art;
+pub mod audio;
 pub mod bug_report;
 pub mod camera;
 pub mod chests;
@@ -54,6 +55,7 @@ impl Plugin for GamePlugin {
             .add_plugins((
                 ui::UiPlugin,
                 animation::AnimationPlugin,
+                audio::SoundPlugin,
                 runes::RunesPlugin,
                 persistence::PersistencePlugin,
                 bug_report::BugReportPlugin,
