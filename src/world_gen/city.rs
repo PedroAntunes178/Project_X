@@ -1,0 +1,113 @@
+//! Cities: calm, mostly flat islands built from hand-made templates. Each city picks a
+//! template, turns and mirrors it at random, and shuffles its NPCs and stations over the
+//! template's stall slots (`s`), so no two cities are laid out quite the same.
+//! No monsters: cities are safe zones.
+
+use rand::RngExt;
+use rand::seq::SliceRandom;
+
+use crate::core::grid::{SpawnKind, StationKind, StationQuality};
+use crate::core::rng::RunRng;
+
+use super::canvas::Canvas;
+use super::content::FloorContent;
+use super::stamp::{Mark, Stamp};
+
+/// Abyss around the template, in points.
+const MARGIN: u32 = 2;
+
+/// Who and what gets a stall, in this order (templates have at least this many slots).
+pub const STALLS: [SpawnKind; 6] = [
+    SpawnKind::Npc("merchant"),
+    SpawnKind::Npc("healer"),
+    SpawnKind::Npc("rune_teacher"),
+    SpawnKind::Npc("tavern_keeper"),
+    SpawnKind::Station {
+        kind: StationKind::Cauldron,
+        quality: StationQuality::City,
+    },
+    SpawnKind::Station {
+        kind: StationKind::RuneDesk,
+        quality: StationQuality::City,
+    },
+];
+
+/// City layouts (format: see `stamp.rs`).
+pub const TEMPLATES: [&str; 2] = [MARKET, RIVERSIDE];
+
+const MARKET: &str = r#"
+// Market: a fountain square with stalls around it; the stairs on the upper town's terrace.
+terrain:
+           ........
+        ..............
+      .......>..........
+     ....................
+    ##########//##########
+   ........................
+  ....s....s......s....s....
+  ..........................
+  ...###.....~~~~.....###...
+  ...###....~~~~~~....###...
+  ...###....~~~~~~....###...
+  ..........~~~~~~..........
+  ...........~~~~...........
+  ....s.................s...
+  ..........................
+   ......##........##......
+   ......##...F....##......
+    ..s................s...
+     ......................
+      ........@.........
+        ..............
+           ........
+
+heights:
+0000000000011111111
+0000000011111111111111
+000000111111111111111111
+0000011111111111111111111
+00001111111111111111111111
+"#;
+
+const RIVERSIDE: &str = r#"
+// Riverside: a river splits the town, two bridges cross it, the stairs are on the far bank.
+terrain:
+          ..........
+       ................
+     ........>...........
+    ......................
+   ...s.....s......s.....s.
+   ........................
+  ~~~~~~~~=~~~~~~~~~=~~~~~~~
+  ~~~~~~~~=~~~~~~~~~=~~~~~~~
+   ........................
+   ..###....s....s....###..
+   ..###..............###..
+   ........................
+   ...s......F.......s.....
+   ........................
+    ......##......##......
+     .....##..@...##.....
+       ................
+          ..........
+"#;
+
+pub fn build(content: &FloorContent, run_rng: &RunRng) -> Canvas {
+    let mut rng = run_rng.for_floor(content.depth, "city");
+    let template = TEMPLATES[rng.random_range(0..TEMPLATES.len())];
+    let stamp = Stamp::parse(template)
+        .expect("city templates are valid (see the tests)")
+        .transformed(rng.random_range(0..4), rng.random());
+
+    let mut canvas = Canvas::new(stamp.width + 2 * MARGIN, stamp.rows + 2 * MARGIN);
+    stamp.paint(&mut canvas, MARGIN, MARGIN, 0);
+    stamp.spawn_marks(&mut canvas, MARGIN, MARGIN, &content.critters, &mut rng);
+
+    let mut stalls: Vec<_> = stamp.marked(Mark::Stall).collect();
+    stalls.shuffle(&mut rng);
+    for (slot, kind) in stalls.into_iter().zip(STALLS) {
+        let i = canvas.index(MARGIN + slot.x, MARGIN + slot.y);
+        canvas.spawn(i, kind);
+    }
+    canvas
+}
