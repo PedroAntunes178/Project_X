@@ -170,3 +170,11 @@ pub enum TerrainPart {
     /// Wall props, decorations, waterfalls, doors.
     Props,
 }
+
+/// A boss's current phase (1-based) out of `total`, kept up to date by the `enemies` module.
+/// The UI can show it next to a boss bar; `BossPhaseChanged` is sent when it changes.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub struct BossPhase {
+    pub current: u8,
+    pub total: u8,
+}

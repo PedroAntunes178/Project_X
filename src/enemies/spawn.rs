@@ -39,12 +39,7 @@ pub fn scaled_attack(def: &MonsterDef, depth: u32) -> WeaponStats {
 /// Level of a monster of `rank` on floor `depth`. Mini-bosses and bosses are a bit above the
 /// floor's level, so beating them is worth more XP (see `difficulty::xp_scale`).
 pub fn level_of(rank: MonsterRank, depth: u32) -> u32 {
-    let bonus = match rank {
-        MonsterRank::Critter | MonsterRank::Normal => 0,
-        MonsterRank::MiniBoss => 2,
-        MonsterRank::Boss => 3,
-    };
-    monster_level(depth) + bonus
+    monster_level(depth) + crate::core::difficulty::rank_level_bonus(rank)
 }
 
 /// How fast a monster turns (radians per second), from how snappy its body moves: the motion

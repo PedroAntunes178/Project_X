@@ -62,8 +62,9 @@ Rules everyone follows:
   itself focus at startup, so checking `InputFocus` directly blocks every hotkey.
 - **Damage and death:** deal damage by sending `DamageRequested` (combat applies defences, lowers
   `Health` and writes `DamageDealt`). Combat is the only module that writes `EntityDied` and
-  despawns the dead; players get the `Dead` marker. `core` switches to `AppState::RunOver` on
-  `RunEnded`; the UI only shows that screen.
+  despawns the dead; players get the `Dead` marker. Combat sends `RunEnded` (defeat) when the
+  last player dies; `enemies` sends `RunEnded` (victory) when the final boss dies. `core`
+  switches to `AppState::RunOver` on `RunEnded`; the UI only shows that screen.
 - Characters face **+Z** in their own space; use `core::motion::{facing_rotation,
   facing_direction}`, not Bevy's `forward()` / `look_to` (which use −Z).
 - No physics crate: movement follows the floor's point graph (`FloorGrid`: irregular grid of

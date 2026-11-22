@@ -1,5 +1,7 @@
 //! All depth-based balancing lives here, so tuning the game means editing one file.
 
+use super::monsters::MonsterRank;
+
 /// Typical level of monsters on floor `depth`.
 pub fn monster_level(depth: u32) -> u32 {
     depth.max(1) * 2 - 1
@@ -40,6 +42,38 @@ pub const FIELD_STATION_XP_MULTIPLIER: f32 = 0.5;
 /// Used by `LayoutRules::at_depth`.
 pub fn layout_hazard_scale(depth: u32) -> f32 {
     (1.0 + 0.04 * depth.saturating_sub(1) as f32).min(2.0)
+}
+
+// ---------------------------------------------------------------- monsters by rank
+
+/// Levels above the floor's `monster_level` for a monster of `rank`: mini-bosses and bosses are
+/// a bit stronger, so beating them is worth more XP (see `xp_scale`).
+pub fn rank_level_bonus(rank: MonsterRank) -> u32 {
+    match rank {
+        MonsterRank::Critter | MonsterRank::Normal => 0,
+        MonsterRank::MiniBoss => 2,
+        MonsterRank::Boss => 3,
+    }
+}
+
+/// The chance (0..1) that each of a monster's `drops` falls, by rank. Critters always leave
+/// their material (that's why you hunt them); bosses always drop everything.
+pub fn loot_drop_chance(rank: MonsterRank) -> f32 {
+    match rank {
+        MonsterRank::Critter => 1.0,
+        MonsterRank::Normal => 0.5,
+        MonsterRank::MiniBoss | MonsterRank::Boss => 1.0,
+    }
+}
+
+/// Gold a monster of `rank` drops at depth 1 (min, max); scaled by `monster_stat_scale`.
+pub fn loot_gold_range(rank: MonsterRank) -> (u32, u32) {
+    match rank {
+        MonsterRank::Critter => (0, 0),
+        MonsterRank::Normal => (1, 4),
+        MonsterRank::MiniBoss => (20, 30),
+        MonsterRank::Boss => (50, 80),
+    }
 }
 
 // ---------------------------------------------------------------- floor population

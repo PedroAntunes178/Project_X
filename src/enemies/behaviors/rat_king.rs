@@ -8,7 +8,6 @@
 use bevy::prelude::*;
 
 use super::melee_chaser::rest;
-use crate::content::monsters::RAT_KING_MINION;
 use crate::core::components::{FloorPos, Health, MoveSpeed, Weapon};
 use crate::core::grid::FloorGrid;
 use crate::core::messages::{AttackIntent, AttackStarted, MoveToIntent, Teleported};
@@ -128,7 +127,12 @@ pub fn think(
                 aim: me,
                 windup_secs: CALL_SECS,
             });
-            if let (Some(grid), Some(minion)) = (grid, defs.get(RAT_KING_MINION)) {
+            // The minion comes from the king's own definition (`MonsterDef::minions`).
+            let minion = defs
+                .get(monster.0)
+                .and_then(|king_def| king_def.minions.first())
+                .and_then(|&id| defs.get(id));
+            if let (Some(grid), Some(minion)) = (grid, minion) {
                 let depth = grid.depth;
                 let start = floor_pos.map(|p| p.0).or_else(|| grid.nearest_point(me));
                 let spots = start

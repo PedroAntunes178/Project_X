@@ -71,12 +71,8 @@ pub struct Home(pub Vec3);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BossSlot(pub u32);
 
-/// A boss's current phase (1-based) out of `total`. The UI can show it next to a boss bar.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BossPhase {
-    pub current: u8,
-    pub total: u8,
-}
+// Defined in `core` so the UI and audio can react to boss phases without depending on us.
+pub use crate::core::components::BossPhase;
 
 /// Monsters called in by another monster (the Rat King's minions). They drop no loot, so a
 /// fight can't be farmed.
@@ -142,6 +138,12 @@ impl Plugin for EnemiesPlugin {
             )
             .add_systems(
                 FixedUpdate,
+                announce_boss_phases
+                    .after(EnemySystems)
+                    .run_if(in_state(PauseState::Running)),
+            )
+            .add_systems(
+                FixedUpdate,
                 (loot::drop_loot, loot::count_down_to_victory)
                     .chain()
                     .after(CombatSystems)
@@ -152,3 +154,25 @@ impl Plugin for EnemiesPlugin {
 
 #[cfg(test)]
 mod tests;
+
+/// Sends `BossPhaseChanged` whenever a boss's phase number changes (not when it spawns).
+///
+/// It compares with the phase it saw last time instead of using Bevy's change detection,
+/// because behaviours may write `BossPhase` every tick even when the number stays the same.
+pub(crate) fn announce_boss_phases(
+    phases: Query<(Entity, &BossPhase)>,
+    mut seen: Local<std::collections::HashMap<Entity, u8>>,
+    mut changed: MessageWriter<crate::core::messages::BossPhaseChanged>,
+) {
+    seen.retain(|boss, _| phases.contains(*boss)); // forget despawned bosses
+    for (boss, phase) in &phases {
+        let before = seen.insert(boss, phase.current);
+        if before.is_some_and(|old| old != phase.current) {
+            changed.write(crate::core::messages::BossPhaseChanged {
+                boss,
+                phase: phase.current,
+                total: phase.total,
+            });
+        }
+    }
+}

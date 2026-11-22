@@ -39,6 +39,8 @@ pub struct MonsterDef {
     pub sounds: MonsterSounds,
     /// Where it lives. Bosses also decide their boss floor's biome from these.
     pub habitats: &'static [Habitat],
+    /// Monsters it can call in to help (e.g. the Rat King's skeletons). Empty for most.
+    pub minions: &'static [MonsterId],
     /// Items this monster can drop (the `chests`/loot module decides chances).
     pub drops: &'static [ItemId],
     pub model: ModelId,

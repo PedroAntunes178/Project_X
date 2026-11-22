@@ -59,6 +59,15 @@ pub struct AttackStarted {
     pub windup_secs: f32,
 }
 
+/// A boss entered a new phase (a roar, new moves, faster). Sent by `enemies`; the UI (boss bar)
+/// and audio (music change) react to it. Not sent for the starting phase.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct BossPhaseChanged {
+    pub boss: Entity,
+    pub phase: u8,
+    pub total: u8,
+}
+
 /// `entity` was moved discontinuously (spawned, changed floor, Returning Feather...).
 /// Smoothed visuals (animation springs, the camera) snap instead of swinging across the map.
 /// Whoever teleports an entity sends this.

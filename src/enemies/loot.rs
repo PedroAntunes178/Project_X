@@ -47,24 +47,14 @@ pub struct Loot {
     pub gold: u32,
 }
 
-/// The chance (0..1) that each of a monster's `drops` falls, by rank. Critters always leave
-/// their material (that's why you hunt them); bosses always drop everything.
+/// The chance (0..1) that each of a monster's `drops` falls (tuned in `core::difficulty`).
 pub fn drop_chance(rank: MonsterRank) -> f32 {
-    match rank {
-        MonsterRank::Critter => 1.0,
-        MonsterRank::Normal => 0.5,
-        MonsterRank::MiniBoss | MonsterRank::Boss => 1.0,
-    }
+    crate::core::difficulty::loot_drop_chance(rank)
 }
 
-/// Gold at depth 1 (min, max), by rank. Scaled by `difficulty::monster_stat_scale`.
+/// Gold at depth 1 (min, max), by rank (tuned in `core::difficulty`).
 pub fn base_gold(rank: MonsterRank) -> (u32, u32) {
-    match rank {
-        MonsterRank::Critter => (0, 0),
-        MonsterRank::Normal => (1, 4),
-        MonsterRank::MiniBoss => (20, 30),
-        MonsterRank::Boss => (50, 80),
-    }
+    crate::core::difficulty::loot_gold_range(rank)
 }
 
 /// Rolls what a monster of `def` drops on floor `depth`.

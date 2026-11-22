@@ -45,9 +45,6 @@ pub const GOLEM: MonsterId = MonsterId("golem");
 pub const RAT_KING: MonsterId = MonsterId("rat_king");
 pub const STONE_WARDEN: MonsterId = MonsterId("stone_warden");
 
-/// The minions the Rat King calls (see `enemies::behaviors::rat_king`).
-pub const RAT_KING_MINION: MonsterId = RAT_SKELETON;
-
 // Materials monsters drop (sold to merchants, used in recipes later).
 pub const RAT_TAIL: ItemId = ItemId("rat_tail");
 pub const BONE_DUST: ItemId = ItemId("bone_dust");
@@ -166,6 +163,7 @@ pub fn register(app: &mut App) {
                     weight: 2,
                 },
             ],
+            minions: &[],
             drops: &[RAT_TAIL],
             model: ModelId("ruin_rat"),
         },
@@ -203,6 +201,7 @@ pub fn register(app: &mut App) {
                 from_depth: 1,
                 weight: 3,
             }],
+            minions: &[],
             drops: &[BONE_DUST],
             model: ModelId("skeleton"),
         },
@@ -234,6 +233,7 @@ pub fn register(app: &mut App) {
                 from_depth: 1,
                 weight: 2,
             }],
+            minions: &[],
             drops: &[SLIME_GEL],
             model: ModelId("moss_slime"),
         },
@@ -279,6 +279,7 @@ pub fn register(app: &mut App) {
                     weight: 1,
                 },
             ],
+            minions: &[],
             drops: &[BONE_DUST],
             model: ModelId("rat_skeleton"),
         },
@@ -315,6 +316,7 @@ pub fn register(app: &mut App) {
                 from_depth: 3,
                 weight: 3,
             }],
+            minions: &[],
             drops: &[FROST_SHARD],
             model: ModelId("frost_slime"),
         },
@@ -357,6 +359,7 @@ pub fn register(app: &mut App) {
                     weight: 1,
                 },
             ],
+            minions: &[],
             drops: &[LIVING_STONE],
             model: ModelId("golem"),
         },
@@ -400,6 +403,8 @@ pub fn register(app: &mut App) {
                     weight: 1,
                 },
             ],
+            // The skeletons he calls in (see `enemies::behaviors::rat_king`).
+            minions: &[RAT_SKELETON],
             drops: &[RAT_CROWN, HEALING_POTION],
             model: ModelId("rat_king"),
         },
@@ -438,6 +443,7 @@ pub fn register(app: &mut App) {
                 from_depth: 1,
                 weight: 1,
             }],
+            minions: &[],
             drops: &[WARDEN_CORE, HEALING_POTION],
             model: ModelId("stone_warden"),
         },

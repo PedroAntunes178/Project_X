@@ -100,6 +100,7 @@ impl Plugin for CorePlugin {
             .add_message::<AttackStarted>()
             .add_message::<DamageRequested>()
             .add_message::<AbilityCast>()
+            .add_message::<BossPhaseChanged>()
             .add_message::<RevealFloorRequested>()
             .add_message::<RecallPastLifeRequested>()
             .add_message::<ItemUseRefused>()

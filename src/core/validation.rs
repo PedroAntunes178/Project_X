@@ -170,6 +170,11 @@ pub fn validate_content(world: &World) -> Vec<String> {
         if let Err(e) = monster.motion.validate() {
             errors.push(format!("monster {}: {e}", monster.id));
         }
+        for minion in monster.minions {
+            if !monsters.contains(*minion) {
+                errors.push(format!("monster {}: unknown minion {minion}", monster.id));
+            }
+        }
     }
     for character in characters.iter() {
         if let Err(e) = character.motion.validate() {

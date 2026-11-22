@@ -504,6 +504,38 @@ fn the_stone_warden_changes_phase_and_plays_differently_in_slot_1() {
     }
 }
 
+/// Collects `BossPhaseChanged` messages so a test can look at them afterwards.
+#[derive(Resource, Default)]
+struct PhaseLog(Vec<crate::core::messages::BossPhaseChanged>);
+
+fn log_phases(
+    mut reader: MessageReader<crate::core::messages::BossPhaseChanged>,
+    mut log: ResMut<PhaseLog>,
+) {
+    log.0.extend(reader.read().copied());
+}
+
+#[test]
+fn boss_phase_changes_are_announced() {
+    let mut app = fight(&[(STONE_WARDEN, 8, 10)], Some(0));
+    app.init_resource::<PhaseLog>()
+        .add_systems(Update, log_phases);
+    let warden = monster(&mut app, STONE_WARDEN);
+    run_secs(&mut app, 1.0);
+    assert!(
+        app.world().resource::<PhaseLog>().0.is_empty(),
+        "spawning isn't a change"
+    );
+    hurt_to(&mut app, warden, 0.1);
+    run_secs(&mut app, 3.0);
+    let log = &app.world().resource::<PhaseLog>().0;
+    assert!(
+        log.iter()
+            .any(|m| m.boss == warden && m.phase == 2 && m.total == 2),
+        "{log:?}"
+    );
+}
+
 #[test]
 fn the_stone_warden_throws_boulders_in_slot_1() {
     // 12 m away: in sight, too far for a slam. Slot 1 throws; slot 0 doesn't.
