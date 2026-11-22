@@ -1,4 +1,4 @@
-"""Generates the starter terrain blocks for the dual-grid terrain prototype.
+"""Generates the starter terrain block set: ground, ramp, liquid and bridge blocks, plus props.
 
 Run from the project root:
     /Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
@@ -6,44 +6,90 @@ Run from the project root:
 
 It writes:
     assets/models/terrain_blocks.blend  (open it to look at / edit the blocks)
-    assets/models/terrain_blocks.glb    (what the game loads)
+    assets/models/terrain_blocks.glb    (what the game loads; a biome names it in `block_set`)
 
-How the blocks work (marching squares):
-    Each block fills one grid cell for one height layer. The cell has 4 corners, and each corner
-    is either "solid" (ground at or above this layer) or not. 4 corners -> 16 combinations, but
-    rotations reduce them to 5 shapes (plus "empty"), named by their corner bitmask:
+This script is the source of truth for the starter set. If you remodel blocks by hand, keep the
+names and the rules below, then re-export the .glb (File > Export > glTF, "Selected Objects" off,
+"+Y Up" on, vertex colours on, materials off). `cargo test` checks the exported file against the
+game's `FloorGrid::ground_height` (test `terrain::check::tests::shipped_block_set_matches_ground_height`).
 
-        block_1   one corner solid       (outer corner, rounded)
-        block_3   two neighbouring       (straight cliff edge)
-        block_5   two opposite           (diagonal ridge)
-        block_7   three solid            (inner corner)
-        block_15  all four solid         (flat ground)
+------------------------------------------------------------------------------------------------
+How the blocks work (marching squares on a "dual grid")
+------------------------------------------------------------------------------------------------
+The floor is a grid of points. Each four-sided cell between 4 points ("quad") gets one block per
+height layer. Each corner of the quad is either "solid" at that layer (ground at or above it) or
+not, so there are 16 combinations. Rotations reduce them to 5 shapes, named by their corner
+bitmask (bit i = corner i):
 
-    Corner numbering, in game coordinates (x right, z forward, seen from above):
-        corner 0 = (-0.5, -0.5), corner 1 = (+0.5, -0.5),
-        corner 2 = (+0.5, +0.5), corner 3 = (-0.5, +0.5).
-    Bit i of the name is corner i. The game rotates a block by 90-degree steps to get the other
-    11 combinations, and stretches it to fit the cell's (irregular) shape.
+    block_1   one corner solid       (outer corner)
+    block_3   two neighbouring       (straight cliff edge)
+    block_5   two opposite           (diagonal: two separate corners)
+    block_7   three solid            (inner corner)
+    block_15  all four solid         (flat ground)
 
-    Block size: 1 x 1 cell, 1 layer tall (the game scales the height). Origin at the centre of
-    the cell's bottom. Tops are grass-coloured, cliff faces rock-coloured (vertex colours).
+Corner numbering, in game coordinates (x right, z forward, y up; seen from above):
+    corner 0 = (-0.5, -0.5), corner 1 = (+0.5, -0.5),
+    corner 2 = (+0.5, +0.5), corner 3 = (-0.5, +0.5).
+The game turns a block by 90-degree steps for the other 11 combinations, and bends it into the
+quad's real (irregular) shape with bilinear mapping.
 
-Making your own: keep the same names, the 1 x 1 x 1 size and the origin, and make sure the
-cliff profile where a block touches the cell border matches the other blocks (the border
-midpoints and corners), so neighbouring blocks line up.
+THE GROUND RULE (important!): each solid corner owns the *quarter* of the cell next to it. The
+top of a block must cover exactly the quarters of its solid corners (at y = 1), and the cliff
+walls must stand exactly on the cell's two middle lines (x = 0 or z = 0). That is where the
+game's `ground_height` puts the step, and IK feet, dropped loot and projectiles rely on it.
+Detail is welcome on cliff faces (bulges, strata) and in the vertex colours, but not on the
+outline of the top.
+
+Size: 1 x 1 cell, 1 layer tall (the game scales: 1 cell = ~2 m, 1 layer = 1.6 m). Origin at the
+centre of the cell's bottom.
+
+Colours (vertex colours, linear):
+    ground blocks and the ramp: paint in GREYS. The game multiplies them by the biome's colours:
+        upward faces get `BiomeDef::floor_color`, the other faces `wall_color`. A grey of 0.8
+        (NEUTRAL) shows exactly the biome colour; lighter is brighter, darker is darker.
+    liquid blocks: greys too, multiplied by the biome's liquid colour (1.0 = exactly it).
+    bridge blocks and props: as painted, except props listed in PROP_TINTS below.
+
+------------------------------------------------------------------------------------------------
+The pieces (mesh names are what the game looks for)
+------------------------------------------------------------------------------------------------
+    block_<shape>            the 5 ground shapes
+    block_<shape>_<name>     optional variants (same outline, different detail), e.g.
+                             block_15_moss. The game picks them with wave function collapse ("no
+                             two identical variants side by side"); each terrain style lists the
+                             variant names it uses (src/terrain/style.rs). Starter variants:
+                             dirt, moss (tops), rocky, icy (cliffs).
+    ramp                     the top of a ramp quad (a subdivided square at y = 1). The game bends
+                             it to the quad and lifts each vertex to the bilinear height of the
+                             quad's corners, so keep it a flat grid at y = 1.
+    liquid_<shape>           liquid surface + falls, same 5 shapes as the ground blocks
+    bridge_<shape>           bridge deck (planks at y = 1, railings along the open sides)
+    prop_<name>              props in METERS, standing on y = 0 at the origin:
+        pillar, ruin, boulder   on `Terrain::Wall` points (chosen by WFC, "ruins cluster")
+        wall_segment            between neighbouring wall points: x from 0 to 1 (stretched)
+        secret_wall             a ruin with a subtle crack (`Terrain::SecretWall`)
+        door                    locked door, spanning x = -1..1 (`Terrain::LockedDoor`)
+        grass, rocks, rubble    decoration on flat ground (WFC, per terrain style)
+        torch, crystal          light sources (the biome picks which; the game adds a light)
+        icicles                 hang from a cliff edge: x = -1..1, from y = 0 down, in front of
+                                the face (z >= 0), facing +z (ice caves)
+        ice_floe                ice on a liquid's surface, about 1.8 m across (ice caves'
+                                frozen pools)
+        waterfall               falling liquid below a cliff edge: x = -1..1, hangs from y = 0
+                                down to y = -1 (stretched to the drop; what's above y = 0, the
+                                foam, isn't stretched), faces +z (the drop side)
+
+Missing pieces are replaced by simple boxes in the game (with a warning), so a biome's block set
+can start small.
 """
 
 import math
 import os
 
+import bmesh
 import bpy
 
-# Colours (linear RGBA) written as vertex colours.
-GRASS = (0.09, 0.22, 0.04, 1.0)
-ROCK = (0.11, 0.09, 0.075, 1.0)
-
-# How far the cliff edge bulges outward between two border midpoints (makes corners round).
-BULGE = 0.12
+NEUTRAL = 0.8
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -51,109 +97,552 @@ BLEND_PATH = os.path.join(PROJECT, "assets", "models", "terrain_blocks.blend")
 GLB_PATH = os.path.join(PROJECT, "assets", "models", "terrain_blocks.glb")
 
 CORNERS = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]  # game (x, z)
+# MIDS[k] = middle of cell edge k, which goes from corner k to corner k + 1. The half middle line
+# from the centre to MIDS[k] separates the quarters of corners k and k + 1.
+MIDS = [(0.0, -0.5), (0.5, 0.0), (0.0, 0.5), (-0.5, 0.0)]
 SHAPES = [1, 3, 5, 7, 15]
 
-
-def lerp(a, b, t):
-    return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-
-
-def on_same_border(p, q):
-    """True if p and q lie on the same side of the cell border (no cliff between them)."""
-    return (abs(p[0]) == 0.5 and p[0] == q[0]) or (abs(p[1]) == 0.5 and p[1] == q[1])
-
-
-def outline(mask):
-    """The solid region's outline in game (x, z): solid corners plus the border midpoints where
-    the solid/empty state changes. Consecutive midpoints that cut through the cell form a cliff.
-    """
-    points = []
-    for i in range(4):
-        a, b = CORNERS[i], CORNERS[(i + 1) % 4]
-        solid_a = mask >> i & 1
-        solid_b = mask >> ((i + 1) % 4) & 1
-        if solid_a:
-            points.append(a)
-        if solid_a != solid_b:
-            points.append(lerp(a, b, 0.5))
-    return points
+# Bridge and prop colours (linear RGB).
+WOOD = (0.22, 0.12, 0.05, 1.0)
+WOOD_DARK = (0.14, 0.075, 0.03, 1.0)
+STONE = (0.32, 0.31, 0.3, 1.0)
+IRON = (0.08, 0.08, 0.09, 1.0)
+FLAME = (1.0, 0.45, 0.08, 1.0)
+FLAME_CORE = (1.0, 0.85, 0.35, 1.0)
 
 
-def rounded(points, mask):
-    """Adds a point in the middle of each cliff edge, pushed away from the solid corners, so
-    cliff edges curve instead of being straight lines."""
-    solid = [CORNERS[i] for i in range(4) if mask >> i & 1]
-    centre = (sum(c[0] for c in solid) / len(solid), sum(c[1] for c in solid) / len(solid))
-    result = []
+def grey(v):
+    return (v, v, v, 1.0)
+
+
+def jitter(x, y, z, seed=0):
+    """A stable pseudo-random number in 0..1 for a position (so the script is deterministic)."""
+    h = math.sin(x * 127.1 + y * 311.7 + z * 74.7 + seed * 19.3) * 43758.5453
+    return h - math.floor(h)
+
+
+# ---------------------------------------------------------------------------------------------
+# Mesh building helpers (everything is built in GAME coordinates: x right, y up, z forward)
+# ---------------------------------------------------------------------------------------------
+
+
+def sub(a, b):
+    return tuple(x - y for x, y in zip(a, b))
+
+
+def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def newell(points):
+    """Normal of a polygon (not normalised), from its winding."""
+    n = [0.0, 0.0, 0.0]
     for i, p in enumerate(points):
         q = points[(i + 1) % len(points)]
-        result.append(p)
-        if on_same_border(p, q):
-            continue
-        mid = lerp(p, q, 0.5)
-        dx, dz = q[0] - p[0], q[1] - p[1]
-        length = math.hypot(dx, dz)
-        perp = (dz / length, -dx / length)
-        away = (mid[0] - centre[0]) * perp[0] + (mid[1] - centre[1]) * perp[1]
-        sign = 1.0 if away >= 0 else -1.0
-        result.append((mid[0] + perp[0] * BULGE * sign, mid[1] + perp[1] * BULGE * sign))
-    return result
+        n[0] += (p[1] - q[1]) * (p[2] + q[2])
+        n[1] += (p[2] - q[2]) * (p[0] + q[0])
+        n[2] += (p[0] - q[0]) * (p[1] + q[1])
+    return tuple(n)
 
 
-def to_blender(x, z, y):
-    """Game (x, z) + height y -> Blender (X, Y, Z). The glTF export (Y-up) maps it back."""
-    return (x, -z, y)
+def to_blender(p):
+    """Game (x, y, z) -> Blender (X, Y, Z). The glTF export (+Y up) maps it back."""
+    return (p[0], -p[2], p[1])
 
 
-def build_block(mask):
-    points = rounded(outline(mask), mask)
+class Builder:
+    """Collects faces with per-corner colours. Every face is turned to face `outward`."""
 
-    # Blender wants the top face counter-clockwise seen from above (+Z).
-    xy = [(p[0], -p[1]) for p in points]
-    area = sum(xy[i][0] * xy[i - 1][1] - xy[i - 1][0] * xy[i][1] for i in range(len(xy)))
-    if area > 0:
-        points.reverse()
+    def __init__(self):
+        self.verts = []
+        self.faces = []
+        self.colours = []
 
-    verts = [to_blender(p[0], p[1], 1.0) for p in points]
-    faces = [list(range(len(points)))]
-    face_colours = [GRASS]
+    def face(self, points, colours, outward):
+        if not isinstance(colours, list):
+            colours = [colours] * len(points)
+        if dot(newell(points), outward) < 0:
+            points = list(reversed(points))
+            colours = list(reversed(colours))
+        base = len(self.verts)
+        self.verts += [to_blender(p) for p in points]
+        self.faces.append(list(range(base, base + len(points))))
+        self.colours.append(colours)
 
-    # A cliff wall under every outline edge that isn't on the cell border.
-    n = len(points)
-    for i, p in enumerate(points):
-        q = points[(i + 1) % n]
-        if on_same_border(p, q):
-            continue
-        base = len(verts)
-        verts += [
-            to_blender(p[0], p[1], 0.0),
-            to_blender(q[0], q[1], 0.0),
-            to_blender(q[0], q[1], 1.0),
-            to_blender(p[0], p[1], 1.0),
+    def grid(self, quad, n, y_of, colour_of, outward):
+        """A quad (4 points in (x, z), any order around) split into n x n faces."""
+        a, b, c, d = quad
+
+        def at(u, v):
+            x = (a[0] * (1 - u) + b[0] * u) * (1 - v) + (d[0] * (1 - u) + c[0] * u) * v
+            z = (a[1] * (1 - u) + b[1] * u) * (1 - v) + (d[1] * (1 - u) + c[1] * u) * v
+            return (x, y_of(x, z), z)
+
+        for i in range(n):
+            for j in range(n):
+                pts = [at(i / n, j / n), at((i + 1) / n, j / n),
+                       at((i + 1) / n, (j + 1) / n), at(i / n, (j + 1) / n)]
+                self.face(pts, [colour_of(p) for p in pts], outward)
+
+    def box(self, centre, size, colour, rotate_y=0.0):
+        cx, cy, cz = centre
+        sx, sy, sz = (s / 2 for s in size)
+        cos, sin = math.cos(rotate_y), math.sin(rotate_y)
+
+        def p(x, y, z):
+            return (cx + x * cos + z * sin, cy + y, cz - x * sin + z * cos)
+
+        corners = {(i, j, k): p(i * sx, j * sy, k * sz)
+                   for i in (-1, 1) for j in (-1, 1) for k in (-1, 1)}
+        sides = [
+            [(-1, -1, -1), (-1, -1, 1), (-1, 1, 1), (-1, 1, -1)],
+            [(1, -1, -1), (1, -1, 1), (1, 1, 1), (1, 1, -1)],
+            [(-1, -1, -1), (1, -1, -1), (1, -1, 1), (-1, -1, 1)],
+            [(-1, 1, -1), (1, 1, -1), (1, 1, 1), (-1, 1, 1)],
+            [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1)],
+            [(-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)],
         ]
-        faces.append([base, base + 1, base + 2, base + 3])
-        face_colours.append(ROCK)
+        for side in sides:
+            pts = [corners[s] for s in side]
+            mid = tuple(sum(c[i] for c in pts) / 4 for i in range(3))
+            self.face(pts, colour, sub(mid, (cx, cy, cz)))
 
-    mesh = bpy.data.meshes.new(f"block_{mask}")
-    mesh.from_pydata(verts, [], faces)
-    mesh.update()
+    def prism(self, outline, y0, y1, colour_of, centre_xz):
+        """A vertical prism over a convex-ish (x, z) outline from y0 to y1."""
+        top = [(x, y1, z) for x, z in outline]
+        bottom = [(x, y0, z) for x, z in outline]
+        self.face(top, [colour_of(p) for p in top], (0, 1, 0))
+        self.face(bottom, [colour_of(p) for p in bottom], (0, -1, 0))
+        for i in range(len(outline)):
+            j = (i + 1) % len(outline)
+            pts = [bottom[i], bottom[j], top[j], top[i]]
+            mid = ((outline[i][0] + outline[j][0]) / 2, 0, (outline[i][1] + outline[j][1]) / 2)
+            out = (mid[0] - centre_xz[0], 0, mid[2] - centre_xz[1])
+            self.face(pts, [colour_of(p) for p in pts], out)
 
-    colours = mesh.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
-    for poly, colour in zip(mesh.polygons, face_colours):
-        for loop in poly.loop_indices:
-            colours.data[loop].color = colour
-    mesh.color_attributes.active_color = colours
+    def rock(self, centre, radius, squash, colour, seed):
+        """A low-poly rock: an icosphere with its vertices pushed around."""
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=radius)
+        for v in bm.verts:
+            k = 0.75 + 0.45 * jitter(v.co.x, v.co.y, v.co.z, seed)
+            v.co.x *= k
+            v.co.y *= k
+            v.co.z *= k * squash
+        for f in bm.faces:
+            # bmesh is in Blender axes here (Z up); convert each vertex to game axes.
+            pts = [(centre[0] + v.co.x, centre[1] + v.co.z, centre[2] - v.co.y) for v in f.verts]
+            mid = tuple(sum(p[i] for p in pts) / len(pts) for i in range(3))
+            shade = 0.85 + 0.3 * jitter(*mid, seed=seed + 1)
+            c = (colour[0] * shade, colour[1] * shade, colour[2] * shade, 1.0)
+            self.face(pts, c, sub(mid, centre))
+        bm.free()
 
-    obj = bpy.data.objects.new(f"block_{mask}", mesh)
-    bpy.context.collection.objects.link(obj)
-    return obj
+    def build(self, name):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.verts, [], self.faces)
+        mesh.update()
+        colours = mesh.color_attributes.new("Col", "FLOAT_COLOR", "CORNER")
+        for poly, face_colours in zip(mesh.polygons, self.colours):
+            for loop, colour in zip(poly.loop_indices, face_colours):
+                colours.data[loop].color = colour
+        mesh.color_attributes.active_color = colours
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        return obj
+
+
+# ---------------------------------------------------------------------------------------------
+# Blocks
+# ---------------------------------------------------------------------------------------------
+
+
+def quarter(i):
+    """The (x, z) square that corner i owns: corner, middle of edge i, centre, middle of edge i-1."""
+    return [CORNERS[i], MIDS[i], (0.0, 0.0), MIDS[(i - 1) % 4]]
+
+
+def quarter_centre(i):
+    return (CORNERS[i][0] / 2, CORNERS[i][1] / 2)
+
+
+def solid(mask, i):
+    return mask >> (i % 4) & 1 == 1
+
+
+def cut_lines(mask):
+    """The half middle lines between a solid and an empty quarter: (k, solid corner, empty corner)."""
+    lines = []
+    for k in range(4):
+        a, b = k, (k + 1) % 4
+        if solid(mask, a) != solid(mask, b):
+            lines.append((k, a, b) if solid(mask, a) else (k, b, a))
+    return lines
+
+
+def ground_block(mask, name, style="base"):
+    """A ground block. `style` changes only the detail, never the outline of the top."""
+    b = Builder()
+
+    def top_colour(p):
+        x, _, z = p
+        if style == "dirt":
+            # A darker patch in the middle of the cell.
+            d = math.hypot(x, z)
+            return grey(NEUTRAL * (0.7 + 0.3 * min(1.0, d / 0.45)))
+        if style == "moss":
+            return grey(NEUTRAL * (1.0 + 0.18 * (jitter(x, 1, z, 3) > 0.6)))
+        return grey(NEUTRAL * (0.96 + 0.08 * jitter(x, 1, z)))
+
+    n = 2 if style in ("dirt", "moss") else 1
+    for i in range(4):
+        if solid(mask, i):
+            b.grid(quarter(i), n, lambda x, z: 1.0, top_colour, (0, 1, 0))
+
+    bulge = 0.12 if style in ("rocky", "icy") else 0.06
+    for k, s, e in cut_lines(mask):
+        mid = MIDS[k]
+        sc, ec = quarter_centre(s), quarter_centre(e)
+        out = (ec[0] - sc[0], 0.0, ec[1] - sc[1])
+        length = math.hypot(out[0], out[2])
+        out_unit = (out[0] / length, 0.0, out[2] / length)
+
+        def point(t, y):
+            x, z = mid[0] * t, mid[1] * t
+            # Only the middle of the wall bulges: its border stays on the middle line, so the
+            # top edge matches the top face and stacked layers line up.
+            if t == 0.5 and y == 0.5:
+                amount = bulge * (0.7 + 0.6 * jitter(x, y, z, k))
+                x, z = x + out_unit[0] * amount, z + out_unit[2] * amount
+            return (x, y, z)
+
+        def wall_colour(p):
+            shade = 0.65 + 0.35 * p[1]  # darker towards the bottom of each layer
+            if style == "rocky" and abs(p[1] - 0.5) < 0.01:
+                shade *= 0.8  # a darker stratum
+            if style == "icy":
+                # Pale frost running down from the top edge.
+                shade = 0.9 + 0.35 * p[1]
+            return grey(min(1.0, NEUTRAL * shade))
+
+        for t0, t1 in ((0.0, 0.5), (0.5, 1.0)):
+            for y0, y1 in ((0.0, 0.5), (0.5, 1.0)):
+                pts = [point(t0, y0), point(t1, y0), point(t1, y1), point(t0, y1)]
+                b.face(pts, [wall_colour(p) for p in pts], out)
+    return b.build(name)
+
+
+def ramp_block():
+    """The top of a ramp quad: a flat 4 x 4 grid at y = 1 (the game lifts it to the slope)."""
+    b = Builder()
+    square = [CORNERS[0], CORNERS[1], CORNERS[2], CORNERS[3]]
+
+    def colour(p):
+        # A lighter, slightly patchy path.
+        return grey(NEUTRAL * (1.08 + 0.1 * jitter(p[0], 2, p[2], 5)))
+
+    b.grid(square, 4, lambda x, z: 1.0, colour, (0, 1, 0))
+    return b.build("ramp")
+
+
+def liquid_block(mask):
+    """Liquid surface over the liquid quarters, plus falls along the cut lines."""
+    b = Builder()
+
+    def surface(p):
+        return grey(0.93 + 0.07 * jitter(p[0], 3, p[2], 7))
+
+    for i in range(4):
+        if solid(mask, i):
+            b.grid(quarter(i), 2, lambda x, z: 1.0, surface, (0, 1, 0))
+    for k, s, e in cut_lines(mask):
+        mid = MIDS[k]
+        sc, ec = quarter_centre(s), quarter_centre(e)
+        out = (ec[0] - sc[0], 0.0, ec[1] - sc[1])
+        pts = [(0.0, 0.0, 0.0), (mid[0], 0.0, mid[1]), (mid[0], 1.0, mid[1]), (0.0, 1.0, 0.0)]
+        b.face(pts, [grey(0.85), grey(0.85), grey(1.0), grey(1.0)], out)
+    return b.build(f"liquid_{mask}")
+
+
+DECK = 0.07  # deck thickness, in layers (~11 cm)
+RAIL = 0.36  # railing height, in layers (~58 cm)
+
+
+def bridge_block(mask):
+    """Planks over the bridge quarters, railings along the open sides."""
+    b = Builder()
+    for i in range(4):
+        if not solid(mask, i):
+            continue
+        q = quarter(i)
+        # Planks: split the quarter in 3 strips with alternating colours.
+        for s in range(3):
+            t0, t1 = s / 3, (s + 1) / 3
+
+            def lerp(p, r, t):
+                return (p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t)
+
+            strip = [lerp(q[0], q[1], t0), lerp(q[0], q[1], t1),
+                     lerp(q[3], q[2], t1), lerp(q[3], q[2], t0)]
+            colour = WOOD if s % 2 == 0 else WOOD_DARK
+            b.face([(x, 1.0, z) for x, z in strip], colour, (0, 1, 0))
+            b.face([(x, 1.0 - DECK, z) for x, z in strip], WOOD_DARK, (0, -1, 0))
+        # Thin sides around the quarter.
+        cx, cz = quarter_centre(i)
+        for j in range(4):
+            p, r = q[j], q[(j + 1) % 4]
+            pts = [(p[0], 1.0 - DECK, p[1]), (r[0], 1.0 - DECK, r[1]),
+                   (r[0], 1.0, r[1]), (p[0], 1.0, p[1])]
+            mid = ((p[0] + r[0]) / 2, (p[1] + r[1]) / 2)
+            b.face(pts, WOOD_DARK, (mid[0] - cx, 0.0, mid[1] - cz))
+    for k, s, e in cut_lines(mask):
+        mid = MIDS[k]
+        angle = math.atan2(mid[0], mid[1])
+        # Posts at both ends of the half line, and a rail on top (boxes are in cells/layers).
+        for t in (0.12, 0.88):
+            b.box((mid[0] * t, 1.0 + RAIL / 2, mid[1] * t), (0.05, RAIL, 0.05), WOOD_DARK, angle)
+        b.box((mid[0] * 0.5, 1.0 + RAIL - 0.02, mid[1] * 0.5), (0.04, 0.04, 0.5), WOOD, angle)
+    return b.build(f"bridge_{mask}")
+
+
+# ---------------------------------------------------------------------------------------------
+# Props (in meters)
+# ---------------------------------------------------------------------------------------------
+
+
+def circle(radius, sides, offset=0.0):
+    return [(radius * math.cos(offset + 2 * math.pi * i / sides),
+             radius * math.sin(offset + 2 * math.pi * i / sides)) for i in range(sides)]
+
+
+def stone(p):
+    return grey(NEUTRAL * (0.85 + 0.25 * jitter(*p, seed=11)))
+
+
+def prop_pillar():
+    b = Builder()
+    b.prism(circle(0.62, 8, math.pi / 8), 0.0, 0.3, stone, (0, 0))
+    b.prism(circle(0.45, 8, math.pi / 8), 0.3, 2.5, stone, (0, 0))
+    b.prism(circle(0.6, 8, math.pi / 8), 2.5, 2.75, stone, (0, 0))
+    return b.build("prop_pillar")
+
+
+def ruin_wall(b, width, depth, heights, crack=False):
+    """A wall slab along x with a jagged top: one column per entry in `heights`."""
+    n = len(heights)
+    for i, h in enumerate(heights):
+        x0 = -width / 2 + width * i / n
+        x1 = -width / 2 + width * (i + 1) / n
+        outline = [(x0, -depth / 2), (x1, -depth / 2), (x1, depth / 2), (x0, depth / 2)]
+
+        def colour(p, i=i):
+            c = stone(p)
+            if crack and i == n // 2:
+                return grey(c[0] * 0.55)  # the subtle hint: one darker, cracked column
+            return c
+
+        b.prism(outline, 0.0, h, colour, ((x0 + x1) / 2, 0.0))
+
+
+def prop_ruin():
+    b = Builder()
+    ruin_wall(b, 1.8, 0.6, [1.9, 1.4, 1.7, 0.9])
+    b.box((0.55, 0.15, 0.55), (0.4, 0.3, 0.35), grey(NEUTRAL * 0.9), 0.4)
+    return b.build("prop_ruin")
+
+
+def prop_secret_wall():
+    b = Builder()
+    ruin_wall(b, 1.8, 0.6, [1.8, 1.6, 1.7, 1.5], crack=True)
+    return b.build("prop_secret_wall")
+
+
+def prop_wall_segment():
+    """A wall from x = 0 to x = 1; the game stretches it between two wall points."""
+    b = Builder()
+    heights = [1.5, 1.2, 1.6, 1.3, 1.45]
+    for i, h in enumerate(heights):
+        x0, x1 = i / len(heights), (i + 1) / len(heights)
+        outline = [(x0, -0.28), (x1, -0.28), (x1, 0.28), (x0, 0.28)]
+        b.prism(outline, 0.0, h, stone, ((x0 + x1) / 2, 0.0))
+    return b.build("prop_wall_segment")
+
+
+def prop_boulder():
+    b = Builder()
+    b.rock((0.0, 0.55, 0.0), 0.95, 0.8, grey(NEUTRAL), 1)
+    b.rock((0.6, 0.25, 0.4), 0.4, 0.8, grey(NEUTRAL), 2)
+    return b.build("prop_boulder")
+
+
+def prop_door():
+    b = Builder()
+    b.box((-0.85, 1.15, 0.0), (0.3, 2.3, 0.5), STONE)
+    b.box((0.85, 1.15, 0.0), (0.3, 2.3, 0.5), STONE)
+    b.box((0.0, 2.4, 0.0), (2.0, 0.3, 0.5), STONE)
+    for i in range(4):
+        x = -0.525 + i * 0.35
+        b.box((x, 1.12, 0.0), (0.33, 2.2, 0.14), WOOD if i % 2 == 0 else WOOD_DARK)
+    b.box((0.0, 0.7, 0.0), (1.4, 0.12, 0.2), IRON)
+    b.box((0.0, 1.6, 0.0), (1.4, 0.12, 0.2), IRON)
+    b.box((0.35, 1.15, 0.0), (0.15, 0.25, 0.26), IRON)  # the lock
+    return b.build("prop_door")
+
+
+def prop_grass():
+    b = Builder()
+    for i in range(7):
+        a = 2 * math.pi * jitter(i, 0, 0, 21)
+        r = 0.55 * jitter(i, 1, 0, 22)
+        x, z = r * math.cos(a), r * math.sin(a)
+        h = 0.3 + 0.3 * jitter(i, 2, 0, 23)
+        base = circle(0.07, 3, a)
+        tip = (x + 0.05, h, z)
+        pts = [(x + bx, 0.0, z + bz) for bx, bz in base]
+        for j in range(3):
+            face = [pts[j], pts[(j + 1) % 3], tip]
+            mid = tuple(sum(p[k] for p in face) / 3 for k in range(3))
+            b.face(face, [grey(NEUTRAL * 0.8), grey(NEUTRAL * 0.8), grey(NEUTRAL * 1.15)],
+                   (mid[0] - x, 0.0, mid[2] - z))
+    return b.build("prop_grass")
+
+
+def prop_rocks():
+    b = Builder()
+    b.rock((0.0, 0.12, 0.0), 0.3, 0.7, grey(NEUTRAL), 31)
+    b.rock((0.38, 0.08, 0.2), 0.2, 0.7, grey(NEUTRAL), 32)
+    b.rock((-0.25, 0.06, 0.35), 0.15, 0.7, grey(NEUTRAL), 33)
+    return b.build("prop_rocks")
+
+
+def prop_rubble():
+    b = Builder()
+    b.box((-0.3, 0.2, 0.1), (0.6, 0.4, 0.45), grey(NEUTRAL * 0.95), 0.3)
+    b.box((0.35, 0.12, -0.25), (0.4, 0.24, 0.35), grey(NEUTRAL * 0.85), -0.5)
+    # A fallen column piece.
+    outline = circle(0.22, 8)
+    b.prism([(x + 0.1, z + 0.45) for x, z in outline], 0.0, 0.32, stone, (0.1, 0.45))
+    return b.build("prop_rubble")
+
+
+def prop_torch():
+    b = Builder()
+    b.prism(circle(0.07, 6), 0.0, 1.2, lambda p: WOOD, (0, 0))
+    b.prism(circle(0.18, 6), 1.2, 1.32, lambda p: IRON, (0, 0))
+    flame = circle(0.14, 5)
+    tip = (0.0, 1.75, 0.0)
+    for i in range(5):
+        p, r = flame[i], flame[(i + 1) % 5]
+        face = [(p[0], 1.32, p[1]), (r[0], 1.32, r[1]), tip]
+        b.face(face, [FLAME, FLAME, FLAME_CORE], ((p[0] + r[0]) / 2, 0.0, (p[1] + r[1]) / 2))
+    return b.build("prop_torch")
+
+
+def prop_crystal():
+    """Crystals: painted light grey, the game tints them with the biome's light colour."""
+    b = Builder()
+    spikes = [((0.0, 0.0), 0.0, 1.3, 0.18), ((0.3, 0.1), 0.45, 0.8, 0.12),
+              ((-0.2, 0.25), -0.5, 0.9, 0.13), ((0.05, -0.3), 0.35, 0.6, 0.1)]
+    for (x, z), tilt, height, radius in spikes:
+        ring = circle(radius, 6)
+        base = [(x + rx, 0.0, z + rz) for rx, rz in ring]
+        mid = [(x + rx * 1.1 + math.sin(tilt) * height * 0.3, height * 0.75, z + rz * 1.1)
+               for rx, rz in ring]
+        tip = (x + math.sin(tilt) * height * 0.45, height, z)
+        centre = (x, height / 2, z)
+        for i in range(6):
+            j = (i + 1) % 6
+            face = [base[i], base[j], mid[j], mid[i]]
+            m = tuple(sum(p[k] for p in face) / 4 for k in range(3))
+            b.face(face, [grey(0.75), grey(0.75), grey(1.0), grey(1.0)], sub(m, centre))
+            face = [mid[i], mid[j], tip]
+            m = tuple(sum(p[k] for p in face) / 3 for k in range(3))
+            b.face(face, grey(1.0), sub(m, centre))
+    return b.build("prop_crystal")
+
+
+def prop_waterfall():
+    """A sheet of falling liquid hanging from y = 0 to y = -1 (stretched by the game) plus foam
+    at the lip. Painted in greys: the game tints it with the biome's liquid colour."""
+    b = Builder()
+    columns = 6
+    for i in range(columns):
+        x0, x1 = -1.0 + 2.0 * i / columns, -1.0 + 2.0 * (i + 1) / columns
+        for r in range(3):
+            y0, y1 = -r / 3, -(r + 1) / 3
+            wave = lambda x, y: 0.06 + 0.05 * math.sin(x * 9.0 + y * 4.0)  # noqa: E731
+            pts = [(x0, y0, wave(x0, y0)), (x1, y0, wave(x1, y0)),
+                   (x1, y1, wave(x1, y1)), (x0, y1, wave(x0, y1))]
+            streak = 1.0 if (i + r) % 2 == 0 else 0.85
+            b.face(pts, grey(streak), (0.0, 0.0, 1.0))
+    # Foam along the lip.
+    for i in range(4):
+        b.rock((-0.75 + i * 0.5, 0.02, 0.12), 0.22, 0.6, grey(1.0), 40 + i)
+    return b.build("prop_waterfall")
+
+
+ICE = (0.62, 0.8, 0.95, 1.0)
+ICE_PALE = (0.85, 0.93, 1.0, 1.0)
+
+
+def prop_icicles():
+    """A row of icicles hanging from a cliff edge (y = 0) down its face, in front of it (z >= 0)."""
+    b = Builder()
+    for i in range(9):
+        x = -0.9 + i * 0.225
+        length = 0.3 + 0.5 * jitter(i, 0, 0, 51)
+        z = 0.05 + 0.06 * jitter(i, 1, 0, 52)
+        ring = circle(0.05 + 0.03 * jitter(i, 2, 0, 53), 4, 0.4)
+        top = [(x + rx, 0.02, z + rz) for rx, rz in ring]
+        tip = (x, -length, z)
+        for j in range(4):
+            face = [top[j], top[(j + 1) % 4], tip]
+            mid = tuple(sum(p[k] for p in face) / 3 for k in range(3))
+            b.face(face, [ICE_PALE, ICE_PALE, ICE], (mid[0] - x, 0.0, mid[2] - z))
+        b.face(top, ICE_PALE, (0.0, 1.0, 0.0))
+    return b.build("prop_icicles")
+
+
+def prop_ice_floe():
+    """Thin plates of ice floating on a liquid (frozen pools), about 1.8 m across."""
+    b = Builder()
+    plates = [((0.0, 0.0), 0.75, 7), ((0.75, 0.55), 0.35, 6), ((-0.7, 0.5), 0.3, 5)]
+    for (x, z), radius, sides in plates:
+        outline = [(x + px * (0.85 + 0.3 * jitter(px, pz, radius, 61)),
+                    z + pz * (0.85 + 0.3 * jitter(pz, px, radius, 62)))
+                   for px, pz in circle(radius, sides, 0.3)]
+        b.prism(outline, 0.0, 0.06, lambda p: ICE_PALE if p[1] > 0.03 else ICE, (x, z))
+    return b.build("prop_ice_floe")
+
+
+PROPS = [prop_pillar, prop_ruin, prop_secret_wall, prop_wall_segment, prop_boulder, prop_door,
+         prop_grass, prop_rocks, prop_rubble, prop_torch, prop_crystal, prop_waterfall,
+         prop_icicles, prop_ice_floe]
 
 
 def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    for i, mask in enumerate(SHAPES):
-        obj = build_block(mask)
-        obj.location.x = i * 1.5  # spread out in the .blend; the game ignores placement
+    rows = []
+    rows.append([ground_block(m, f"block_{m}") for m in SHAPES])
+    rows.append([
+        ground_block(15, "block_15_dirt", "dirt"),
+        ground_block(15, "block_15_moss", "moss"),
+        ground_block(1, "block_1_rocky", "rocky"),
+        ground_block(3, "block_3_rocky", "rocky"),
+        ground_block(7, "block_7_rocky", "rocky"),
+        ground_block(1, "block_1_icy", "icy"),
+        ground_block(3, "block_3_icy", "icy"),
+        ground_block(7, "block_7_icy", "icy"),
+        ramp_block(),
+    ])
+    rows.append([liquid_block(m) for m in SHAPES])
+    rows.append([bridge_block(m) for m in SHAPES])
+    rows.append([make() for make in PROPS])
+
+    # Lay everything out in rows in the .blend so it's easy to look at; the game ignores it.
+    for r, row in enumerate(rows):
+        for c, obj in enumerate(row):
+            obj.location = (c * 2.5, -r * 3.0, 0.0)
     bpy.ops.wm.save_as_mainfile(filepath=BLEND_PATH)
 
     # Export with every object at the origin, so each mesh is centred on its cell.
