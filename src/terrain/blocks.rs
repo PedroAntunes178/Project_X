@@ -12,6 +12,8 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
+use crate::core::grid::CORNER_RADIUS;
+
 /// The 5 marching-squares shapes, by corner bitmask (bit i = corner i is solid).
 pub const SHAPES: [u8; 5] = [1, 3, 5, 7, 15];
 
@@ -156,6 +158,10 @@ pub struct BlockSet {
     /// styles can pick variants by name (`"moss"`, `"rocky"`...).
     pub variant_names: HashMap<u8, Vec<String>>,
     pub liquid: HashMap<u8, BlockMesh>,
+    /// Square-cornered ground and liquid blocks (`square_<shape>`, `square_liquid_<shape>`), used
+    /// in quads with a bridge: bridge planks are square, so the ground around them must be too.
+    pub square_ground: HashMap<u8, BlockMesh>,
+    pub square_liquid: HashMap<u8, BlockMesh>,
     pub bridge: HashMap<u8, BlockMesh>,
     pub ramp: BlockMesh,
     pub props: HashMap<Prop, BlockMesh>,
@@ -181,6 +187,10 @@ impl BlockSet {
                 set.ramp = mesh;
             } else if let Some(prop) = Prop::ALL.iter().find(|p| p.mesh_name() == name) {
                 set.props.insert(*prop, mesh);
+            } else if let Some(shape) = parse_shape(&name, "square_liquid_") {
+                set.square_liquid.insert(shape, mesh);
+            } else if let Some(shape) = parse_shape(&name, "square_") {
+                set.square_ground.insert(shape, mesh);
             } else if let Some(shape) = parse_shape(&name, "liquid_") {
                 set.liquid.insert(shape, mesh);
             } else if let Some(shape) = parse_shape(&name, "bridge_") {
@@ -204,6 +214,8 @@ impl BlockSet {
             expected.push(format!("block_{shape}"));
             expected.push(format!("liquid_{shape}"));
             expected.push(format!("bridge_{shape}"));
+            expected.push(format!("square_{shape}"));
+            expected.push(format!("square_liquid_{shape}"));
         }
         expected.push("ramp".into());
         expected.extend(Prop::ALL.iter().map(|p| p.mesh_name().to_string()));
@@ -214,15 +226,23 @@ impl BlockSet {
         (set, missing)
     }
 
-    /// A plain block set made in code: flat-topped quarter blocks and boxes for props.
-    /// Used for missing pieces and in tests.
+    /// A plain block set made in code: flat-topped blocks following the dual-grid outline rule
+    /// (`core::grid::cell_covered`) and boxes for props. Used for missing pieces and in tests.
     pub fn procedural() -> Self {
         let grey = [NEUTRAL_GREY, NEUTRAL_GREY, NEUTRAL_GREY, 1.0];
         let ground = SHAPES
             .iter()
-            .map(|&s| (s, vec![quarter_block(s, 0.0, 1.0, grey)]))
+            .map(|&s| (s, vec![rounded_block(s, 0.0, 1.0, grey)]))
             .collect();
         let liquid = SHAPES
+            .iter()
+            .map(|&s| (s, rounded_block(s, 0.0, 1.0, [1.0; 4])))
+            .collect();
+        let square_ground = SHAPES
+            .iter()
+            .map(|&s| (s, quarter_block(s, 0.0, 1.0, grey)))
+            .collect();
+        let square_liquid = SHAPES
             .iter()
             .map(|&s| (s, quarter_block(s, 0.0, 1.0, [1.0; 4])))
             .collect();
@@ -269,6 +289,8 @@ impl BlockSet {
             ground,
             variant_names: SHAPES.iter().map(|&s| (s, vec![String::new()])).collect(),
             liquid,
+            square_ground,
+            square_liquid,
             bridge,
             ramp,
             props,
@@ -349,8 +371,107 @@ const CORNERS: [Vec2; 4] = [
     Vec2::new(-0.5, 0.5),
 ];
 
-/// A block shaped by `mask` with the ground rule from the Blender script: the top covers the
-/// quarters of the solid corners, walls stand on the middle lines. From `y0` to `y1`.
+/// Segments per quarter-circle arc of a rounded corner.
+const ARC_SEGMENTS: usize = 6;
+
+/// The quarter-circle arc around corner `i`, from the middle of edge `i` to the middle of edge
+/// `i - 1`, bulging towards the cell's centre (see `core::grid::cell_covered`).
+fn corner_arc(i: usize) -> Vec<Vec2> {
+    let corner = CORNERS[i];
+    let mids: [Vec2; 4] = std::array::from_fn(|k| (CORNERS[k] + CORNERS[(k + 1) % 4]) / 2.0);
+    let a = (mids[i] - corner) / CORNER_RADIUS;
+    let b = (mids[(i + 3) % 4] - corner) / CORNER_RADIUS;
+    (0..=ARC_SEGMENTS)
+        .map(|s| {
+            let t = s as f32 / ARC_SEGMENTS as f32 * std::f32::consts::FRAC_PI_2;
+            corner + (a * t.cos() + b * t.sin()) * CORNER_RADIUS
+        })
+        .collect()
+}
+
+/// A block shaped by `mask` with the dual grid's outline rule (`core::grid::cell_covered`):
+/// square quarters with rounded outer and inner corners, cliffs on the middle lines or along the
+/// arcs. From `y0` to `y1`.
+fn rounded_block(mask: u8, y0: f32, y1: f32, color: [f32; 4]) -> BlockMesh {
+    let mut block = BlockMesh::default();
+    let solid = |i: usize| mask >> (i % 4) & 1 == 1;
+    let mids: [Vec2; 4] = std::array::from_fn(|k| (CORNERS[k] + CORNERS[(k + 1) % 4]) / 2.0);
+    let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
+    let outer = |i: usize| solid(i) && !solid(i + 1) && !solid(i + 3);
+    let inner = |i: usize| !solid(i) && mask.count_ones() == 3;
+    // Does quarter `i` cover its stretch of the middle lines (full quarter or inner remainder)?
+    let covers_middle = |i: usize| (solid(i) && !outer(i)) || inner(i);
+
+    let top_and_bottom = |block: &mut BlockMesh, outline: &[Vec2]| {
+        block.push_polygon(
+            &outline.iter().map(|&p| at(p, y1)).collect::<Vec<_>>(),
+            color,
+            Vec3::Y,
+        );
+        if y0 > 0.0 {
+            // A slab: close the bottom too.
+            block.push_polygon(
+                &outline.iter().map(|&p| at(p, y0)).collect::<Vec<_>>(),
+                color,
+                Vec3::NEG_Y,
+            );
+        }
+    };
+    let arc_walls = |block: &mut BlockMesh, arc: &[Vec2], corner: Vec2, towards_corner: bool| {
+        for pair in arc.windows(2) {
+            let (p, q) = (pair[0], pair[1]);
+            let radial = ((p + q) / 2.0 - corner).extend(0.0).xzy();
+            let outward = if towards_corner { -radial } else { radial };
+            block.push_polygon(
+                &[at(p, y0), at(q, y0), at(q, y1), at(p, y1)],
+                color,
+                outward,
+            );
+        }
+    };
+
+    for i in 0..4 {
+        if outer(i) {
+            // A quarter circle around the corner: fan from the corner.
+            let mut outline = vec![CORNERS[i]];
+            outline.extend(corner_arc(i));
+            top_and_bottom(&mut block, &outline);
+            arc_walls(&mut block, &corner_arc(i), CORNERS[i], false);
+        } else if solid(i) {
+            top_and_bottom(
+                &mut block,
+                &[CORNERS[i], mids[i], Vec2::ZERO, mids[(i + 3) % 4]],
+            );
+        } else if inner(i) {
+            // The quarter minus the circle around the empty corner: fan from the centre.
+            let mut outline = vec![Vec2::ZERO];
+            outline.extend(corner_arc(i).into_iter().rev());
+            top_and_bottom(&mut block, &outline);
+            arc_walls(&mut block, &corner_arc(i), CORNERS[i], true);
+        }
+    }
+    // Straight cliffs on the middle lines, between a covering and a non-covering quarter.
+    for (k, mid) in mids.iter().enumerate() {
+        let (a, b) = (k, (k + 1) % 4);
+        if covers_middle(a) == covers_middle(b) {
+            continue;
+        }
+        let (full, empty) = if covers_middle(a) { (a, b) } else { (b, a) };
+        let outward = (CORNERS[empty] - CORNERS[full]).extend(0.0).xzy();
+        let wall = [
+            at(Vec2::ZERO, y0),
+            at(*mid, y0),
+            at(*mid, y1),
+            at(Vec2::ZERO, y1),
+        ];
+        block.push_polygon(&wall, color, outward);
+    }
+    block
+}
+
+/// A block shaped by `mask` with *square* quarters (`cell_covered(.., rounded: false)`): the top
+/// covers the quarters of the solid corners, walls stand on the middle lines. From `y0` to `y1`.
+/// Used for bridge decks and for the ground and liquid in quads with a bridge.
 fn quarter_block(mask: u8, y0: f32, y1: f32, color: [f32; 4]) -> BlockMesh {
     let mut block = BlockMesh::default();
     let solid = |i: usize| mask >> (i % 4) & 1 == 1;
@@ -468,8 +589,13 @@ mod tests {
                 if normal.y.abs() > 0.5 {
                     assert!(normal.y > 0.0, "tops face up");
                 } else {
-                    // Walls stand on the middle lines and face away from the solid corners.
-                    assert!(centre.x.abs() < 1e-6 || centre.z.abs() < 1e-6);
+                    // Walls stand on the middle lines, or on a rounded corner's arc (half a
+                    // cell from a corner, give or take the arc's straight segments).
+                    let on_middle_line = centre.x.abs() < 1e-6 || centre.z.abs() < 1e-6;
+                    let on_arc = CORNERS.iter().any(|c| {
+                        (Vec2::new(centre.x, centre.z).distance(*c) - CORNER_RADIUS).abs() < 0.01
+                    });
+                    assert!(on_middle_line || on_arc, "wall at {centre}");
                 }
             }
         }

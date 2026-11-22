@@ -33,12 +33,21 @@ Corner numbering, in game coordinates (x right, z forward, y up; seen from above
 The game turns a block by 90-degree steps for the other 11 combinations, and bends it into the
 quad's real (irregular) shape with bilinear mapping.
 
-THE GROUND RULE (important!): each solid corner owns the *quarter* of the cell next to it. The
-top of a block must cover exactly the quarters of its solid corners (at y = 1), and the cliff
-walls must stand exactly on the cell's two middle lines (x = 0 or z = 0). That is where the
-game's `ground_height` puts the step, and IK feet, dropped loot and projectiles rely on it.
+THE GROUND RULE (important!): each solid corner owns the *quarter* of the cell next to it, with
+ROUNDED corners (the same rule as the game's `core::grid::cell_covered`):
+    - an outer corner (a solid corner whose two edge neighbours are empty: block_1, block_5)
+      owns a quarter circle of radius 0.5 around the corner instead of the square quarter;
+    - an inner corner (block_7) is ground everywhere except a quarter circle of radius 0.5
+      around the empty corner;
+    - straight cliffs (block_3) stand exactly on the cell's middle lines (x = 0 or z = 0).
+A quarter circle of radius 0.5 meets the cell's edges exactly at their middles, at a right angle,
+so arcs and straight cliffs join smoothly from one cell to the next. That outline is where the
+game's `ground_height` puts the ground, and IK feet, dropped loot and projectiles rely on it.
 Detail is welcome on cliff faces (bulges, strata) and in the vertex colours, but not on the
 outline of the top.
+
+Next to bridges the game uses SQUARE pieces instead (bridge planks are square), exported as
+square_<shape> and square_liquid_<shape>: same shapes with square quarters.
 
 Size: 1 x 1 cell, 1 layer tall (the game scales: 1 cell = ~2 m, 1 layer = 1.6 m). Origin at the
 centre of the cell's bottom.
@@ -270,18 +279,84 @@ def solid(mask, i):
     return mask >> (i % 4) & 1 == 1
 
 
-def cut_lines(mask):
+CORNER_RADIUS = 0.5  # must match core::grid::CORNER_RADIUS
+ARC_SEGMENTS = 8
+
+
+def outer(mask, i):
+    """A solid corner with both edge neighbours empty: drawn as a quarter circle."""
+    return solid(mask, i) and not solid(mask, i + 1) and not solid(mask, i + 3)
+
+
+def inner(mask, i):
+    """The empty corner of a three-corner block: ground except a quarter circle around it."""
+    return not solid(mask, i) and bin(mask).count("1") == 3
+
+
+def covers_middle(mask, i, rounded):
+    """Does quarter i reach the cell's middle lines (full quarter or inner remainder)?"""
+    if not rounded:
+        return solid(mask, i)
+    return (solid(mask, i) and not outer(mask, i)) or inner(mask, i)
+
+
+def arc(i):
+    """Quarter-circle arc around corner i, from the middle of edge i to the middle of edge i-1."""
+    cx, cz = CORNERS[i]
+    ax, az = ((MIDS[i][0] - cx) / CORNER_RADIUS, (MIDS[i][1] - cz) / CORNER_RADIUS)
+    bx, bz = ((MIDS[(i - 1) % 4][0] - cx) / CORNER_RADIUS,
+              (MIDS[(i - 1) % 4][1] - cz) / CORNER_RADIUS)
+    pts = []
+    for s in range(ARC_SEGMENTS + 1):
+        t = s / ARC_SEGMENTS * math.pi / 2
+        pts.append((cx + (ax * math.cos(t) + bx * math.sin(t)) * CORNER_RADIUS,
+                    cz + (az * math.cos(t) + bz * math.sin(t)) * CORNER_RADIUS))
+    return pts
+
+
+def round_tops(b, mask, y, colour_of):
+    """Top faces of the rounded pieces (outer quarter circles, inner remainders) as fans."""
+    for i in range(4):
+        if outer(mask, i):
+            hub, ring = CORNERS[i], arc(i)
+        elif inner(mask, i):
+            hub, ring = (0.0, 0.0), arc(i)
+        else:
+            continue
+        for p, r in zip(ring, ring[1:]):
+            pts = [(hub[0], y, hub[1]), (p[0], y, p[1]), (r[0], y, r[1])]
+            b.face(pts, [colour_of(q) for q in pts], (0, 1, 0))
+
+
+def arc_walls(b, mask, wall_colour):
+    """Cliff walls along the arcs, split at mid height (for the colour gradient)."""
+    for i in range(4):
+        if not (outer(mask, i) or inner(mask, i)):
+            continue
+        ring = arc(i)
+        cx, cz = CORNERS[i]
+        for p, r in zip(ring, ring[1:]):
+            mx, mz = (p[0] + r[0]) / 2 - cx, (p[1] + r[1]) / 2 - cz
+            out = (mx, 0.0, mz) if outer(mask, i) else (-mx, 0.0, -mz)
+            for y0, y1 in ((0.0, 0.5), (0.5, 1.0)):
+                pts = [(p[0], y0, p[1]), (r[0], y0, r[1]), (r[0], y1, r[1]), (p[0], y1, p[1])]
+                b.face(pts, [wall_colour(q) for q in pts], out)
+
+
+def cut_lines(mask, rounded=False):
     """The half middle lines between a solid and an empty quarter: (k, solid corner, empty corner)."""
     lines = []
     for k in range(4):
         a, b = k, (k + 1) % 4
-        if solid(mask, a) != solid(mask, b):
-            lines.append((k, a, b) if solid(mask, a) else (k, b, a))
+        ca, cb = covers_middle(mask, a, rounded), covers_middle(mask, b, rounded)
+        if ca != cb:
+            lines.append((k, a, b) if ca else (k, b, a))
     return lines
 
 
-def ground_block(mask, name, style="base"):
-    """A ground block. `style` changes only the detail, never the outline of the top."""
+def ground_block(mask, name, style="base", rounded=True):
+    """A ground block. `style` changes only the detail, never the outline of the top.
+    `rounded=False` makes the square version used next to bridges."""
     b = Builder()
 
     def top_colour(p):
@@ -296,11 +371,13 @@ def ground_block(mask, name, style="base"):
 
     n = 2 if style in ("dirt", "moss") else 1
     for i in range(4):
-        if solid(mask, i):
+        if solid(mask, i) and not (rounded and outer(mask, i)):
             b.grid(quarter(i), n, lambda x, z: 1.0, top_colour, (0, 1, 0))
+    if rounded:
+        round_tops(b, mask, 1.0, top_colour)
 
     bulge = 0.12 if style in ("rocky", "icy") else 0.06
-    for k, s, e in cut_lines(mask):
+    for k, s, e in cut_lines(mask, rounded):
         mid = MIDS[k]
         sc, ec = quarter_centre(s), quarter_centre(e)
         out = (ec[0] - sc[0], 0.0, ec[1] - sc[1])
@@ -329,6 +406,11 @@ def ground_block(mask, name, style="base"):
             for y0, y1 in ((0.0, 0.5), (0.5, 1.0)):
                 pts = [point(t0, y0), point(t1, y0), point(t1, y1), point(t0, y1)]
                 b.face(pts, [wall_colour(p) for p in pts], out)
+    if rounded:
+        def arc_colour(p):
+            shade = 0.9 + 0.35 * p[1] if style == "icy" else 0.65 + 0.35 * p[1]
+            return grey(min(1.0, NEUTRAL * shade))
+        arc_walls(b, mask, arc_colour)
     return b.build(name)
 
 
@@ -345,23 +427,28 @@ def ramp_block():
     return b.build("ramp")
 
 
-def liquid_block(mask):
-    """Liquid surface over the liquid quarters, plus falls along the cut lines."""
+def liquid_block(mask, rounded=True):
+    """Liquid surface over the liquid quarters, plus falls along the cut lines (and arcs).
+    The game uses it with the *whole* outline of the layer (liquid and ground corners), a little
+    below the ground, so the ground's rounded corners shape the shore."""
     b = Builder()
 
     def surface(p):
         return grey(0.93 + 0.07 * jitter(p[0], 3, p[2], 7))
 
     for i in range(4):
-        if solid(mask, i):
+        if solid(mask, i) and not (rounded and outer(mask, i)):
             b.grid(quarter(i), 2, lambda x, z: 1.0, surface, (0, 1, 0))
-    for k, s, e in cut_lines(mask):
+    if rounded:
+        round_tops(b, mask, 1.0, surface)
+        arc_walls(b, mask, lambda p: grey(0.85 + 0.15 * p[1]))
+    for k, s, e in cut_lines(mask, rounded):
         mid = MIDS[k]
         sc, ec = quarter_centre(s), quarter_centre(e)
         out = (ec[0] - sc[0], 0.0, ec[1] - sc[1])
         pts = [(0.0, 0.0, 0.0), (mid[0], 0.0, mid[1]), (mid[0], 1.0, mid[1]), (0.0, 1.0, 0.0)]
         b.face(pts, [grey(0.85), grey(0.85), grey(1.0), grey(1.0)], out)
-    return b.build(f"liquid_{mask}")
+    return b.build(f"liquid_{mask}" if rounded else f"square_liquid_{mask}")
 
 
 DECK = 0.07  # deck thickness, in layers (~11 cm)
@@ -636,6 +723,8 @@ def main():
         ramp_block(),
     ])
     rows.append([liquid_block(m) for m in SHAPES])
+    rows.append([ground_block(m, f"square_{m}", rounded=False) for m in SHAPES]
+                + [liquid_block(m, rounded=False) for m in SHAPES])
     rows.append([bridge_block(m) for m in SHAPES])
     rows.append([make() for make in PROPS])
 

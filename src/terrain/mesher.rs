@@ -245,23 +245,38 @@ impl Mesher<'_> {
     /// Ground, liquid and bridge blocks of a normal (not ramp) quad, layer by layer.
     fn blocks(&self, quad: u32, chunk: &mut Chunk) {
         let (grid, layout) = (self.grid, self.layout);
+        // Bridge planks are square, so a quad with a bridge keeps square quarters everywhere
+        // (just like `FloorGrid::ground_height` treats it); other quads get rounded corners.
+        let square = layout.corners(grid, quad).iter().any(|c| c.deck);
         for layer in 0..=layout.top_layer(grid, quad) {
             if layout.ground_block_visible(grid, quad, layer) {
                 let (shape, turns) = shape_for_mask(layout.ground_mask(grid, quad, layer));
                 let variant = self.choices.variants.get(&(quad, layer)).copied();
-                let block = self.blocks.ground_block(shape, variant.unwrap_or(0));
+                let block = if square {
+                    &self.blocks.square_ground[&shape]
+                } else {
+                    self.blocks.ground_block(shape, variant.unwrap_or(0))
+                };
                 let y_of = |p: Vec3| layer_y(layer, p.y, true);
                 self.bend(&mut chunk.ground, block, quad, turns, y_of, Paint::Terrain);
             }
 
             let liquid = layout.liquid_mask(grid, quad, layer);
             if liquid != 0 {
-                let (shape, turns) = shape_for_mask(liquid);
+                // The liquid surface fills the whole outline of this layer (liquid *and* ground
+                // corners) a little below the ground, so the ground's rounded corners shape the
+                // shore and no gaps open between ground and liquid.
+                let outline = liquid | layout.ground_mask(grid, quad, layer);
+                let (shape, turns) = shape_for_mask(outline);
                 let bottom = layer_y(layer, 0.0, true);
                 let top = layer as f32 * LAYER_HEIGHT - LIQUID_DROP;
                 let y_of = |p: Vec3| bottom + p.y * (top - bottom);
                 let paint = Paint::Tint(self.palette.liquid * NEUTRAL_GREY);
-                let block = &self.blocks.liquid[&shape];
+                let block = if square {
+                    &self.blocks.square_liquid[&shape]
+                } else {
+                    &self.blocks.liquid[&shape]
+                };
                 self.bend(&mut chunk.liquid, block, quad, turns, y_of, paint);
             }
 

@@ -76,6 +76,11 @@ potion appearances.
   and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the
   block is bent into the cell's irregular shape. Wave function collapse picks variants and props
   for variety (looks only, never walkability). Starter blocks: `tools/blender/terrain_blocks.py`.
+- **Rounded corners:** each point owns the quarter of each cell around it; outer corners are a
+  quarter circle and inner corners have a quarter circle cut out (radius half a cell, so arcs
+  meet the cell edges at their middles and join straight cliffs smoothly). One shared rule,
+  `core::grid::cell_covered`, drives both the Blender blocks and `ground_height`. Cells next to
+  bridges keep square quarters, matching the planks.
 - **Each biome has its own generation rules** (`BiomeDef::layout`): a generator *style* chosen
   by name and implemented in code, plus parameters every style respects. Verdant Ruins build
   rooms of crumbling walls on gentle terraces with ponds and many ruin props; Frost Caverns carve

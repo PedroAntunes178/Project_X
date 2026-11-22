@@ -2,7 +2,8 @@
 //!
 //! IK feet, dropped loot and projectiles ask `ground_height` where the ground is. If the blocks
 //! put a cliff edge somewhere else, feet float or sink. So we sample every quad (4 places in each
-//! corner's quarter, some right next to the quad's middle lines where cliffs step) and compare
+//! corner's quarter, some right next to the quad's middle lines and the rounded corners' arcs,
+//! where cliffs step) and compare
 //! the height of the *drawn* surface (found by dropping a vertical ray onto the triangles) with
 //! `ground_height`:
 //!
@@ -18,8 +19,8 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
-use super::layout::{BRIDGE_RAISE, Fill, LIQUID_DROP, Layout, bilinear};
-use crate::core::grid::FloorGrid;
+use super::layout::{BRIDGE_RAISE, LIQUID_DROP, Layout, bilinear};
+use crate::core::grid::{FloorGrid, LAYER_HEIGHT, cell_covered};
 
 /// How far the drawn surface may be from where it should be, in meters.
 pub const TOLERANCE: f32 = 0.06;
@@ -131,17 +132,20 @@ pub fn compare(
     for quad in 0..grid.quads.len() as u32 {
         let corners = layout.corners(grid, quad);
         let ramp = layout.is_ramp_quad(grid, quad);
+        // Quads with a bridge keep square quarters (see the mesher and `ground_height`).
+        let rounded = !corners.iter().any(|c| c.deck);
         let xz = grid.quads[quad as usize].map(|id| grid.point(id).pos);
-        for (i, corner) in corners.iter().enumerate() {
-            // Corner i sits at (u, v) = (0|1, 0|1); sample its quarter.
-            let cu = if i == 1 || i == 2 { 1.0 } else { 0.0 };
-            let cv = if i >= 2 { 1.0 } else { 0.0 };
+        for corner in 0..4 {
+            // Corner i sits at (u, v) = (0|1, 0|1); sample its quarter, from near the corner to
+            // right next to the middle lines (inside and outside the rounded corners' arcs).
+            let cu = if corner == 1 || corner == 2 { 1.0 } else { 0.0 };
+            let cv = if corner >= 2 { 1.0 } else { 0.0 };
             for (du, dv) in [(0.25, 0.25), (0.45, 0.25), (0.25, 0.45), (0.45, 0.45)] {
                 let u = if cu == 0.0 { du } else { 1.0 - du };
                 let v = if cv == 0.0 { dv } else { 1.0 - dv };
-                let pos = bilinear(xz, u - 0.5, v - 0.5);
-                // `None`: no ground here (the void quarter at the island's edge), so nothing
-                // should be drawn either.
+                let block = Vec2::new(u - 0.5, v - 0.5);
+                let pos = bilinear(xz, block.x, block.y);
+                // `None`: no ground here (the island's edge), so nothing should be drawn either.
                 let Some(height) = grid.ground_height(Vec3::new(pos.x, 0.0, pos.y)) else {
                     samples.push(HeightSample {
                         pos,
@@ -152,13 +156,24 @@ pub fn compare(
                 };
                 let (expected, probe) = if ramp {
                     (Expected::Ground(height), ground)
-                } else if corner.deck {
-                    (Expected::Ground(height + BRIDGE_RAISE), ground)
                 } else {
-                    match corner.fill {
-                        Fill::Empty => (Expected::Nothing, ground),
-                        Fill::Solid => (Expected::Ground(height), ground),
-                        Fill::Liquid => (Expected::Liquid(height - LIQUID_DROP), liquid),
+                    // Which surface is drawn on top at this spot, by the same outline rule.
+                    let layer = (height / LAYER_HEIGHT).round() as u8;
+                    let ground_corners = layout.ground_mask(grid, quad, layer);
+                    let liquid_corners = layout.liquid_mask(grid, quad, layer);
+                    let deck_corners = layout.deck_mask(grid, quad, layer);
+                    if deck_corners != 0 && cell_covered(deck_corners, block, false) {
+                        (Expected::Ground(height + BRIDGE_RAISE), ground)
+                    } else if cell_covered(ground_corners, block, rounded) {
+                        (Expected::Ground(height), ground)
+                    } else if liquid_corners != 0
+                        && cell_covered(liquid_corners | ground_corners, block, rounded)
+                    {
+                        (Expected::Liquid(height - LIQUID_DROP), liquid)
+                    } else {
+                        // `ground_height` says ground, but no block covers it: reported as a
+                        // failure (nothing is drawn here).
+                        (Expected::Ground(height), ground)
                     }
                 };
                 samples.push(HeightSample {

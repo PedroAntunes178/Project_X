@@ -322,9 +322,9 @@ impl FloorGrid {
     /// must touch the ground between points: IK feet, dropped loot, projectiles hitting the floor.
     ///
     /// It matches how the terrain is built: inside a quad, ramps slope smoothly (bilinear, the
-    /// same mapping the terrain blocks are bent with); where corners are on different levels
-    /// without a ramp (a cliff), the height steps at the quad's middle, like the dual-grid
-    /// blocks. Over the quarter of a quad that belongs to a `Void` corner there is no ground.
+    /// same mapping the terrain blocks are bent with); elsewhere the height is the highest layer
+    /// whose outline covers the spot (`cell_covered`: square quarters with rounded outer and
+    /// inner corners), like the dual-grid blocks. Over the island's edge there is no ground.
     /// Just outside the quads it uses the nearest point's height. `None` means there is no floor
     /// here (over the abyss, or far off the island).
     pub fn ground_height(&self, world: Vec3) -> Option<f32> {
@@ -345,31 +345,37 @@ impl FloorGrid {
             let Some(uv) = inverse_bilinear(target, corners) else {
                 continue;
             };
+            let terrain = quad.map(|id| self.terrain(id));
             let h = quad.map(height_of);
-            // The corner whose quarter of the quad we're in.
-            let corner = match (uv.x >= 0.5, uv.y >= 0.5) {
-                (false, false) => 0,
-                (true, false) => 1,
-                (true, true) => 2,
-                (false, true) => 3,
-            };
-            let is_void = |i: usize| self.terrain(quad[i]) == Terrain::Void;
-            let touches_void = (0..4).any(is_void);
-            if touches_void && is_void(corner) {
-                return None; // the edge of the island: no ground in this quarter
-            }
-            // Ramps slope smoothly, but not at the island's edge (the terrain draws those quads
-            // as ordinary blocks, so they step like cliffs).
-            let has_ramp = quad.iter().any(|&id| self.terrain(id) == Terrain::Ramp);
-            let flat = h.iter().all(|&y| y == h[0]);
-            let y = if flat || (has_ramp && !touches_void) {
+            let touches_void = terrain.contains(&Terrain::Void);
+
+            // Ramps slope smoothly (bilinear), except at the island's edge, where the terrain
+            // draws ordinary blocks.
+            if terrain.contains(&Terrain::Ramp) && !touches_void {
                 let bottom = h[0] + (h[1] - h[0]) * uv.x;
                 let top = h[3] + (h[2] - h[3]) * uv.x;
-                bottom + (top - bottom) * uv.y
-            } else {
-                h[corner]
-            };
-            return Some(y);
+                return Some(bottom + (top - bottom) * uv.y);
+            }
+
+            // Otherwise: the highest layer whose outline (`cell_covered`) covers this spot.
+            // Bridges have square planks, so their quads keep square quarters.
+            let p = uv - Vec2::splat(0.5);
+            let rounded = !terrain.contains(&Terrain::Bridge);
+            let levels = quad.map(|id| {
+                let point = self.point(id);
+                (point.terrain != Terrain::Void).then_some(point.height)
+            });
+            let top = levels.iter().flatten().copied().max()?;
+            for layer in (0..=top).rev() {
+                let mask = (0..4).fold(0u8, |mask, i| {
+                    let solid = levels[i].is_some_and(|height| height >= layer);
+                    mask | (u8::from(solid) << i)
+                });
+                if mask != 0 && cell_covered(mask, p, rounded) {
+                    return Some(layer as f32 * LAYER_HEIGHT);
+                }
+            }
+            return None; // the edge of the island: no ground at this spot
         }
         Some(height_of(nearest))
     }
@@ -486,6 +492,53 @@ impl FloorGrid {
 }
 
 /// Lookup cell for `nearest_point`.
+/// The corners of a dual-grid cell in block space (x, z), in corner order: 0 = (-x, -z),
+/// 1 = (+x, -z), 2 = (+x, +z), 3 = (-x, +z). The cell is 1 × 1, centred on the origin.
+pub const CELL_CORNERS: [Vec2; 4] = [
+    Vec2::new(-0.5, -0.5),
+    Vec2::new(0.5, -0.5),
+    Vec2::new(0.5, 0.5),
+    Vec2::new(-0.5, 0.5),
+];
+
+/// Radius of the rounded corners, in cells. Half a cell: the arc meets the cell's edges exactly
+/// at their middles, at a right angle, so it joins the straight cliff of the next cell smoothly.
+pub const CORNER_RADIUS: f32 = 0.5;
+
+/// **The outline rule of the dual grid.** Is block-space point `p` (in the 1 × 1 cell, see
+/// `CELL_CORNERS`) covered by ground, when the corners in `mask` (bit `i` = corner `i`) are solid?
+///
+/// Each solid corner owns the quarter of the cell next to it, with rounded corners:
+/// - a solid corner whose two edge neighbours are empty (an *outer* corner) owns a quarter
+///   circle of radius `CORNER_RADIUS` instead of the square quarter;
+/// - with three solid corners, the empty corner's quarter is ground except for a quarter circle
+///   around the empty corner (an *inner* corner);
+/// - otherwise quarters are square (straight cliffs on the cell's middle lines).
+///
+/// On the cell's edges both rules give the same result, so neighbouring cells always line up.
+/// With `rounded = false` every quarter is square (used next to bridges, whose planks are square).
+///
+/// `ground_height` uses this, and the terrain blocks (Blender and code-made) are built to match
+/// it, so feet, loot and projectiles meet the ground exactly where it is drawn.
+pub fn cell_covered(mask: u8, p: Vec2, rounded: bool) -> bool {
+    let solid = |i: usize| mask >> (i % 4) & 1 == 1;
+    // The corner whose quarter `p` is in (ties on the middle lines go to the + side).
+    let i = match (p.x >= 0.0, p.y >= 0.0) {
+        (false, false) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+        (false, true) => 3,
+    };
+    let near_corner = p.distance(CELL_CORNERS[i]) <= CORNER_RADIUS;
+    let neighbours_solid = solid(i + 1) || solid(i + 3);
+    if solid(i) {
+        // Outer corner: only the quarter circle.
+        return !rounded || neighbours_solid || near_corner;
+    }
+    // Empty corner: ground only for an inner corner, outside its quarter circle.
+    rounded && mask.count_ones() == 3 && !near_corner
+}
+
 /// Where `p` lies inside the quad `corners` (in block order 0..3), as `(u, v)` in `0..=1`:
 /// the inverse of bilinear mapping `corner0 → (0,0)`, `1 → (1,0)`, `2 → (1,1)`, `3 → (0,1)`.
 /// `None` if `p` is outside the quad. (Inigo Quilez's closed-form inverse bilinear.)
@@ -661,6 +714,76 @@ pub struct FloorGenerator(pub FloorGeneratorFn);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outer_and_inner_corners_are_rounded() {
+        let at = |x: f32, z: f32| Vec2::new(x, z);
+        // One solid corner (0, at -x -z): a quarter circle of radius 0.5 around it.
+        assert!(cell_covered(0b0001, at(-0.3, -0.3), true));
+        assert!(
+            !cell_covered(0b0001, at(-0.05, -0.05), true),
+            "outside the arc"
+        );
+        assert!(
+            cell_covered(0b0001, at(-0.05, -0.05), false),
+            "square when not rounded"
+        );
+        // Three solid corners: everything except a quarter circle around the empty corner 2.
+        assert!(
+            cell_covered(0b1011, at(0.05, 0.05), true),
+            "outside the inner arc"
+        );
+        assert!(!cell_covered(0b1011, at(0.4, 0.4), true));
+        // Straight edges (two neighbouring corners) and full cells are unchanged.
+        assert!(cell_covered(0b0011, at(0.45, -0.01), true));
+        assert!(!cell_covered(0b0011, at(0.45, 0.01), true));
+        assert!(cell_covered(0b1111, at(0.0, 0.49), true));
+    }
+
+    #[test]
+    fn rounded_and_square_rules_agree_on_cell_edges() {
+        // Neighbouring cells must line up, so on every edge the rule can't depend on rounding.
+        for mask in 1..16u8 {
+            for k in 0..=20 {
+                let t = k as f32 / 20.0 - 0.5;
+                for p in [
+                    Vec2::new(t, -0.5),
+                    Vec2::new(0.5, t),
+                    Vec2::new(t, 0.5),
+                    Vec2::new(-0.5, t),
+                ] {
+                    assert_eq!(
+                        cell_covered(mask, p, true),
+                        cell_covered(mask, p, false),
+                        "mask {mask:04b} at {p}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ground_height_rounds_a_lone_high_corner() {
+        let mut g = FloorGrid::lattice(1, 2, 2);
+        for id in g.ids().collect::<Vec<_>>() {
+            g.point_mut(id).terrain = Terrain::Ground;
+        }
+        let high = FloorGrid::lattice_id(2, 0, 0);
+        g.point_mut(high).height = 1;
+        g.finish();
+        let corner = g.point(high).pos;
+        let centre = g.ids().map(|id| g.point(id).pos).sum::<Vec2>() / 4.0;
+        // Near the high corner: up; at the cell's centre (outside the arc): down.
+        let near = corner.lerp(centre, 0.3);
+        assert_eq!(
+            g.ground_height(Vec3::new(near.x, 0.0, near.y)),
+            Some(LAYER_HEIGHT)
+        );
+        assert_eq!(
+            g.ground_height(Vec3::new(centre.x, 0.0, centre.y)),
+            Some(0.0)
+        );
+    }
 
     #[test]
     fn inverse_bilinear_round_trips_on_distorted_quads() {
