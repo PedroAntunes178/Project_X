@@ -4,13 +4,20 @@
 use bevy::prelude::*;
 
 use crate::core::biomes::{Barrier, BiomeDef};
-use crate::core::ids::BiomeId;
+use crate::core::ids::{BiomeId, ModelId};
+use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
+use crate::core::rigs::RigTemplate;
 
 pub const VERDANT_RUINS: BiomeId = BiomeId("verdant_ruins");
 pub const FROST_CAVERNS: BiomeId = BiomeId("frost_caverns");
 /// Neutral arena for a boss whose own biomes can't appear on its floor.
 pub const TOWER_ARENA: BiomeId = BiomeId("tower_arena");
+
+/// The stairs down (spawned by `world_gen` on every floor but the last).
+pub const STAIRS_DOWN: ModelId = ModelId("stairs_down");
+/// Stairs down to a boss floor: they look ominous, as a warning.
+pub const OMINOUS_STAIRS: ModelId = ModelId("ominous_stairs");
 
 pub fn register(app: &mut App) {
     app.register_content(BiomeDef {
@@ -51,5 +58,23 @@ pub fn register(app: &mut App) {
         block_set: "models/terrain_blocks.glb",
         barrier: Barrier::Chasm,
         arena_only: true,
+    })
+    .register_content(ModelDef {
+        id: STAIRS_DOWN,
+        shape: PlaceholderShape::Cuboid {
+            size: Vec3::new(1.4, 0.3, 1.4),
+        },
+        color: Color::srgb(0.55, 0.5, 0.42),
+        gltf: None,
+        rig: RigTemplate::Single,
+    })
+    .register_content(ModelDef {
+        id: OMINOUS_STAIRS,
+        shape: PlaceholderShape::Cuboid {
+            size: Vec3::new(1.4, 0.3, 1.4),
+        },
+        color: Color::srgb(0.45, 0.08, 0.1),
+        gltf: None,
+        rig: RigTemplate::Single,
     });
 }
