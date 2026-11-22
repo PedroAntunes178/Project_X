@@ -122,7 +122,6 @@ const fn melee(damage: f32, cooldown: f32, range: f32, arc: f32) -> WeaponStats 
 pub fn register(app: &mut App) {
     register_materials(app);
     register_effect_models(app);
-    register_legacy_models(app);
 
     // --- Critter ---------------------------------------------------------------------------
     add(
@@ -513,37 +512,6 @@ fn register_effect_models(app: &mut App) {
                 size: Vec3::new(0.35, 0.3, 0.35),
             },
             Color::srgb(0.5, 0.47, 0.42),
-        ),
-    ] {
-        app.register_content(ModelDef {
-            id,
-            shape,
-            color,
-            gltf: None,
-            rig: RigTemplate::Single,
-        });
-    }
-}
-
-/// Models of the Phase 0 placeholder monsters. The monsters are gone, but older demos
-/// (`player_demo`, `effects_demo`) still use these looks for their stand-in creatures.
-fn register_legacy_models(app: &mut App) {
-    for (id, shape, color) in [
-        (
-            ModelId("moss_hare"),
-            PlaceholderShape::Capsule {
-                radius: 0.2,
-                height: 0.2,
-            },
-            Color::srgb(0.55, 0.6, 0.4),
-        ),
-        (
-            ModelId("moss_crawler"),
-            PlaceholderShape::Capsule {
-                radius: 0.35,
-                height: 0.3,
-            },
-            Color::srgb(0.3, 0.45, 0.25),
         ),
     ] {
         app.register_content(ModelDef {

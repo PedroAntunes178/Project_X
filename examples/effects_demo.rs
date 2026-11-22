@@ -26,6 +26,7 @@ use project_x::content::items::{
     CARTOGRAPHERS_SCROLL, FIRE_POTION, FREEZING_POTION, HEALING_POTION, RETURNING_FEATHER,
     SPOILED_BREW, STRENGTH_POTION,
 };
+use project_x::content::monsters::SKELETON;
 use project_x::content::races::HUMAN;
 use project_x::content::statuses::WELL_FED;
 use project_x::core::CorePlugin;
@@ -39,6 +40,8 @@ use project_x::core::messages::{
     ThrowItemIntent, TravelRequested, UseItemIntent,
 };
 use project_x::core::models::{ModelDef, PlaceholderShape};
+use project_x::core::monsters::MonsterDef;
+use project_x::core::motion::facing_rotation;
 use project_x::core::registry::{RegisterContent, Registry};
 use project_x::core::rigs::RigTemplate;
 use project_x::core::skills::Skills;
@@ -180,7 +183,12 @@ fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    monsters: Res<Registry<MonsterDef>>,
 ) {
+    // The dummies look like Skeletons (they are only targets: no AI runs in this demo).
+    let dummy_model = monsters
+        .get(SKELETON)
+        .map_or(ModelId("missing"), |def| def.model);
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(-6.0, 11.0, 11.0).looking_at(Vec3::new(2.5, 0.0, 0.5), Vec3::Y),
@@ -220,8 +228,11 @@ fn setup(
             Health::new(60.0),
             Faction::Hostile,
             Level(1),
-            Model(ModelId("moss_crawler")),
-            Transform::from_translation(position).looking_at(Vec3::ZERO, Vec3::Y),
+            Model(dummy_model),
+            // Characters face +Z, so turn them with `facing_rotation` (`looking_at` would
+            // point their backs at the centre).
+            Transform::from_translation(position)
+                .with_rotation(facing_rotation(-position).unwrap_or_default()),
             DespawnOnExit(AppState::InRun),
         ));
     }
