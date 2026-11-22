@@ -5,8 +5,9 @@ use bevy::prelude::*;
 
 use super::abilities::{AbilityDef, AbilityFits};
 use super::arena::{ArenaDef, ArenaLayout};
+use super::audio::SoundDef;
 use super::biomes::{BiomeDef, GatherableDef, Habitat};
-use super::ids::{ItemId, ModelId};
+use super::ids::{ItemId, ModelId, SoundId};
 use super::items::{ItemDef, ItemKind, armor_slots_valid, weapon_slots_valid};
 use super::models::ModelDef;
 use super::monsters::{CharacterDef, MonsterDef, MonsterRank, monsters_for};
@@ -28,6 +29,7 @@ pub fn validate_content(world: &World) -> Vec<String> {
     let characters = world.resource::<Registry<CharacterDef>>();
     let models = world.resource::<Registry<ModelDef>>();
     let abilities = world.resource::<Registry<AbilityDef>>();
+    let sounds = world.resource::<Registry<SoundDef>>();
     let gatherables = world.resource::<Registry<GatherableDef>>();
     let arenas = world.resource::<Registry<ArenaDef>>();
     let races = world.resource::<Registry<RaceDef>>();
@@ -210,6 +212,41 @@ pub fn validate_content(world: &World) -> Vec<String> {
         }
         if let Err(e) = ArenaLayout::parse(arena.layout) {
             errors.push(format!("{owner}: {e}"));
+        }
+    }
+
+    // Sounds, and everything that refers to one.
+    for sound in sounds.iter() {
+        if let Err(e) = sound.validate() {
+            errors.push(format!("sound {}: {e}", sound.id));
+        }
+    }
+    let check_sound = |owner: &str, sound: Option<SoundId>, errors: &mut Vec<String>| {
+        if let Some(sound) = sound
+            && !sounds.contains(sound)
+        {
+            errors.push(format!("{owner}: unknown sound {sound}"));
+        }
+    };
+    for biome in biomes.iter() {
+        let owner = format!("biome {}", biome.id);
+        if let Err(e) = biome.layout.validate() {
+            errors.push(format!("{owner}: {e}"));
+        }
+        if biome.terrain_style.is_empty() {
+            errors.push(format!("{owner}: terrain_style is empty"));
+        }
+        check_sound(&owner, biome.music, &mut errors);
+        check_sound(&owner, biome.ambience, &mut errors);
+    }
+    for monster in monsters.iter() {
+        let owner = format!("monster {}", monster.id);
+        for sound in [
+            monster.sounds.attack,
+            monster.sounds.hurt,
+            monster.sounds.death,
+        ] {
+            check_sound(&owner, sound, &mut errors);
         }
     }
 
