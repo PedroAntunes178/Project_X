@@ -1,34 +1,44 @@
-// Stone Warden arena: a ruined courtyard on the Verdant Ruins.
-// The approach arrives at the entrances (E) on the north edge, crosses the moat on a bridge,
-// and the Warden waits on a raised dais (height 1) reached by four ramps.
+// Stone Warden arena: a sunken ruined courtyard on the Verdant Ruins.
 // Format: see `src/core/arena.rs`.
+//
+// The approach arrives at the entrances (E) on the north edge and crosses the moat on a bridge.
+// The Warden waits in the middle of the courtyard (height 0). The arena is built for its moves:
+// - Ground Slam (every phase): hits everything around the Warden. Keep moving, don't hug it.
+// - Rock Throw (2nd boss slot and later): a boulder thrown at you from range. It needs a clear
+//   line of sight, so the six pillars (#) are cover: break line of sight to stop the throws.
+// - Shockwave (last phase, 2nd boss slot and later): a ring of rubble rolling out along the
+//   ground at the Warden's level. The two raised terraces (height 1, west and east, each
+//   reached by one ramp `/`) are above it: high ground is safe from shockwaves, but out in the
+//   open for boulders.
+// - The shallow pool (,) in the south slows you down: a bad place to dodge a boulder.
+// - The moat (~) keeps the fight inside; only the north bridge leads out.
 
 terrain:
-       EEE       
-      .....      
-   ~~~~===~~~~   
-  ~~.........~~  
- ~~...........~~ 
- ~..#.......#..~ 
- ~......./.....~ 
- ~...../B/.....~ 
- ~......./.....~ 
- ~..#.......#..~ 
- ~~...........~~ 
-  ~~.........~~  
-   ~~~~~~~~~~~   
+        EEE
+       .....
+   ~~~~~===~~~~~
+  ~~...........~~
+ ~~......#......~~
+ ~...#.......#...~
+ ~...............~
+ ~../....B..../..~
+ ~...............~
+ ~...#.......#...~
+ ~~......#......~~
+  ~~...,,,,,...~~
+   ~~~~~~~~~~~~~
 
 heights:
-00000000000000000
-00000000000000000
-00000000000000000
-00000000000000000
-00000000000000000
-00000000000000000
-00000001110000000
-00000001110000000
-00000001110000000
-00000000000000000
-00000000000000000
-00000000000000000
-00000000000000000
+0000000000000000000
+0000000000000000000
+0000000000000000000
+0000000000000000000
+0000000000000000000
+0011100000000011100
+0011100000000011100
+0011100000000011100
+0011100000000011100
+0011100000000011100
+0000000000000000000
+0000000000000000000
+0000000000000000000
