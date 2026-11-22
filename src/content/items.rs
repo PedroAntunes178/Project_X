@@ -15,6 +15,9 @@ use crate::core::stats::{Requirement, Stat};
 use crate::core::status::Effect;
 
 pub const SWORD_ITEM: ItemId = ItemId("sword");
+/// Projectile models (weapons section, owned by combat).
+pub const STAFF_BOLT_MODEL: ModelId = ModelId("staff_bolt");
+pub const ARCANE_BOLT_MODEL: ModelId = ModelId("arcane_bolt");
 pub const STAFF_ITEM: ItemId = ItemId("staff");
 pub const TRAVELER_GARB: ItemId = ItemId("traveler_garb");
 pub const IRON_MAIL: ItemId = ItemId("iron_mail");
@@ -157,6 +160,22 @@ pub fn register(app: &mut App) {
             }),
         ),
     );
+
+    // Projectiles fired by weapons and spells (combat moves them; these are just the looks).
+    // Spheres, so their origin is at the bottom like every model: combat launches them at chest
+    // height, so the visual sits slightly above the flight line.
+    for (id, radius, color) in [
+        (STAFF_BOLT_MODEL, 0.12, Color::srgb(0.55, 0.85, 1.0)),
+        (ARCANE_BOLT_MODEL, 0.2, Color::srgb(0.8, 0.4, 1.0)),
+    ] {
+        app.register_content(ModelDef {
+            id,
+            shape: PlaceholderShape::Sphere { radius },
+            color,
+            gltf: None,
+            rig: RigTemplate::Single,
+        });
+    }
 
     // --- Armor. Owned by: inventory (task 4). ---
     add(
