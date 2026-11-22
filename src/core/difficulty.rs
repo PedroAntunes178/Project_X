@@ -36,6 +36,12 @@ pub const FIELD_BLIND_INSCRIBE_RISK: f32 = 0.1;
 /// Skill XP multiplier for crafting at field stations.
 pub const FIELD_STATION_XP_MULTIPLIER: f32 = 0.5;
 
+/// How much layout hazards (chasms, obstacles) grow with depth: ×1 on floor 1, up to ×2.
+/// Used by `LayoutRules::at_depth`.
+pub fn layout_hazard_scale(depth: u32) -> f32 {
+    (1.0 + 0.04 * depth.saturating_sub(1) as f32).min(2.0)
+}
+
 /// Side length of a normal floor grid, in tiles. Deeper floors are bigger.
 pub fn floor_size(depth: u32) -> u32 {
     (32 + depth * 2).min(96)
