@@ -26,6 +26,7 @@ use project_x::art::ArtPlugin;
 use project_x::camera::{CameraPlugin, PlayerCamera};
 use project_x::content::BaseContentPlugin;
 use project_x::content::items::{FREEZING_POTION, HEALING_POTION};
+use project_x::content::monsters::{RUIN_RAT, SKELETON};
 use project_x::content::stations::CAULDRON;
 use project_x::core::CorePlugin;
 use project_x::core::components::{
@@ -39,6 +40,8 @@ use project_x::core::messages::{
     AttackIntent, FloorGenerated, InteractIntent, ItemGained, MoveToIntent, ThrowItemIntent,
     UseAbilityIntent, UseItemIntent,
 };
+use project_x::core::monsters::MonsterDef;
+use project_x::core::registry::Registry;
 use project_x::core::settings::Settings;
 use project_x::core::states::AppState;
 use project_x::core::stats::{Stat, Stats};
@@ -156,13 +159,15 @@ fn build_floor(
     floors.write(FloorGenerated { depth: 0 });
 }
 
-/// The training dummy, a hare and the cauldron.
-fn spawn_props(mut commands: Commands) {
+/// The training dummy (it looks like a Skeleton), a Ruin Rat and the cauldron. The monsters are
+/// only targets here: no AI runs in this demo (see `enemies_demo` for real monsters).
+fn spawn_props(mut commands: Commands, monsters: Res<Registry<MonsterDef>>) {
     let grid = demo_grid();
     let at = |x, z| Transform::from_translation(grid.world_pos(point(x, z)));
+    let model = |id| monsters.get(id).map_or(ModelId("missing"), |def| def.model);
     commands.spawn((
         Name::new("Training dummy"),
-        Model(ModelId("moss_crawler")),
+        Model(model(SKELETON)),
         Faction::Hostile,
         Health::new(50.0),
         Level(1),
@@ -171,8 +176,8 @@ fn spawn_props(mut commands: Commands) {
         DespawnOnExit(AppState::InRun),
     ));
     commands.spawn((
-        Name::new("Moss hare"),
-        Model(ModelId("moss_hare")),
+        Name::new("Ruin Rat"),
+        Model(model(RUIN_RAT)),
         Faction::Passive,
         Health::new(10.0),
         Level(1),
