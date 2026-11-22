@@ -33,6 +33,10 @@ Rules everyone follows:
 - Query players with `With<Player>` and loop; never assume there is exactly one player.
 - Content is referenced by ID (`ItemId("sword")`) and looked up in `Res<Registry<ItemDef>>`.
   Never hard-code content lists in gameplay code; use the constants in `src/content/`.
+- Cosmetic randomness (sound variations, particle jitter) must **not** use `RunRng`, so it can
+  never change a tower; use a separate non-seeded RNG for it.
+- Gameplay never plays sounds directly: the `audio` module reacts to the messages gameplay already
+  sends; send `PlaySound` only for a one-off with no matching message.
 - All gameplay randomness comes from `RunRng` (`for_floor(depth, "label")` / `fork("label")`),
   never `rand::rng()`. Floor layouts must depend only on the seed, never on player actions.
 - All depth-based balance numbers live in `core/difficulty.rs`.
@@ -79,6 +83,7 @@ Rules everyone follows:
 | 17 Effects + consumables | `effects/` | `content/statuses.rs`, potions/tools sections of `content/items.rs` |
 | 18 Terrain meshing | `terrain/`, `tools/blender/` | terrain block sets in `assets/models/terrain_*` |
 | 19 Procedural animation + equipment visuals | `animation/` | `content/appearances.rs` (rigs and motion profiles live in each content file) |
+| 20 Audio | `audio/` | `content/sounds.rs`, `assets/audio/` |
 
 New content files must be added to `src/content/mod.rs`; that one-line change is allowed.
 

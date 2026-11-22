@@ -76,6 +76,14 @@ potion appearances.
   and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the
   block is bent into the cell's irregular shape. Wave function collapse picks variants and props
   for variety (looks only, never walkability). Starter blocks: `tools/blender/terrain_blocks.py`.
+- **Each biome has its own generation rules** (`BiomeDef::layout`): a generator *style* chosen
+  by name and implemented in code, plus parameters every style respects. Verdant Ruins build
+  rooms of crumbling walls on gentle terraces with ponds and many ruin props; Frost Caverns carve
+  winding caves with icy pools, chasms, high cliffs and few ramps; the Tower Arena is one open
+  zone ringed by the abyss. Parameters: number of zones, passage width, height levels, liquid,
+  chasm and obstacle coverage, ramp frequency, secret/locked zone chances, prop density. Hazards
+  (chasms, obstacles) grow with depth. Each biome also names its terrain style (block variants,
+  props, WFC rules), so it looks distinct too. New biomes can reuse a style with new numbers.
 - **Layout comes from gameplay, looks from blocks:** a seeded generator decides heights, terrain
   and spawns (and must pass the fairness check); blocks and WFC only decide how it looks.
 - Currently the grid keeps 4 neighbours per point (a distorted square grid). Gameplay code only
@@ -267,6 +275,23 @@ armor never has that restriction.
   (which also shows up in F9 bug reports).
 - **Two clocks:** gameplay runs at a fixed 60 steps per second (identical on every machine,
   safe during hitches, ready for co-op); visuals run every frame and smooth over it.
+
+## Audio
+- **Music:** a looping theme per biome, plus hub, city and boss themes; crossfades when the floor
+  changes; ducks while paused. M1: one loop per biome. Later: adaptive layers (calm / combat).
+- **Ambience:** a background loop per biome (wind, drips, birds) and placed 3D sources
+  (waterfalls, campfire crackle, cauldron bubbling).
+- **Effects:** footsteps per terrain (driven by IK foot plants, so they match the walk; water
+  splashes), swings, hits, spells, potions shattering, pickups, level-ups, UI clicks.
+- **Data-driven:** sounds are definitions (`SoundDef`: files picked at random for variety,
+  volume, pitch variation, 2D/3D, looping, category). Biomes name their music and ambience,
+  monsters their attack/hurt/death sounds. Gameplay never plays sounds: the audio module reacts
+  to the messages gameplay already sends (`PlaySound` for one-offs).
+- **Volume sliders:** master, music, ambience, effects, UI.
+- **Cosmetic randomness** (which variation, pitch) never uses the run's seeded RNG, so sound
+  can't change a tower.
+- **Assets:** CC0 placeholders for M1 (e.g. Kenney audio packs, sfxr-style effects), licenses in
+  `assets/audio/LICENSES.md`; real music and sounds replace them later without code changes.
 
 ## Content architecture
 All content is definitions in registries, referred to by small IDs (`ItemId("sword")`). The base

@@ -15,6 +15,7 @@ pub mod items;
 pub mod monsters;
 pub mod races;
 pub mod skills;
+pub mod sounds;
 pub mod stations;
 pub mod statuses;
 
@@ -24,6 +25,7 @@ pub struct BaseContentPlugin;
 
 impl Plugin for BaseContentPlugin {
     fn build(&self, app: &mut App) {
+        sounds::register(app);
         skills::register(app);
         abilities::register(app);
         statuses::register(app);

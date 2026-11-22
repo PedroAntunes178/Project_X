@@ -17,6 +17,7 @@
 
 pub mod abilities;
 pub mod arena;
+pub mod audio;
 pub mod biomes;
 pub mod components;
 pub mod difficulty;
@@ -90,9 +91,12 @@ impl Plugin for CorePlugin {
             .init_resource::<Registry<RaceDef>>()
             .init_resource::<Registry<AppearanceDef>>()
             .init_resource::<Registry<ModelDef>>()
+            .init_resource::<Registry<audio::SoundDef>>()
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()
             .add_message::<AttackStarted>()
+            .add_message::<PlaySound>()
+            .add_message::<FootPlanted>()
             .add_message::<Teleported>()
             .add_message::<UseAbilityIntent>()
             .add_message::<InteractIntent>()
