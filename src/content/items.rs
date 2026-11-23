@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use super::abilities::{ARCANE_BOLT, POWER_STRIKE, STONESKIN};
+use super::abilities::{ARCANE_BOLT, BATTLE_CRY, FROST_NOVA, POWER_STRIKE, STONESKIN, WHIRLWIND};
 use super::skills::{HEAVY_ARMOR, LIGHT_ARMOR, STAFF, SWORD};
 use super::statuses::{BURNING, FROZEN, POISON, POISONED_BLADE, STRENGTHENED};
 use crate::core::ids::{ItemId, ModelId};
@@ -41,6 +41,9 @@ pub const RUNE_INK: ItemId = ItemId("rune_ink");
 pub const RUNE_POWER_STRIKE: ItemId = ItemId("rune_power_strike");
 pub const RUNE_ARCANE_BOLT: ItemId = ItemId("rune_arcane_bolt");
 pub const RUNE_STONESKIN: ItemId = ItemId("rune_stoneskin");
+pub const RUNE_WHIRLWIND: ItemId = ItemId("rune_whirlwind");
+pub const RUNE_FROST_NOVA: ItemId = ItemId("rune_frost_nova");
+pub const RUNE_BATTLE_CRY: ItemId = ItemId("rune_battle_cry");
 
 /// The puddle shown for a moment where a thrown potion shatters (scaled to its splash radius).
 /// Owned by: effects (task 17).
@@ -330,20 +333,30 @@ pub fn register(app: &mut App) {
     );
 
     // --- Runes. Owned by: runes (task 10). ---
+    // One rune per non-curse ability. A rune's tier is its ability's tier (shown even while
+    // unread, so the player can judge the risk); deeper tiers are worth more. All runes look
+    // the same, so a rune lying on the floor doesn't give away what it teaches.
     let rune = PlaceholderShape::Cuboid {
         size: Vec3::new(0.2, 0.05, 0.2),
     };
     let runes = [
-        (RUNE_POWER_STRIKE, "Rune of Power Strike", POWER_STRIKE),
-        (RUNE_ARCANE_BOLT, "Rune of Arcane Bolt", ARCANE_BOLT),
-        (RUNE_STONESKIN, "Rune of Stoneskin", STONESKIN),
+        (RUNE_POWER_STRIKE, "Rune of Power Strike", POWER_STRIKE, 1),
+        (RUNE_WHIRLWIND, "Rune of Whirlwind", WHIRLWIND, 2),
+        (RUNE_ARCANE_BOLT, "Rune of Arcane Bolt", ARCANE_BOLT, 1),
+        (RUNE_FROST_NOVA, "Rune of Frost Nova", FROST_NOVA, 2),
+        (RUNE_STONESKIN, "Rune of Stoneskin", STONESKIN, 1),
+        (RUNE_BATTLE_CRY, "Rune of Battle Cry", BATTLE_CRY, 1),
     ];
-    for (id, name, ability) in runes {
+    for (id, name, ability, tier) in runes {
         add(
             app,
             rune,
             Color::srgb(0.35, 0.35, 0.45),
-            item(id, name, 1, 40, ItemKind::Rune(RuneInfo { ability })),
+            ItemDef {
+                description: "Read it to learn its ability, or inscribe it blind at a rune desk.",
+                tier,
+                ..item(id, name, 1, 40 * tier, ItemKind::Rune(RuneInfo { ability }))
+            },
         );
     }
 
