@@ -372,23 +372,34 @@ pub fn register(app: &mut App) {
     );
 
     // --- Keys. Owned by: chests (task 16). ---
+    // Keys weigh nothing. The chests module recognises them by `ItemKind::Key(kind)`.
     add(
         app,
         small,
         Color::srgb(0.6, 0.3, 0.9),
-        item(TOWER_KEY, "Tower Key", 1, 0, ItemKind::Key(KeyKind::Tower)),
+        ItemDef {
+            description: "Opens the stairs down from the hub. You keep it.",
+            ..item(TOWER_KEY, "Tower Key", 1, 0, ItemKind::Key(KeyKind::Tower))
+        },
     );
     add(
         app,
         small,
         Color::srgb(0.4, 0.4, 0.45),
-        item(IRON_KEY, "Iron Key", 1, 0, ItemKind::Key(KeyKind::Iron)),
+        ItemDef {
+            // Each one is bound to the floor it was found on (`ItemInstance::bound_floor`).
+            description: "Opens one locked door, only on the floor where it was found.",
+            ..item(IRON_KEY, "Iron Key", 1, 0, ItemKind::Key(KeyKind::Iron))
+        },
     );
     add(
         app,
         small,
         Color::srgb(0.95, 0.8, 0.2),
-        item(GOLD_KEY, "Gold Key", 5, 50, ItemKind::Key(KeyKind::Gold)),
+        ItemDef {
+            description: "Opens any locked chest. Used up when it does.",
+            ..item(GOLD_KEY, "Gold Key", 5, 50, ItemKind::Key(KeyKind::Gold))
+        },
     );
 
     // --- Potions. Owned by: effects (task 17). ---
