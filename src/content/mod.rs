@@ -11,6 +11,7 @@ pub mod appearances;
 pub mod arenas;
 pub mod biomes;
 pub mod characters;
+pub mod gatherables;
 pub mod items;
 pub mod monsters;
 pub mod races;
@@ -31,6 +32,7 @@ impl Plugin for BaseContentPlugin {
         statuses::register(app);
         items::register(app);
         monsters::register(app);
+        gatherables::register(app);
         arenas::register(app);
         biomes::register(app);
         races::register(app);
