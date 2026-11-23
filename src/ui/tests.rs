@@ -1,0 +1,264 @@
+//! App-level tests: real `core` + content + `UiPlugin`, no window or renderer. Input is faked
+//! by pressing keys in `ButtonInput<KeyCode>`, and clicks by triggering the button widget's
+//! `Activate` event (what a real click does).
+
+use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
+use bevy::ui_widgets::Activate;
+
+use super::UiPlugin;
+use super::inventory::{InventoryContent, InventoryWindow};
+use super::menu::LastRunResult;
+use super::pause::PauseMenu;
+use super::settings::{KeyAction, Rebinding};
+use super::toasts::Toast;
+use super::widgets::{ButtonActivated, UiAction, UiButton};
+use crate::content::BaseContentPlugin;
+use crate::content::characters::WANDERER;
+use crate::content::items::HEALING_POTION;
+use crate::content::skills::SWORD;
+use crate::core::CorePlugin;
+use crate::core::components::{Health, ModalWindow, Player};
+use crate::core::items::{Equipment, Inventory, InventorySlot};
+use crate::core::messages::RunEnded;
+use crate::core::settings::Settings;
+use crate::core::states::{AppState, PauseState, RunState};
+use crate::inventory::api::EquipIntent;
+use crate::persistence::api::SelectProfileRequested;
+use crate::progression::api::SkillLeveledUp;
+
+fn app_in(state: AppState) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, StatesPlugin))
+        // No `InputPlugin`: tests press keys directly (see `press`).
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_plugins((CorePlugin, BaseContentPlugin, UiPlugin))
+        .insert_state(state);
+    app.update();
+    app
+}
+
+/// Holds `key` down for one frame, then releases it.
+fn press(app: &mut App, key: KeyCode) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(key);
+    app.update();
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.release(key);
+    keys.clear();
+}
+
+fn settle(app: &mut App) {
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn spawn_player(app: &mut App) -> Entity {
+    app.world_mut()
+        .spawn((
+            Player,
+            Health::new(100.0),
+            Inventory {
+                slots: vec![InventorySlot::Stack {
+                    item: HEALING_POTION,
+                    amount: 2,
+                }],
+            },
+            Equipment::default(),
+        ))
+        .id()
+}
+
+fn app_state(app: &App) -> AppState {
+    *app.world().resource::<State<AppState>>().get()
+}
+
+fn pause_state(app: &App) -> PauseState {
+    *app.world().resource::<State<PauseState>>().get()
+}
+
+fn count<C: Component>(app: &mut App) -> usize {
+    app.world_mut()
+        .query_filtered::<(), With<C>>()
+        .iter(app.world())
+        .count()
+}
+
+fn activate(app: &mut App, action: UiAction) {
+    app.world_mut().write_message(ButtonActivated {
+        button: Entity::PLACEHOLDER,
+        action,
+    });
+    app.update();
+}
+
+#[test]
+fn esc_pauses_and_resumes() {
+    let mut app = app_in(AppState::InRun);
+    press(&mut app, KeyCode::Escape);
+    settle(&mut app);
+    assert_eq!(pause_state(&app), PauseState::Paused);
+    assert_eq!(count::<PauseMenu>(&mut app), 1);
+
+    press(&mut app, KeyCode::Escape);
+    settle(&mut app);
+    assert_eq!(pause_state(&app), PauseState::Running);
+    assert_eq!(count::<PauseMenu>(&mut app), 0);
+}
+
+#[test]
+fn esc_closes_the_top_window_instead_of_pausing() {
+    let mut app = app_in(AppState::InRun);
+    let older = app.world_mut().spawn(ModalWindow).id();
+    app.update();
+    let newer = app.world_mut().spawn(ModalWindow).id();
+    settle(&mut app);
+    assert_eq!(pause_state(&app), PauseState::Frozen);
+
+    press(&mut app, KeyCode::Escape);
+    settle(&mut app);
+    assert!(
+        app.world().get_entity(newer).is_err(),
+        "the newest window closes first"
+    );
+    assert!(app.world().get_entity(older).is_ok());
+
+    press(&mut app, KeyCode::Escape);
+    settle(&mut app);
+    assert!(app.world().get_entity(older).is_err());
+    assert_eq!(
+        pause_state(&app),
+        PauseState::Running,
+        "closing windows never pauses"
+    );
+}
+
+#[test]
+fn inventory_window_opens_freezes_and_closes() {
+    let mut app = app_in(AppState::InRun);
+    spawn_player(&mut app);
+    app.update();
+
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 1);
+    assert_eq!(pause_state(&app), PauseState::Frozen);
+    let content_children = app
+        .world_mut()
+        .query_filtered::<&Children, With<InventoryContent>>()
+        .iter(app.world())
+        .map(|children| children.len())
+        .sum::<usize>();
+    assert!(content_children > 0, "the window is filled in");
+
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 0);
+    assert_eq!(pause_state(&app), PauseState::Running);
+}
+
+#[test]
+fn inventory_buttons_send_intents() {
+    let mut app = app_in(AppState::InRun);
+    let player = spawn_player(&mut app);
+    activate(
+        &mut app,
+        UiAction::Equip {
+            player,
+            inventory_slot: 0,
+        },
+    );
+    let sent: Vec<EquipIntent> = app
+        .world_mut()
+        .resource_mut::<Messages<EquipIntent>>()
+        .drain()
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].entity, player);
+}
+
+#[test]
+fn every_player_gets_a_hud() {
+    let mut app = app_in(AppState::InRun);
+    spawn_player(&mut app);
+    spawn_player(&mut app);
+    settle(&mut app);
+    assert_eq!(count::<super::hud::PlayerHud>(&mut app), 2);
+}
+
+#[test]
+fn main_menu_to_character_select_to_run() {
+    let mut app = app_in(AppState::MainMenu);
+    settle(&mut app);
+
+    activate(&mut app, UiAction::SelectProfile(1));
+    let selected: Vec<_> = app
+        .world_mut()
+        .resource_mut::<Messages<SelectProfileRequested>>()
+        .drain()
+        .collect();
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].slot, 1);
+
+    // A real click: the button widget fires `Activate` on the "New Run" button.
+    let new_run = app
+        .world_mut()
+        .query::<(Entity, &UiButton)>()
+        .iter(app.world())
+        .find(|(_, b)| b.action == UiAction::NewRun)
+        .map(|(e, _)| e)
+        .expect("the main menu has a New Run button");
+    app.world_mut().trigger(Activate { entity: new_run });
+    settle(&mut app);
+    assert_eq!(app_state(&app), AppState::CharacterSelect);
+
+    activate(&mut app, UiAction::PickCharacter(WANDERER));
+    settle(&mut app);
+    assert_eq!(app_state(&app), AppState::InRun);
+    assert_eq!(app.world().resource::<RunState>().character, WANDERER);
+}
+
+#[test]
+fn run_over_screen_keeps_the_result() {
+    let mut app = app_in(AppState::InRun);
+    app.world_mut().write_message(RunEnded {
+        victory: false,
+        depth: 7,
+        elapsed_secs: 90.0,
+        cause: Some("Slain by a test".into()),
+    });
+    settle(&mut app);
+    assert_eq!(app_state(&app), AppState::RunOver);
+    assert_eq!(app.world().resource::<LastRunResult>().0.depth, 7);
+
+    activate(&mut app, UiAction::ToMainMenu);
+    settle(&mut app);
+    assert_eq!(app_state(&app), AppState::MainMenu);
+}
+
+#[test]
+fn level_ups_make_toasts() {
+    let mut app = app_in(AppState::InRun);
+    let player = spawn_player(&mut app);
+    app.world_mut().write_message(SkillLeveledUp {
+        entity: player,
+        skill: SWORD,
+        new_level: 3,
+    });
+    app.update();
+    assert_eq!(count::<Toast>(&mut app), 1);
+}
+
+#[test]
+fn rebinding_takes_the_next_key() {
+    let mut app = app_in(AppState::MainMenu);
+    activate(&mut app, UiAction::OpenSettings);
+    activate(&mut app, UiAction::Rebind(KeyAction::Map));
+    assert_eq!(app.world().resource::<Rebinding>().0, Some(KeyAction::Map));
+
+    press(&mut app, KeyCode::KeyM);
+    assert_eq!(app.world().resource::<Settings>().keys.map, KeyCode::KeyM);
+    assert_eq!(app.world().resource::<Rebinding>().0, None);
+}

@@ -1,0 +1,1131 @@
+//! The in-run HUD: floor and run time (top left), one panel per player at the bottom (health,
+//! gold, statuses, channel bar, Q/W/E/D abilities, quick slots 1-4) and a boss bar (top
+//! center). The top right corner belongs to the map module's mini-map.
+//!
+//! ## Spawn once, update every frame
+//! Unlike the menus, the HUD changes every frame (cooldowns, timers), so it is built once and
+//! then *updated*: each node that changes carries a small component saying what it shows
+//! (e.g. [`HudHealth`] with the player it belongs to and the entities of its fill bar and
+//! label). Update systems read the game state and write `Node`, `Text` and colors.
+//! Writes go through `set_if_neq` / [`set_text`], so a value that didn't change doesn't make
+//! Bevy re-layout the text.
+
+use bevy::prelude::*;
+
+use crate::core::abilities::{AbilityCooldowns, AbilityDef, AbilityKind, Inscription};
+use crate::core::biomes::BiomeDef;
+use crate::core::components::{Dead, Health, Player, Race};
+use crate::core::equipment::{ActiveGear, QUICK_SLOT_COUNT, QuickSlots};
+use crate::core::items::{Equipment, Gold, Inventory, ItemDef, ItemInstance};
+use crate::core::messages::AbilitySlot;
+use crate::core::registry::Registry;
+use crate::core::settings::Settings;
+use crate::core::skills::Skills;
+use crate::core::states::{AppState, PauseState, RunState};
+use crate::core::stats::{Stats, requirements_met_for};
+use crate::core::status::{StatusDef, StatusEffects};
+use crate::effects::api::Channeling;
+use crate::enemies::api::BossPhase;
+
+use super::names::{
+    floor_label, format_time, item_display_color, item_display_name, key_name, status_label,
+};
+use super::settings::KeyAction;
+use super::theme;
+
+/// Everything of the HUD that hides while the pause menu is open.
+#[derive(Component, Debug)]
+pub struct HudRoot;
+
+/// "Floor 3 - Verdant Ruins".
+#[derive(Component, Debug)]
+pub struct HudFloorText;
+
+/// The run timer.
+#[derive(Component, Debug)]
+pub struct HudTimeText;
+
+/// The bottom row that holds one panel per player.
+#[derive(Component, Debug)]
+pub struct HudPlayerRow;
+
+/// One player's panel.
+#[derive(Component, Debug)]
+pub struct PlayerHud {
+    pub player: Entity,
+}
+
+#[derive(Component, Debug)]
+pub struct HudHealth {
+    pub player: Entity,
+    fill: Entity,
+    label: Entity,
+}
+
+#[derive(Component, Debug)]
+pub struct HudGold {
+    pub player: Entity,
+}
+
+/// The row of status chips; `shown` is what it currently shows, to rebuild only on change.
+#[derive(Component, Debug)]
+pub struct HudStatusRow {
+    pub player: Entity,
+    shown: Vec<(String, bool)>,
+}
+
+#[derive(Component, Debug)]
+pub struct HudChannel {
+    pub player: Entity,
+    fill: Entity,
+    label: Entity,
+}
+
+#[derive(Component, Debug)]
+pub struct HudAbilitySlot {
+    pub player: Entity,
+    pub slot: AbilitySlot,
+    name: Entity,
+    overlay: Entity,
+    timer: Entity,
+}
+
+#[derive(Component, Debug)]
+pub struct HudQuickSlot {
+    pub player: Entity,
+    pub index: usize,
+    name: Entity,
+    count: Entity,
+    swatch: Entity,
+}
+
+/// A small label showing the key bound to `KeyAction` (kept in sync with the settings).
+#[derive(Component, Debug)]
+pub struct HudKeyLabel(pub KeyAction);
+
+#[derive(Component, Debug)]
+pub struct HudBossBar {
+    fill: Entity,
+    name: Entity,
+    phase: Entity,
+}
+
+/// A boss bar appears when a boss or mini-boss is this close to a player (meters).
+const BOSS_BAR_RADIUS: f32 = 18.0;
+/// Side of an ability / quick slot square.
+const SLOT_SIZE: f32 = 62.0;
+const HEALTH_BAR_WIDTH: f32 = 300.0;
+
+/// Sets a `Text` only if it changes (writing the same string still counts as a change and
+/// would make Bevy lay the text out again).
+pub fn set_text(text: &mut Text, value: impl AsRef<str>) {
+    if text.0 != value.as_ref() {
+        text.0 = value.as_ref().to_string();
+    }
+}
+
+// ------------------------------------------------------------------------------ spawning
+
+/// The parts of the HUD that don't depend on the players.
+pub fn spawn_hud(mut commands: Commands) {
+    // Top left: where and how long.
+    commands.spawn((
+        Name::new("HUD info"),
+        HudRoot,
+        theme::HUD_Z,
+        DespawnOnExit(AppState::InRun),
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            left: px(12),
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::axes(px(12), px(8)),
+            border_radius: BorderRadius::all(px(6)),
+            row_gap: px(2),
+            ..default()
+        },
+        BackgroundColor(Color::srgba(0.05, 0.05, 0.07, 0.7)),
+        children![
+            (HudFloorText, theme::text("", 18.0, theme::TEXT)),
+            (HudTimeText, theme::text("0:00", 15.0, theme::TEXT_DIM)),
+        ],
+    ));
+
+    // Bottom: one panel per player (see `sync_player_huds`).
+    commands.spawn((
+        Name::new("HUD players"),
+        HudRoot,
+        HudPlayerRow,
+        theme::HUD_Z,
+        DespawnOnExit(AppState::InRun),
+        Node {
+            position_type: PositionType::Absolute,
+            bottom: px(10),
+            width: percent(100),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::FlexEnd,
+            column_gap: px(40),
+            ..default()
+        },
+        // Clicks go through the empty parts of this full-width row to the game below.
+        Pickable::IGNORE,
+    ));
+
+    // Top center: the boss bar, hidden until a boss is near.
+    let fill = commands
+        .spawn((
+            Node {
+                width: percent(100),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(theme::BOSS_HEALTH),
+        ))
+        .id();
+    let track = commands
+        .spawn((
+            Node {
+                width: px(460),
+                height: px(14),
+                border: px(1).all(),
+                ..default()
+            },
+            BackgroundColor(theme::HEALTH_BACK),
+            BorderColor::all(theme::BORDER),
+        ))
+        .add_child(fill)
+        .id();
+    let name = commands.spawn(theme::text("", 18.0, theme::TEXT)).id();
+    let phase = commands.spawn(theme::small("")).id();
+    commands
+        .spawn((
+            Name::new("HUD boss bar"),
+            HudRoot,
+            theme::HUD_Z,
+            DespawnOnExit(AppState::InRun),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(14),
+                // Centered: half the window minus half its own width.
+                left: percent(50),
+                margin: UiRect::left(px(-230)),
+                width: px(460),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(3),
+                display: Display::None,
+                ..default()
+            },
+            HudBossBar { fill, name, phase },
+        ))
+        .add_children(&[name, track, phase]);
+}
+
+/// Gives every player a HUD panel, and removes panels of players that are gone.
+pub fn sync_player_huds(
+    mut commands: Commands,
+    rows: Query<Entity, With<HudPlayerRow>>,
+    players: Query<Entity, With<Player>>,
+    huds: Query<(Entity, &PlayerHud)>,
+    settings: Res<Settings>,
+) {
+    let Ok(row) = rows.single() else {
+        return;
+    };
+    for (hud, PlayerHud { player }) in &huds {
+        if !players.contains(*player) {
+            commands.entity(hud).despawn();
+        }
+    }
+    // Sorted, so players keep their place from left to right.
+    let mut players: Vec<Entity> = players.iter().collect();
+    players.sort();
+    for player in players {
+        if !huds.iter().any(|(_, hud)| hud.player == player) {
+            let panel = spawn_player_hud(&mut commands, player, &settings);
+            commands.entity(row).add_child(panel);
+        }
+    }
+}
+
+/// One player's panel. Built entity by entity because the update components need to know
+/// their children (the bar's fill, the label...).
+fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings) -> Entity {
+    let panel = commands
+        .spawn((
+            Name::new("Player HUD"),
+            PlayerHud { player },
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(5),
+                ..default()
+            },
+        ))
+        .id();
+
+    // Channel bar (feather, scroll), hidden unless channeling.
+    let channel_fill = commands
+        .spawn((
+            Node {
+                width: percent(0),
+                height: percent(100),
+                ..default()
+            },
+            BackgroundColor(theme::MAGIC),
+        ))
+        .id();
+    let channel_track = commands
+        .spawn((
+            Node {
+                width: px(220),
+                height: px(8),
+                ..default()
+            },
+            BackgroundColor(theme::PANEL_INNER),
+        ))
+        .add_child(channel_fill)
+        .id();
+    let channel_label = commands.spawn(theme::small("")).id();
+    let channel = commands
+        .spawn((
+            HudChannel {
+                player,
+                fill: channel_fill,
+                label: channel_label,
+            },
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(2),
+                margin: UiRect::bottom(px(6)),
+                display: Display::None,
+                ..default()
+            },
+        ))
+        .add_children(&[channel_label, channel_track])
+        .id();
+
+    // Status chips.
+    let statuses = commands
+        .spawn((
+            HudStatusRow {
+                player,
+                shown: Vec::new(),
+            },
+            Node {
+                flex_wrap: FlexWrap::Wrap,
+                justify_content: JustifyContent::Center,
+                column_gap: px(6),
+                row_gap: px(4),
+                max_width: px(560),
+                ..default()
+            },
+        ))
+        .id();
+
+    // Health bar with "84 / 100" on top, and gold next to it.
+    let health_fill = commands
+        .spawn((
+            Node {
+                width: percent(100),
+                height: percent(100),
+                border_radius: BorderRadius::all(px(3)),
+                ..default()
+            },
+            BackgroundColor(theme::HEALTH),
+        ))
+        .id();
+    let health_label = commands
+        .spawn((
+            theme::text("", 13.0, theme::TEXT),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            TextLayout::justify(Justify::Center),
+        ))
+        .id();
+    let health = commands
+        .spawn((
+            HudHealth {
+                player,
+                fill: health_fill,
+                label: health_label,
+            },
+            Node {
+                width: px(HEALTH_BAR_WIDTH),
+                height: px(18),
+                border: px(1).all(),
+                border_radius: BorderRadius::all(px(4)),
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            BackgroundColor(theme::HEALTH_BACK),
+            BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.8)),
+        ))
+        .add_children(&[health_fill, health_label])
+        .id();
+    let gold = commands
+        .spawn((HudGold { player }, theme::text("", 15.0, theme::GOLD)))
+        .id();
+    let health_row = commands
+        .spawn(theme::row(14.0))
+        .add_children(&[health, gold])
+        .id();
+
+    // Q W E D, then 1-4.
+    let abilities = [
+        (AbilitySlot::Weapon(0), KeyAction::WeaponSpell1),
+        (AbilitySlot::Weapon(1), KeyAction::WeaponSpell2),
+        (AbilitySlot::Armor(0), KeyAction::ArmorSpell1),
+        (AbilitySlot::Armor(1), KeyAction::ArmorSpell2),
+    ]
+    .map(|(slot, key)| spawn_ability_slot(commands, player, slot, key, settings));
+    let quick = std::array::from_fn::<_, QUICK_SLOT_COUNT, _>(|index| {
+        spawn_quick_slot(commands, player, index, settings)
+    });
+    let slots_row = commands
+        .spawn(theme::row(6.0))
+        .add_children(&abilities)
+        .id();
+    let spacer = commands
+        .spawn(Node {
+            width: px(14),
+            ..default()
+        })
+        .id();
+    commands
+        .entity(slots_row)
+        .add_child(spacer)
+        .add_children(&quick);
+
+    // A dark plate behind the bars and slots.
+    let plate = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: px(6),
+                padding: px(8).all(),
+                border_radius: BorderRadius::all(px(8)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.05, 0.07, 0.75)),
+        ))
+        .add_children(&[health_row, slots_row])
+        .id();
+
+    commands
+        .entity(panel)
+        .add_children(&[channel, statuses, plate]);
+    panel
+}
+
+/// A square slot with a key label in the corner; returns (slot, name text, count/timer text).
+fn spawn_slot_square(
+    commands: &mut Commands,
+    key: KeyAction,
+    settings: &Settings,
+) -> (Entity, Entity, Entity) {
+    let key_label = commands
+        .spawn((
+            HudKeyLabel(key),
+            theme::text(key_name(key.key(&settings.keys)), 11.0, theme::GOLD),
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(2),
+                left: px(4),
+                ..default()
+            },
+        ))
+        .id();
+    let name = commands
+        .spawn((
+            theme::text("", 10.0, theme::TEXT),
+            TextLayout::justify(Justify::Center),
+            Node {
+                max_width: px(SLOT_SIZE - 6.0),
+                ..default()
+            },
+        ))
+        .id();
+    let corner = commands
+        .spawn((
+            theme::text("", 12.0, theme::TEXT),
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(2),
+                right: px(4),
+                ..default()
+            },
+        ))
+        .id();
+    let slot = commands
+        .spawn((
+            Node {
+                width: px(SLOT_SIZE),
+                height: px(SLOT_SIZE),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: px(2).all(),
+                border_radius: BorderRadius::all(px(6)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(theme::PANEL_INNER),
+            BorderColor::all(theme::BORDER),
+        ))
+        .add_children(&[name, key_label, corner])
+        .id();
+    (slot, name, corner)
+}
+
+fn spawn_ability_slot(
+    commands: &mut Commands,
+    player: Entity,
+    slot: AbilitySlot,
+    key: KeyAction,
+    settings: &Settings,
+) -> Entity {
+    let (square, name, timer) = spawn_slot_square(commands, key, settings);
+    // The cooldown shade: covers the slot from the bottom, shrinking as it cools down.
+    let overlay = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                bottom: px(0),
+                left: px(0),
+                width: percent(100),
+                height: percent(0),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.02, 0.02, 0.06, 0.8)),
+        ))
+        .id();
+    commands
+        .entity(square)
+        .insert(HudAbilitySlot {
+            player,
+            slot,
+            name,
+            overlay,
+            timer,
+        })
+        // Insert the shade first so it is drawn below the texts.
+        .insert_children(0, &[overlay]);
+    square
+}
+
+fn spawn_quick_slot(
+    commands: &mut Commands,
+    player: Entity,
+    index: usize,
+    settings: &Settings,
+) -> Entity {
+    let (square, name, count) = spawn_slot_square(commands, KeyAction::QuickSlot(index), settings);
+    let swatch = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                top: px(4),
+                right: px(4),
+                width: px(10),
+                height: px(14),
+                border_radius: BorderRadius::all(px(3)),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::WHITE),
+        ))
+        .id();
+    commands
+        .entity(square)
+        .insert(HudQuickSlot {
+            player,
+            index,
+            name,
+            count,
+            swatch,
+        })
+        .add_child(swatch);
+    square
+}
+
+// ------------------------------------------------------------------------------ updating
+
+/// Floor and run time. The timer is `RunState::elapsed_secs`, which `core` only advances while
+/// the game runs, so it stops while paused or frozen.
+pub fn update_info(
+    run: Option<Res<RunState>>,
+    biomes: Res<Registry<BiomeDef>>,
+    mut floors: Query<&mut Text, (With<HudFloorText>, Without<HudTimeText>)>,
+    mut times: Query<&mut Text, (With<HudTimeText>, Without<HudFloorText>)>,
+) {
+    let Some(run) = run else {
+        return;
+    };
+    let plan = run.plan.floor(run.depth);
+    let biome = plan
+        .and_then(|p| p.biome)
+        .and_then(|id| biomes.get(id))
+        .map(|b| b.name);
+    let label = floor_label(run.depth, plan.map(|p| p.kind), biome);
+    for mut text in &mut floors {
+        set_text(&mut text, &label);
+    }
+    let time = format_time(run.elapsed_secs);
+    for mut text in &mut times {
+        set_text(&mut text, &time);
+    }
+}
+
+/// Health bars and gold.
+#[allow(clippy::type_complexity)]
+pub fn update_health_and_gold(
+    players: Query<(&Health, Option<&Gold>, Has<Dead>), With<Player>>,
+    bars: Query<&HudHealth>,
+    mut nodes: Query<&mut Node>,
+    mut texts: Query<&mut Text>,
+    golds: Query<(Entity, &HudGold)>,
+) {
+    for bar in &bars {
+        let Ok((health, _, dead)) = players.get(bar.player) else {
+            continue;
+        };
+        let fraction = if health.max > 0.0 {
+            (health.current / health.max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if let Ok(mut node) = nodes.get_mut(bar.fill) {
+            let width = percent(fraction * 100.0);
+            if node.width != width {
+                node.width = width;
+            }
+        }
+        if let Ok(mut text) = texts.get_mut(bar.label) {
+            let label = if dead {
+                "Dead".to_string()
+            } else {
+                format!("{:.0} / {:.0}", health.current.max(0.0).ceil(), health.max)
+            };
+            set_text(&mut text, label);
+        }
+    }
+    for (entity, gold) in &golds {
+        let amount = players
+            .get(gold.player)
+            .ok()
+            .and_then(|(_, gold, _)| gold)
+            .map_or(0, |g| g.0);
+        if let Ok(mut text) = texts.get_mut(entity) {
+            set_text(&mut text, format!("{amount} gold"));
+        }
+    }
+}
+
+/// Status chips: "Burning 3s", "Poisoned Blade x5". Green border = good, red = bad.
+pub fn update_statuses(
+    mut commands: Commands,
+    players: Query<&StatusEffects, With<Player>>,
+    defs: Res<Registry<StatusDef>>,
+    mut rows: Query<(Entity, &mut HudStatusRow)>,
+) {
+    for (row_entity, mut row) in &mut rows {
+        let wanted: Vec<(String, bool)> = players
+            .get(row.player)
+            .map(|effects| {
+                effects
+                    .active
+                    .iter()
+                    .map(|active| {
+                        let def = defs.get(active.status);
+                        let name = def.map_or(active.status.0, |d| d.name);
+                        let good = def.is_some_and(|d| d.beneficial);
+                        (status_label(name, active), good)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if wanted == row.shown {
+            continue;
+        }
+        commands.entity(row_entity).despawn_related::<Children>();
+        commands.entity(row_entity).with_children(|chips| {
+            for (label, good) in &wanted {
+                let color = if *good { theme::GOOD } else { theme::BAD };
+                chips.spawn((
+                    Node {
+                        padding: UiRect::axes(px(8), px(2)),
+                        border: px(1).all(),
+                        border_radius: BorderRadius::all(px(10)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.05, 0.05, 0.07, 0.8)),
+                    BorderColor::all(color),
+                    children![theme::text(label.clone(), 13.0, color)],
+                ));
+            }
+        });
+        row.shown = wanted;
+    }
+}
+
+/// The channel bar (Returning Feather, Cartographer's Scroll).
+pub fn update_channel_bars(
+    players: Query<Option<&Channeling>, With<Player>>,
+    mut bars: Query<(&HudChannel, &mut Node)>,
+    mut nodes: Query<&mut Node, Without<HudChannel>>,
+    mut texts: Query<&mut Text>,
+    items: Res<Registry<ItemDef>>,
+    run: Option<Res<RunState>>,
+) {
+    for (bar, mut node) in &mut bars {
+        let channel = players.get(bar.player).ok().flatten();
+        let display = if channel.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let Some(channel) = channel else {
+            continue;
+        };
+        if let Ok(mut fill) = nodes.get_mut(bar.fill) {
+            fill.width = percent(channel.progress() * 100.0);
+        }
+        if let Ok(mut text) = texts.get_mut(bar.label) {
+            let name = items.get(channel.item).map_or_else(
+                || channel.item.0.to_string(),
+                |d| item_display_name(d, run.as_deref()),
+            );
+            set_text(&mut text, name);
+        }
+    }
+}
+
+/// What an ability slot shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SlotView {
+    Empty,
+    /// A curse blocks the slot.
+    Cursed(String),
+    /// Inscribed, but the item is inactive or the requirements aren't met: greyed out.
+    Inactive(String),
+    CoolingDown {
+        name: String,
+        remaining: f32,
+        fraction: f32,
+    },
+    Ready(String),
+}
+
+/// The player's data an ability slot depends on.
+pub struct SlotInputs<'a> {
+    pub equipment: &'a Equipment,
+    pub active_gear: Option<&'a ActiveGear>,
+    pub stats: Option<&'a Stats>,
+    pub skills: Option<&'a Skills>,
+    pub race: Option<&'a Race>,
+    pub cooldowns: Option<&'a AbilityCooldowns>,
+}
+
+/// Same rules as combat's `slot_availability` (an ability works if it is inscribed on an active
+/// item and its requirements are met), plus the names and cooldown fraction the HUD needs.
+///
+/// Combat's function isn't in `combat::api` yet (see the proposed changes in the task report);
+/// once it is, this should call it instead of repeating the rules.
+pub fn slot_view(
+    slot: AbilitySlot,
+    inputs: &SlotInputs,
+    abilities: &Registry<AbilityDef>,
+) -> SlotView {
+    let (item, item_active): (Option<&ItemInstance>, bool) = match slot {
+        AbilitySlot::Weapon(_) => (
+            inputs.equipment.weapon.as_ref(),
+            inputs.active_gear.is_some_and(|g| g.weapon),
+        ),
+        AbilitySlot::Armor(_) => (
+            inputs.equipment.armor.as_ref(),
+            inputs.active_gear.is_some_and(|g| g.armor),
+        ),
+    };
+    let index = match slot {
+        AbilitySlot::Weapon(i) | AbilitySlot::Armor(i) => i as usize,
+    };
+    let inscription = item
+        .and_then(|item| item.active_inscriptions.get(index).copied())
+        .unwrap_or_default();
+    let name_of = |id| {
+        abilities
+            .get(id)
+            .map_or_else(|| format!("{id}"), |d| d.name.to_string())
+    };
+    let ability = match inscription {
+        Inscription::Empty => return SlotView::Empty,
+        Inscription::Cursed(curse) => return SlotView::Cursed(name_of(curse)),
+        Inscription::Ability(ability) => ability,
+    };
+    let Some(def) = abilities
+        .get(ability)
+        .filter(|d| d.kind == AbilityKind::Active)
+    else {
+        return SlotView::Empty;
+    };
+    let (no_stats, no_skills) = (Stats::default(), Skills::default());
+    let requirements_ok = requirements_met_for(
+        def.requirements,
+        inputs.stats.unwrap_or(&no_stats),
+        inputs.skills.unwrap_or(&no_skills),
+        inputs.race.map(|r| r.0),
+    );
+    let name = def.name.to_string();
+    if !item_active || !requirements_ok {
+        return SlotView::Inactive(name);
+    }
+    let remaining = inputs.cooldowns.map_or(0.0, |c| c.remaining(slot));
+    if remaining > 0.0 {
+        let fraction = if def.cooldown > 0.0 {
+            (remaining / def.cooldown).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        SlotView::CoolingDown {
+            name,
+            remaining,
+            fraction,
+        }
+    } else {
+        SlotView::Ready(name)
+    }
+}
+
+/// Q W E D: ready (bright), cooling down (shaded, seconds left), greyed out, cursed (red).
+#[allow(clippy::type_complexity)]
+pub fn update_ability_slots(
+    players: Query<
+        (
+            &Equipment,
+            Option<&ActiveGear>,
+            Option<&Stats>,
+            Option<&Skills>,
+            Option<&Race>,
+            Option<&AbilityCooldowns>,
+        ),
+        With<Player>,
+    >,
+    abilities: Res<Registry<AbilityDef>>,
+    mut slots: Query<(&HudAbilitySlot, &mut BackgroundColor, &mut BorderColor)>,
+    mut nodes: Query<&mut Node>,
+    mut texts: Query<(&mut Text, &mut TextColor)>,
+) {
+    for (slot, mut background, mut border) in &mut slots {
+        let view = match players.get(slot.player) {
+            Ok((equipment, active_gear, stats, skills, race, cooldowns)) => {
+                let inputs = SlotInputs {
+                    equipment,
+                    active_gear,
+                    stats,
+                    skills,
+                    race,
+                    cooldowns,
+                };
+                slot_view(slot.slot, &inputs, &abilities)
+            }
+            Err(_) => SlotView::Empty,
+        };
+        let (name, name_color, timer, shade, edge, fill) = match &view {
+            SlotView::Empty => (
+                "",
+                theme::TEXT_DIM,
+                String::new(),
+                0.0,
+                theme::BORDER,
+                theme::PANEL_INNER,
+            ),
+            SlotView::Cursed(name) => (
+                name.as_str(),
+                theme::BAD,
+                String::new(),
+                0.0,
+                theme::BAD,
+                theme::PANEL_INNER,
+            ),
+            SlotView::Inactive(name) => (
+                name.as_str(),
+                theme::TEXT_DISABLED,
+                String::new(),
+                0.0,
+                theme::BORDER,
+                theme::BUTTON_DISABLED,
+            ),
+            SlotView::CoolingDown {
+                name,
+                remaining,
+                fraction,
+            } => (
+                name.as_str(),
+                theme::TEXT,
+                format!("{:.0}", remaining.ceil()),
+                *fraction,
+                theme::BORDER,
+                theme::BUTTON,
+            ),
+            SlotView::Ready(name) => (
+                name.as_str(),
+                theme::TEXT,
+                String::new(),
+                0.0,
+                theme::BORDER_ACTIVE,
+                theme::BUTTON,
+            ),
+        };
+        background.set_if_neq(BackgroundColor(fill));
+        border.set_if_neq(BorderColor::all(edge));
+        if let Ok((mut text, mut color)) = texts.get_mut(slot.name) {
+            set_text(&mut text, name);
+            color.set_if_neq(TextColor(name_color));
+        }
+        if let Ok((mut text, _)) = texts.get_mut(slot.timer) {
+            set_text(&mut text, timer);
+        }
+        if let Ok(mut node) = nodes.get_mut(slot.overlay) {
+            let height = percent(shade * 100.0);
+            if node.height != height {
+                node.height = height;
+            }
+        }
+    }
+}
+
+/// Quick slots 1-4: item name (following potion identification), count, potion color.
+/// A slot keeps its item at 0 left, greyed out, so restocking refills it.
+pub fn update_quick_slots(
+    players: Query<(Option<&QuickSlots>, Option<&Inventory>), With<Player>>,
+    items: Res<Registry<ItemDef>>,
+    run: Option<Res<RunState>>,
+    mut slots: Query<(&HudQuickSlot, &mut BackgroundColor)>,
+    mut nodes: Query<(&mut Node, &mut BackgroundColor), Without<HudQuickSlot>>,
+    mut texts: Query<(&mut Text, &mut TextColor)>,
+) {
+    for (slot, mut background) in &mut slots {
+        let (quick, inventory) = players.get(slot.player).unwrap_or((None, None));
+        let item = quick.and_then(|q| q.get(slot.index));
+        let def = item.and_then(|id| items.get(id));
+        let count = match (item, inventory) {
+            (Some(item), Some(inventory)) => inventory.count(item),
+            _ => 0,
+        };
+        let name = def.map_or(String::new(), |d| item_display_name(d, run.as_deref()));
+        let color = def.and_then(|d| item_display_color(d, run.as_deref()));
+        let (name_color, fill) = if item.is_some() && count == 0 {
+            (theme::TEXT_DISABLED, theme::BUTTON_DISABLED)
+        } else {
+            (theme::TEXT, theme::PANEL_INNER)
+        };
+        background.set_if_neq(BackgroundColor(fill));
+        if let Ok((mut text, mut text_color)) = texts.get_mut(slot.name) {
+            set_text(&mut text, name);
+            text_color.set_if_neq(TextColor(name_color));
+        }
+        if let Ok((mut text, _)) = texts.get_mut(slot.count) {
+            set_text(
+                &mut text,
+                if item.is_some() {
+                    count.to_string()
+                } else {
+                    String::new()
+                },
+            );
+        }
+        if let Ok((mut node, mut swatch)) = nodes.get_mut(slot.swatch) {
+            let display = if color.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if node.display != display {
+                node.display = display;
+            }
+            if let Some(color) = color {
+                swatch.set_if_neq(BackgroundColor(color));
+            }
+        }
+    }
+}
+
+/// Key labels follow rebinding.
+pub fn update_key_labels(settings: Res<Settings>, mut labels: Query<(&HudKeyLabel, &mut Text)>) {
+    if !settings.is_changed() {
+        return;
+    }
+    for (label, mut text) in &mut labels {
+        set_text(&mut text, key_name(label.0.key(&settings.keys)));
+    }
+}
+
+/// The boss bar: the nearest boss or mini-boss within `BOSS_BAR_RADIUS` of a living player.
+pub fn update_boss_bar(
+    bosses: Query<(&Health, &BossPhase, Option<&Name>, &GlobalTransform)>,
+    players: Query<&GlobalTransform, (With<Player>, Without<Dead>)>,
+    mut bars: Query<(&HudBossBar, &mut Node)>,
+    mut nodes: Query<&mut Node, Without<HudBossBar>>,
+    mut texts: Query<&mut Text>,
+) {
+    let nearest = bosses
+        .iter()
+        .filter(|(health, ..)| !health.is_dead())
+        .filter_map(|(health, phase, name, transform)| {
+            let distance = players
+                .iter()
+                .map(|p| p.translation().distance(transform.translation()))
+                .fold(f32::INFINITY, f32::min);
+            (distance <= BOSS_BAR_RADIUS).then_some((distance, health, phase, name))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
+
+    for (bar, mut node) in &mut bars {
+        let display = if nearest.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let Some((_, health, phase, name)) = nearest else {
+            continue;
+        };
+        let fraction = if health.max > 0.0 {
+            (health.current / health.max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if let Ok(mut fill) = nodes.get_mut(bar.fill) {
+            fill.width = percent(fraction * 100.0);
+        }
+        if let Ok(mut text) = texts.get_mut(bar.name) {
+            set_text(&mut text, name.map_or("Boss", |n| n.as_str()));
+        }
+        if let Ok(mut text) = texts.get_mut(bar.phase) {
+            let label = if phase.total > 1 {
+                format!("Phase {} / {}", phase.current, phase.total)
+            } else {
+                String::new()
+            };
+            set_text(&mut text, label);
+        }
+    }
+}
+
+/// The HUD hides behind the pause menu (and shows again for frozen windows like the inventory).
+pub fn hide_hud_when_paused(
+    state: Option<Res<State<PauseState>>>,
+    mut roots: Query<&mut Visibility, With<HudRoot>>,
+) {
+    let paused = state.is_some_and(|s| *s.get() == PauseState::Paused);
+    let wanted = if paused {
+        Visibility::Hidden
+    } else {
+        Visibility::Inherited
+    };
+    for mut visibility in &mut roots {
+        visibility.set_if_neq(wanted);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::abilities::AbilityFits;
+    use crate::core::ids::{AbilityId, ItemId, SkillId};
+    use crate::core::stats::{Requirement, Stat};
+
+    fn abilities() -> Registry<AbilityDef> {
+        let mut registry = Registry::default();
+        registry.register(AbilityDef {
+            id: AbilityId("bolt"),
+            name: "Bolt",
+            description: "",
+            kind: AbilityKind::Active,
+            fits: AbilityFits::Weapon(SkillId("staff")),
+            tier: 1,
+            cooldown: 4.0,
+            requirements: &[Requirement::Stat(Stat::Magic, 20)],
+            behavior: "bolt",
+            curse: false,
+        });
+        registry
+    }
+
+    fn staff() -> Equipment {
+        let mut staff = ItemInstance::new(ItemId("staff"));
+        staff.active_inscriptions =
+            vec![Inscription::Ability(AbilityId("bolt")), Inscription::Empty];
+        Equipment {
+            weapon: Some(staff),
+            ..default()
+        }
+    }
+
+    #[test]
+    fn ability_slots_follow_gear_requirements_and_cooldowns() {
+        let abilities = abilities();
+        let equipment = staff();
+        let gear = ActiveGear {
+            weapon: true,
+            ..default()
+        };
+        let strong = Stats::new([10, 10, 10, 10, 30]);
+        let weak = Stats::new([10; 5]);
+        let mut cooldowns = AbilityCooldowns::default();
+        let inputs = |stats, gear, cooldowns| SlotInputs {
+            equipment: &equipment,
+            active_gear: gear,
+            stats,
+            skills: None,
+            race: None,
+            cooldowns,
+        };
+        let q = AbilitySlot::Weapon(0);
+
+        assert_eq!(
+            slot_view(q, &inputs(Some(&strong), Some(&gear), None), &abilities),
+            SlotView::Ready("Bolt".into())
+        );
+        assert_eq!(
+            slot_view(
+                AbilitySlot::Weapon(1),
+                &inputs(Some(&strong), Some(&gear), None),
+                &abilities
+            ),
+            SlotView::Empty
+        );
+        assert_eq!(
+            slot_view(q, &inputs(Some(&weak), Some(&gear), None), &abilities),
+            SlotView::Inactive("Bolt".into())
+        );
+        assert_eq!(
+            slot_view(q, &inputs(Some(&strong), None, None), &abilities),
+            SlotView::Inactive("Bolt".into())
+        );
+        cooldowns.start(q, 2.0);
+        assert_eq!(
+            slot_view(
+                q,
+                &inputs(Some(&strong), Some(&gear), Some(&cooldowns)),
+                &abilities
+            ),
+            SlotView::CoolingDown {
+                name: "Bolt".into(),
+                remaining: 2.0,
+                fraction: 0.5
+            }
+        );
+    }
+}
