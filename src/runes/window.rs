@@ -39,26 +39,15 @@ use crate::core::registry::Registry;
 use crate::core::skills::{SkillDef, Skills};
 use crate::core::states::{AppState, RunState};
 use crate::progression::api::rune_reading_mishap_chance;
+use crate::ui::api::theme::{
+    BAD, BORDER, BUTTON, BUTTON_DANGER, BUTTON_HOVER, DIM, GOLD, GOOD, MAGIC, PANEL, PANEL_INNER,
+    TEXT, TEXT_DIM, WINDOW_Z,
+};
 
 // ------------------------------------------------------------------------------ look
 
-const TEXT: Color = Color::srgb(0.92, 0.89, 0.82);
-const TEXT_DIM: Color = Color::srgb(0.62, 0.6, 0.56);
-const GOLD: Color = Color::srgb(0.95, 0.78, 0.35);
-const GOOD: Color = Color::srgb(0.5, 0.85, 0.5);
-const BAD: Color = Color::srgb(0.95, 0.4, 0.35);
-const MAGIC: Color = Color::srgb(0.75, 0.6, 1.0);
-const PANEL: Color = Color::srgb(0.09, 0.09, 0.11);
-const PANEL_INNER: Color = Color::srgba(0.16, 0.16, 0.19, 0.95);
-const BORDER: Color = Color::srgb(0.55, 0.48, 0.36);
-const BUTTON: Color = Color::srgb(0.2, 0.19, 0.22);
-const BUTTON_HOVER: Color = Color::srgb(0.33, 0.29, 0.24);
-const BUTTON_DANGER: Color = Color::srgb(0.4, 0.14, 0.13);
-const DIM: Color = Color::srgba(0.0, 0.0, 0.0, 0.45);
-/// Same layer as the UI module's windows.
-const WINDOW_Z: GlobalZIndex = GlobalZIndex(2_000);
-/// Above windows, like the UI's toasts.
-const NOTICE_Z: GlobalZIndex = GlobalZIndex(3_000);
+/// Notices sit above windows, like the UI's toasts.
+const NOTICE_Z: GlobalZIndex = crate::ui::api::theme::TOAST_Z;
 /// How long a notice stays on screen (real seconds: it must fade even while frozen).
 const NOTICE_SECS: f32 = 2.5;
 /// Pixels per mouse-wheel notch when scrolling the window.

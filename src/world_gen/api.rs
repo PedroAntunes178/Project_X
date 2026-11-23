@@ -7,8 +7,8 @@ use bevy::prelude::*;
 
 pub use super::generate_floor;
 
-/// The stairs down to the next floor. Interacting sends `DescendRequested`.
-/// On floor 0 they need the Tower Key.
+/// The stairs down to the next floor. The `chests` module handles clicks on them: it checks the
+/// Tower Key on floor 0 and sends `DescendRequested`.
 #[derive(Component, Debug, Default, Reflect)]
 pub struct Stairs;
 

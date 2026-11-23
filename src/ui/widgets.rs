@@ -92,6 +92,11 @@ pub enum UiAction {
         player: Entity,
         item: ItemId,
     },
+    /// Read an unread rune (the `runes` module decides how it goes).
+    ReadRune {
+        player: Entity,
+        item: ItemId,
+    },
 }
 
 /// A button was clicked, or Enter was pressed on the highlighted button.

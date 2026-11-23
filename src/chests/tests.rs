@@ -13,7 +13,7 @@ use super::api::{
     LootPick, LootTableDef, LootTableId, Opened, Padlock,
 };
 use super::keys::{find_key, found_key_instance, has_key, use_key, works_here};
-use super::loot::{category_pool, past_knowledge_orb_chance, roll_loot};
+use super::loot::{category_pool, roll_loot};
 use super::open::loot_spots;
 use super::spawn::{chest_table, open_area};
 use super::*;
@@ -26,6 +26,7 @@ use crate::content::loot::{CHEST_TABLE, GOLD_CHEST_TABLE, HIDDEN_ROOM_TABLE};
 use crate::core::CorePlugin;
 use crate::core::abilities::AbilityDef;
 use crate::core::components::{FloorPos, Interactable, Player, SpawnIndex};
+use crate::core::difficulty::past_knowledge_orb_chance;
 use crate::core::difficulty::price;
 use crate::core::grid::{FloorGrid, PointId, Spawn, SpawnKind, Terrain};
 use crate::core::ids::ItemId;

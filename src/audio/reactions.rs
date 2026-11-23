@@ -23,7 +23,7 @@ use bevy::prelude::*;
 use super::api::PlaySound;
 use super::rules::{self, Voice};
 use crate::animation::api::FootPlanted;
-use crate::chests::api::Opened;
+use crate::chests::api::{KeyNeeded, Opened};
 use crate::combat::api::AbilityCast;
 use crate::content::sounds::{
     ABILITY_LEARNED, CHEST_OPEN, COINS, LEVEL_UP, PICKUP, POTION_IDENTIFIED, POTION_SHATTER,
@@ -39,10 +39,11 @@ use crate::core::messages::{
 use crate::core::monsters::MonsterDef;
 use crate::core::registry::Registry;
 use crate::core::states::RunState;
+use crate::crafting::api::CraftRefused;
 use crate::effects::api::{ItemUseRefused, PotionIdentified, PotionShattered, ThrowItemIntent};
 use crate::enemies::api::Monster;
 use crate::progression::api::SkillLeveledUp;
-use crate::runes::api::AbilityLearned;
+use crate::runes::api::{AbilityLearned, RunesRefused};
 
 /// Who each creature is (player, which monster...), remembered while it lives.
 ///
@@ -247,12 +248,19 @@ pub fn shatter_sounds(
     }
 }
 
-/// Chimes for things you learn, and the UI error for refused item uses.
+/// Chimes for things you learn, and the UI error for refusals (item uses, locks without the
+/// key, crafts, rune requests).
 pub fn notification_sounds(
     mut identified: MessageReader<PotionIdentified>,
     mut leveled: MessageReader<SkillLeveledUp>,
     mut learned: MessageReader<AbilityLearned>,
-    mut refused: MessageReader<ItemUseRefused>,
+    // A tuple of readers counts as one system parameter.
+    (mut refused, mut keys_needed, mut craft_refused, mut runes_refused): (
+        MessageReader<ItemUseRefused>,
+        MessageReader<KeyNeeded>,
+        MessageReader<CraftRefused>,
+        MessageReader<RunesRefused>,
+    ),
     mut sounds: MessageWriter<PlaySound>,
 ) {
     let mut play = |sound, count: usize| {
@@ -264,7 +272,11 @@ pub fn notification_sounds(
     play(POTION_IDENTIFIED, identified.read().count());
     play(LEVEL_UP, leveled.read().count());
     play(ABILITY_LEARNED, learned.read().count());
-    play(UI_ERROR, refused.read().count());
+    let refusals = refused.read().count()
+        + keys_needed.read().count()
+        + craft_refused.read().count()
+        + runes_refused.read().count();
+    play(UI_ERROR, refusals);
 }
 
 /// A chest (or anything with a lid) opened.

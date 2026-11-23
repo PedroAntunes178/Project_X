@@ -34,7 +34,7 @@ mod menu;
 mod names;
 mod pause;
 mod settings;
-mod theme;
+pub mod theme;
 mod toasts;
 mod widgets;
 
@@ -55,10 +55,12 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         // Messages we read or write from other modules (registering twice is harmless).
         crate::audio::api::register(app);
+        crate::chests::api::register(app);
         crate::effects::api::register(app);
         crate::inventory::api::register(app);
         crate::persistence::api::register(app);
         crate::progression::api::register(app);
+        crate::runes::api::register(app);
 
         blur::add_blur(app);
 

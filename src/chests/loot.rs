@@ -9,14 +9,9 @@ use rand::{Rng, RngExt};
 
 use super::api::Loot;
 use super::api::{LootCategory, LootContext, LootEntry, LootPick, LootTableDef};
-use crate::core::difficulty::{loot_rarity_bonus, loot_tier, price};
+use crate::core::difficulty::{loot_rarity_bonus, loot_tier, past_knowledge_orb_chance, price};
 use crate::core::ids::ItemId;
 use crate::core::items::{ItemDef, ItemKind};
-
-/// Chance of a Past Knowledge Orb when the chest stands on the floor where the past life died.
-const ORB_CHANCE_AT_DEATH_DEPTH: f32 = 0.3;
-/// How quickly the orb chance falls off with every floor between the chest and that depth.
-const ORB_FALLOFF_PER_FLOOR: f32 = 0.5;
 
 /// Rolls what one chest holds: the items first (in roll order, equal stackable items merged),
 /// then the gold, if any.
@@ -65,24 +60,6 @@ pub fn roll_loot(table: &LootTableDef, ctx: &LootContext, rng: &mut impl Rng) ->
         drops.push(Loot::Gold(gold));
     }
     drops
-}
-
-/// **Phase 2 hook.** The chance (0..1) that a chest able to hold an orb (`LootTableDef::orb`)
-/// holds a Past Knowledge Orb, given the depth where the past life died (see
-/// `docs/design/past-life.md`):
-///
-/// - no past life (`None`, the first run on a profile) → never;
-/// - on the floor where the past life died → `ORB_CHANCE_AT_DEATH_DEPTH` (30%);
-/// - every floor away from it (above or below) makes it rarer: 15% two floors away, 5% ten
-///   floors away. So orbs are rare on early floors and reward going back down.
-///
-/// Until Phase 2 (when using an orb does something), the chests module always passes `None`.
-pub fn past_knowledge_orb_chance(depth: u32, past_death_depth: Option<u32>) -> f32 {
-    let Some(death) = past_death_depth else {
-        return 0.0;
-    };
-    let distance = depth.abs_diff(death) as f32;
-    ORB_CHANCE_AT_DEATH_DEPTH / (1.0 + ORB_FALLOFF_PER_FLOOR * distance)
 }
 
 /// The tier that decides on which floors an item drops. A rune's tier is that of the ability it

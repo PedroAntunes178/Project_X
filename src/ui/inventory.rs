@@ -2,8 +2,8 @@
 //! carried weight, the five stats with grades, skills and known abilities.
 //!
 //! The window only *shows* the player's components and *sends intents* (`EquipIntent`,
-//! `UnequipIntent`, `AssignQuickSlotIntent`, `CoatWeaponIntent`); the `inventory` and `effects`
-//! modules decide what happens. When their components change, the window rebuilds its content
+//! `UnequipIntent`, `AssignQuickSlotIntent`, `CoatWeaponIntent`, `ReadRuneIntent`); the
+//! `inventory`, `effects` and `runes` modules decide what happens. When their components change, the window rebuilds its content
 //! (like the menus, see `menu.rs`), at most a few times per second.
 
 use bevy::input_focus::InputFocus;
@@ -26,6 +26,7 @@ use crate::core::states::{AppState, PauseMenuOpen, RunState};
 use crate::core::stats::{Requirement, Stat, Stats, grade, requirements_met_for};
 use crate::effects::api::CoatWeaponIntent;
 use crate::inventory::api::{AssignQuickSlotIntent, EquipIntent, UnequipIntent, is_active};
+use crate::runes::api::ReadRuneIntent;
 
 use super::names::{
     bottle_name, item_display_color, item_display_name, key_name, requirement_text, rune_details,
@@ -647,7 +648,7 @@ fn spawn_bag(parent: &mut ChildSpawnerCommands, sheet: &Sheet) {
     }
 }
 
-/// Equip, quick slots 1-4 and "Coat weapon", depending on the item.
+/// Equip, quick slots 1-4, "Coat weapon" and "Read" (unread runes), depending on the item.
 fn spawn_item_actions(row: &mut ChildSpawnerCommands, index: usize, def: &ItemDef, sheet: &Sheet) {
     let small = ButtonOptions::default().small();
     if EquipSlot::for_item(def).is_some() {
@@ -697,6 +698,21 @@ fn spawn_item_actions(row: &mut ChildSpawnerCommands, index: usize, def: &ItemDe
             },
             small.enabled(sheet.equipment.weapon.is_some()),
         ));
+    }
+    if let ItemKind::Rune(rune) = &def.kind {
+        let known = sheet
+            .run
+            .is_some_and(|r| r.known_abilities.contains(&rune.ability));
+        if !known {
+            row.spawn(button_with(
+                "Read",
+                UiAction::ReadRune {
+                    player: sheet.player,
+                    item: def.id,
+                },
+                small,
+            ));
+        }
     }
 }
 
@@ -819,6 +835,7 @@ pub fn handle_inventory_actions(
     mut unequip: MessageWriter<UnequipIntent>,
     mut assign: MessageWriter<AssignQuickSlotIntent>,
     mut coat: MessageWriter<CoatWeaponIntent>,
+    mut read: MessageWriter<ReadRuneIntent>,
 ) {
     for ButtonActivated { action, .. } in activated.read() {
         match *action {
@@ -850,6 +867,12 @@ pub fn handle_inventory_actions(
             }
             UiAction::CoatWeapon { player, item } => {
                 coat.write(CoatWeaponIntent { user: player, item });
+            }
+            UiAction::ReadRune { player, item } => {
+                read.write(ReadRuneIntent {
+                    reader: player,
+                    rune: item,
+                });
             }
             _ => {}
         }

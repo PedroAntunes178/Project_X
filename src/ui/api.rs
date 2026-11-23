@@ -8,6 +8,9 @@ use bevy::prelude::*;
 pub use super::names::{
     format_time, item_display_color, item_display_name, refusal_text, status_label,
 };
+/// The game's colours, window layers and small text/panel builders, so other modules' windows
+/// (crafting, rune desk, shop...) look like the UI's: `ui::api::theme::PANEL`, `theme::body(..)`.
+pub use super::theme;
 
 /// Every UI system that runs in `Update` (menus, HUD, windows, toasts). Other visual systems
 /// can order against it, e.g. `.before(UiSystems)` so the HUD shows this frame's changes.

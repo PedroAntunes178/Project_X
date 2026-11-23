@@ -7,15 +7,19 @@
 use bevy::prelude::*;
 
 use crate::audio::api::PlaySound;
+use crate::chests::api::KeyNeeded;
 use crate::content::sounds::UI_TOAST;
+use crate::core::abilities::AbilityDef;
 use crate::core::components::Player;
 use crate::core::items::ItemDef;
+use crate::core::items::KeyKind;
 use crate::core::messages::ItemGained;
 use crate::core::registry::Registry;
 use crate::core::skills::SkillDef;
 use crate::core::states::{AppState, RunState};
 use crate::effects::api::{ChannelInterrupted, ItemUseRefused, PotionIdentified};
 use crate::progression::api::SkillLeveledUp;
+use crate::runes::api::{ReadMishap, RuneRead, RunesRefused};
 
 use super::names::{item_display_name, refusal_text, skill_name};
 use super::theme;
@@ -68,6 +72,13 @@ pub fn spawn_toasts(
     mut identified: MessageReader<PotionIdentified>,
     mut refused: MessageReader<ItemUseRefused>,
     mut interrupted: MessageReader<ChannelInterrupted>,
+    // A tuple of readers counts as one system parameter (Bevy allows at most 16 per system).
+    (mut keys_needed, mut runes_read, mut runes_refused): (
+        MessageReader<KeyNeeded>,
+        MessageReader<RuneRead>,
+        MessageReader<RunesRefused>,
+    ),
+    abilities: Res<Registry<AbilityDef>>,
     players: Query<(), With<Player>>,
     columns: Query<Entity, With<ToastColumn>>,
     toasts: Query<Entity, With<Toast>>,
@@ -113,6 +124,28 @@ pub fn spawn_toasts(
     for refusal in refused.read().filter(|m| players.contains(m.user)) {
         new.push((refusal_text(refusal.reason).to_string(), theme::BAD));
     }
+    for needed in keys_needed.read().filter(|m| players.contains(m.actor)) {
+        let key = match needed.key {
+            KeyKind::Tower => "the Tower Key",
+            KeyKind::Iron => "an Iron Key from this floor",
+            KeyKind::Gold => "a Gold Key",
+        };
+        new.push((format!("You need {key}"), theme::BAD));
+    }
+    for read in runes_read.read().filter(|m| players.contains(m.reader)) {
+        let ability = abilities
+            .get(read.ability)
+            .map_or_else(|| format!("{}", read.ability), |d| d.name.to_string());
+        new.push(match read.mishap {
+            None => (format!("Learned {ability}"), theme::MAGIC),
+            Some(ReadMishap::Backfire) => ("The rune's magic lashes out!".into(), theme::BAD),
+            Some(ReadMishap::Status) => ("The rune's magic curdles on you".into(), theme::BAD),
+            Some(ReadMishap::Shattered) => ("The rune shatters".into(), theme::BAD),
+        });
+    }
+    for refusal in runes_refused.read().filter(|m| players.contains(m.actor)) {
+        new.push((refusal.reason.text(), theme::BAD));
+    }
     for interruption in interrupted.read().filter(|m| players.contains(m.user)) {
         chime = true;
         new.push((
@@ -131,12 +164,13 @@ pub fn spawn_toasts(
     }
 
     // Keep at most `MAX_TOASTS`: drop the oldest (first children) to make room.
+    // `try_despawn` (here and in `expire_toasts`): both may remove the same toast in one frame.
     let existing: Vec<Entity> = toasts.iter().collect();
     let overflow = (existing.len() + new.len()).saturating_sub(MAX_TOASTS);
     let mut oldest = existing;
     oldest.sort();
     for entity in oldest.into_iter().take(overflow) {
-        commands.entity(entity).despawn();
+        commands.entity(entity).try_despawn();
     }
     let now = time.elapsed_secs_f64();
     for (message, color) in new.into_iter().rev().take(MAX_TOASTS).rev() {
@@ -175,7 +209,7 @@ pub fn expire_toasts(
     for (entity, toast, mut background, mut border, children) in &mut toasts {
         let age = now - toast.born;
         if age >= TOAST_SECS {
-            commands.entity(entity).despawn();
+            commands.entity(entity).try_despawn();
             continue;
         }
         let alpha = ((TOAST_SECS - age) / FADE_SECS).clamp(0.0, 1.0) as f32;

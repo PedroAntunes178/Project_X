@@ -8,7 +8,7 @@
 //!   [`Padlock`] (the clickable lock on a locked door).
 //! - **Messages:** [`DoorUnlocked`] and [`KeyNeeded`] (facts: the UI and audio may react).
 //! - **Loot tables:** [`LootTableDef`] (content registers them into `Registry<LootTableDef>`)
-//!   and the pure formulas [`roll_loot`] and [`past_knowledge_orb_chance`].
+//!   and the pure formula [`roll_loot`] (the orb chance is `core::difficulty::past_knowledge_orb_chance`).
 
 use bevy::prelude::*;
 
@@ -18,7 +18,7 @@ use crate::core::ids::ItemId;
 use crate::core::items::{ItemDef, ItemInstance, KeyKind};
 use crate::core::registry::{Definition, Registry};
 
-pub use super::loot::{past_knowledge_orb_chance, roll_loot};
+pub use super::loot::roll_loot;
 
 // ---------------------------------------------------------------------------------------------
 // Components

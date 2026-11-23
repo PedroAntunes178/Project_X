@@ -252,6 +252,25 @@ fn level_ups_make_toasts() {
 }
 
 #[test]
+fn locks_and_rune_readings_make_toasts() {
+    let mut app = app_in(AppState::InRun);
+    let player = spawn_player(&mut app);
+    app.world_mut()
+        .write_message(crate::chests::api::KeyNeeded {
+            actor: player,
+            target: player,
+            key: crate::core::items::KeyKind::Gold,
+        });
+    app.world_mut()
+        .write_message(crate::runes::api::RunesRefused {
+            actor: player,
+            reason: crate::runes::api::RunesRefusal::AlreadyKnown,
+        });
+    app.update();
+    assert_eq!(count::<Toast>(&mut app), 2);
+}
+
+#[test]
 fn rebinding_takes_the_next_key() {
     let mut app = app_in(AppState::MainMenu);
     activate(&mut app, UiAction::OpenSettings);

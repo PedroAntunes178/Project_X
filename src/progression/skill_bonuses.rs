@@ -81,6 +81,10 @@ pub fn brew_failure_chance(potion_making_level: u32, recipe_tier: u32) -> f32 {
     } else {
         BREW_BASE_FAILURE + BREW_FAILURE_PER_LEVEL_BELOW * -margin
     };
+    // Floating-point subtraction can leave a crumb like 0.000000015 where the answer is 0.
+    if chance < 1e-6 {
+        return 0.0;
+    }
     chance.clamp(0.0, BREW_MAX_FAILURE)
 }
 

@@ -40,8 +40,10 @@ use bevy::asset::AssetPlugin;
 use bevy::prelude::*;
 
 use crate::animation;
+use crate::chests;
 use crate::combat;
 use crate::core::states::AppState;
+use crate::crafting;
 use crate::effects;
 use crate::enemies;
 use crate::progression;
@@ -62,6 +64,8 @@ impl Plugin for SoundPlugin {
         api::register(app);
         // The other modules' messages this module listens to.
         animation::api::register(app);
+        chests::api::register(app);
+        crafting::api::register(app);
         combat::api::register(app);
         effects::api::register(app);
         enemies::api::register(app);
