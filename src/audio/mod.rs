@@ -46,6 +46,7 @@ use crate::core::states::AppState;
 use crate::crafting;
 use crate::effects;
 use crate::enemies;
+use crate::merchants;
 use crate::progression;
 use crate::runes;
 
@@ -66,6 +67,7 @@ impl Plugin for SoundPlugin {
         animation::api::register(app);
         chests::api::register(app);
         crafting::api::register(app);
+        merchants::api::register(app);
         combat::api::register(app);
         effects::api::register(app);
         enemies::api::register(app);
@@ -110,6 +112,7 @@ impl Plugin for SoundPlugin {
                         reactions::notification_sounds,
                         reactions::chest_sounds,
                         reactions::shatter_sounds,
+                        reactions::trade_sounds,
                         music::follow_floors,
                         music::follow_boss_phases,
                         music::sting_on_run_end,

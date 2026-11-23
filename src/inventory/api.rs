@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use crate::core::equipment::EquipSlot;
 use crate::core::ids::ItemId;
 
+pub use super::bag::amount_within_weight_limit;
 pub use super::gear::is_active;
 
 /// The inventory module's systems, so other modules can order theirs against them

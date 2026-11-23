@@ -27,14 +27,14 @@ use super::api::{
 use super::trade::ShopStocks;
 use crate::core::components::ModalWindow;
 use crate::core::ids::ItemId;
-use crate::core::items::{BottleShape, Gold, Inventory, InventorySlot, ItemDef, ItemKind};
+use crate::core::items::{Gold, Inventory, InventorySlot, ItemDef, ItemKind};
 use crate::core::registry::Registry;
 use crate::core::states::{AppState, RunState};
 use crate::ui::api::theme::{
     BAD, BORDER, BUTTON, BUTTON_HOVER, DIM, GOLD, GOOD, PANEL, PANEL_INNER, TEXT, TEXT_DISABLED,
     WINDOW_Z,
 };
-use crate::ui::api::{item_display_color, item_display_name, theme};
+use crate::ui::api::{bottle_name, item_display_color, item_display_name, theme};
 
 /// Pixels per mouse-wheel notch when scrolling the window.
 const SCROLL_LINE: f32 = 32.0;
@@ -147,7 +147,7 @@ impl Sheet<'_> {
             (ItemKind::Potion(_), Some(run)) if !self.identified(def) => {
                 format!(
                     "{name} ({})",
-                    bottle_label(run.potions.bottle_shape(def.id))
+                    bottle_name(run.potions.bottle_shape(def.id)).to_lowercase()
                 )
             }
             _ => name,
@@ -164,18 +164,6 @@ impl Sheet<'_> {
 
     fn sell_price(&self, def: &ItemDef) -> u32 {
         sell_price(trade_value(def, self.identified(def)), self.shopping.depth)
-    }
-}
-
-/// "Round bottle"... (the UI module has the same words for its inventory window).
-fn bottle_label(shape: BottleShape) -> &'static str {
-    match shape {
-        BottleShape::Round => "round bottle",
-        BottleShape::Tall => "tall bottle",
-        BottleShape::Square => "square bottle",
-        BottleShape::Flask => "flask",
-        BottleShape::Teardrop => "teardrop bottle",
-        BottleShape::Squat => "squat bottle",
     }
 }
 

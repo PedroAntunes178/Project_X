@@ -6,7 +6,8 @@
 //! - **Stock** is rolled the first time a shop opens on a floor, from
 //!   `RunRng::for_floor(depth, "shop_<name>")`, so the same seed gives the same stock; what you
 //!   buy out stays gone for the run.
-//! - **Prices** come from `difficulty::price(value, depth)`; shops pay `SELL_FRACTION` of that.
+//! - **Prices** come from `difficulty::price(value, depth)`; shops pay `difficulty::SELL_FRACTION`
+//!   of that.
 //!   Unknown potions are all priced the same (`UNKNOWN_POTION_VALUE`) so prices don't give
 //!   them away.
 //!

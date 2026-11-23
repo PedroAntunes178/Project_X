@@ -7,7 +7,7 @@
 
 use crate::content::items::{HEALING_POTION, TRAVELER_GARB};
 use crate::core::abilities::{AbilityDef, AbilityFits, AbilityKind};
-use crate::core::difficulty::price;
+use crate::core::difficulty::{HEAL_GOLD_PER_HP, price};
 use crate::core::ids::{ItemId, MonsterId};
 use crate::core::items::{ItemDef, ItemKind};
 use crate::core::registry::Registry;
@@ -55,9 +55,6 @@ pub fn tutorial_rune(
 }
 
 // ------------------------------------------------------------------------------ healer
-
-/// The healer's base price: gold per point of health healed, before depth scaling.
-pub const HEAL_GOLD_PER_HP: f32 = 0.25;
 
 /// What healing `hp` points of health costs in a city at `depth`. At least 1 gold for any
 /// healing at all; deeper cities charge more, like merchants (`difficulty::price`).

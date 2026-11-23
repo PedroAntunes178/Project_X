@@ -15,10 +15,7 @@ use bevy::prelude::*;
 
 use crate::core::ids::ItemId;
 
-pub use super::rules::{
-    IDENTIFY_FEE_VALUE, SELL_FRACTION, UNKNOWN_POTION_VALUE, buy_price, identify_fee, roll_stock,
-    sell_price, trade_value,
-};
+pub use super::rules::{buy_price, identify_fee, roll_stock, sell_price, trade_value};
 
 // ------------------------------------------------------------------------------ requests
 
@@ -102,6 +99,8 @@ pub enum TradeRefusal {
     NoIdentifying,
     NotAPotion,
     AlreadyIdentified,
+    /// Buying it would make the customer too heavy to carry it (`ENCUMBERED_LIMIT`).
+    TooHeavy,
 }
 
 impl TradeRefusal {
@@ -116,6 +115,7 @@ impl TradeRefusal {
             TradeRefusal::NoIdentifying => "\"Ask a merchant about potions.\"".into(),
             TradeRefusal::NotAPotion => "Only potions can be identified.".into(),
             TradeRefusal::AlreadyIdentified => "You already know that potion.".into(),
+            TradeRefusal::TooHeavy => "You can't carry that much.".into(),
         }
     }
 }

@@ -26,6 +26,7 @@ use super::api::{
 };
 use super::window::{ShopWindow, spawn_shop_window};
 use crate::core::components::Dead;
+use crate::core::equipment::CarryLoad;
 use crate::core::ids::ItemId;
 use crate::core::items::{Gold, Inventory, InventorySlot, ItemDef, ItemKind};
 use crate::core::messages::ItemGained;
@@ -33,6 +34,7 @@ use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::RunState;
 use crate::effects::api::PotionIdentified;
+use crate::inventory::api::amount_within_weight_limit;
 
 /// Every shop's stock this run, rolled the first time the shop opens on a floor and remembered
 /// (so bought-out wares stay gone if you come back with a Returning Feather). Keyed by
@@ -169,14 +171,14 @@ pub(super) fn handle_buys(
     mut intents: MessageReader<BuyIntent>,
     market: Market,
     mut stocks: ResMut<ShopStocks>,
-    mut customers: Query<(&Shopping, &mut Gold)>,
+    mut customers: Query<(&Shopping, &mut Gold, Option<&CarryLoad>)>,
     mut gained: MessageWriter<ItemGained>,
     mut traded: MessageWriter<Traded>,
     mut refused: MessageWriter<TradeRefused>,
 ) {
     for intent in intents.read() {
         let customer = intent.customer;
-        let Ok((shopping, mut gold)) = customers.get_mut(customer) else {
+        let Ok((shopping, mut gold, load)) = customers.get_mut(customer) else {
             refuse(&mut refused, customer, TradeRefusal::NotShopping);
             continue;
         };
@@ -211,6 +213,14 @@ pub(super) fn handle_buys(
                 customer,
                 TradeRefusal::NotEnoughGold { price: total },
             );
+            continue;
+        }
+        // Refuse instead of dropping what doesn't fit at the customer's feet.
+        if load.is_some_and(|load| {
+            amount_within_weight_limit(load.weight, load.capacity, def.weight, intent.amount)
+                < intent.amount
+        }) {
+            refuse(&mut refused, customer, TradeRefusal::TooHeavy);
             continue;
         }
 

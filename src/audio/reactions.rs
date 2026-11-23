@@ -42,6 +42,7 @@ use crate::core::states::RunState;
 use crate::crafting::api::CraftRefused;
 use crate::effects::api::{ItemUseRefused, PotionIdentified, PotionShattered, ThrowItemIntent};
 use crate::enemies::api::Monster;
+use crate::merchants::api::{TradeRefused, Traded};
 use crate::progression::api::SkillLeveledUp;
 use crate::runes::api::{AbilityLearned, RunesRefused};
 
@@ -248,19 +249,22 @@ pub fn shatter_sounds(
     }
 }
 
+/// Every "you can't do that" message. A tuple of readers counts as one system parameter.
+type Refusals<'w, 's> = (
+    MessageReader<'w, 's, ItemUseRefused>,
+    MessageReader<'w, 's, KeyNeeded>,
+    MessageReader<'w, 's, CraftRefused>,
+    MessageReader<'w, 's, RunesRefused>,
+    MessageReader<'w, 's, TradeRefused>,
+);
+
 /// Chimes for things you learn, and the UI error for refusals (item uses, locks without the
-/// key, crafts, rune requests).
+/// key, crafts, rune requests, trades).
 pub fn notification_sounds(
     mut identified: MessageReader<PotionIdentified>,
     mut leveled: MessageReader<SkillLeveledUp>,
     mut learned: MessageReader<AbilityLearned>,
-    // A tuple of readers counts as one system parameter.
-    (mut refused, mut keys_needed, mut craft_refused, mut runes_refused): (
-        MessageReader<ItemUseRefused>,
-        MessageReader<KeyNeeded>,
-        MessageReader<CraftRefused>,
-        MessageReader<RunesRefused>,
-    ),
+    (mut refused, mut keys_needed, mut craft_refused, mut runes_refused, mut trade_refused): Refusals,
     mut sounds: MessageWriter<PlaySound>,
 ) {
     let mut play = |sound, count: usize| {
@@ -275,8 +279,19 @@ pub fn notification_sounds(
     let refusals = refused.read().count()
         + keys_needed.read().count()
         + craft_refused.read().count()
-        + runes_refused.read().count();
+        + runes_refused.read().count()
+        + trade_refused.read().count();
     play(UI_ERROR, refusals);
+}
+
+/// Coins for every purchase, sale or paid identification at a shop.
+pub fn trade_sounds(mut traded: MessageReader<Traded>, mut sounds: MessageWriter<PlaySound>) {
+    if traded.read().count() > 0 {
+        sounds.write(PlaySound {
+            sound: COINS,
+            at: None,
+        });
+    }
 }
 
 /// A chest (or anything with a lid) opened.

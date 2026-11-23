@@ -68,8 +68,14 @@ fn test_app() -> App {
     log_messages::<ChannelInterrupted>(&mut app);
     log_messages::<PotionShattered>(&mut app);
     app.update();
+    // Core seeds the run from the clock; a fixed seed makes randomness in these tests (e.g. a
+    // throw's aim wobble) the same on every run.
+    app.insert_resource(crate::core::rng::RunRng::new(TEST_SEED));
     app
 }
+
+/// The run seed of every effects test.
+const TEST_SEED: u64 = 7;
 
 fn run(app: &mut App, ticks: usize) {
     for _ in 0..ticks {

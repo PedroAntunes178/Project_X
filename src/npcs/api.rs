@@ -17,7 +17,7 @@ use crate::core::abilities::AbilityKind;
 use crate::core::equipment::EquipSlot;
 use crate::core::ids::ItemId;
 
-pub use super::rules::{HEAL_GOLD_PER_HP, HealQuote, boss_hint, heal_fee, heal_quote, rough_floor};
+pub use super::rules::{HealQuote, boss_hint, heal_fee, heal_quote, rough_floor};
 
 /// The NPCs module's systems. They all run in `Update` during a run (dialogue is bookkeeping:
 /// it keeps working while the dialogue box freezes single-player).

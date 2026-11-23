@@ -50,7 +50,7 @@ fn potion_identified(def: &ItemDef, run: Option<&RunState>) -> bool {
 }
 
 /// "Round bottle", "Tall bottle"...: lets players tell unknown potions apart.
-pub(super) fn bottle_name(shape: BottleShape) -> &'static str {
+pub fn bottle_name(shape: BottleShape) -> &'static str {
     match shape {
         BottleShape::Round => "Round bottle",
         BottleShape::Tall => "Tall bottle",

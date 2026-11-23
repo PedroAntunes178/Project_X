@@ -4,25 +4,13 @@
 use rand::RngExt;
 
 use super::api::{ShopDef, StockEntry, Ware, WareKind};
-use crate::core::difficulty::{loot_tier, price};
+use crate::core::difficulty::{
+    IDENTIFY_FEE_VALUE, SELL_FRACTION, UNKNOWN_POTION_VALUE, loot_tier, price,
+};
 use crate::core::ids::ItemId;
 use crate::core::items::{ItemDef, ItemKind, KeyKind};
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
-
-// The three balance numbers below belong in `core/difficulty.rs` (proposed in the task
-// report); they live here until then because task agents don't edit `core`.
-
-/// A merchant pays this fraction of an item's price when buying it from you.
-pub const SELL_FRACTION: f32 = 0.4;
-
-/// Base value of a potion you haven't identified, whatever it really is: both ways, so prices
-/// never give away which potion an "Unknown Potion" is. A bit under a Healing Potion's value
-/// (an unknown potion is a gamble for the merchant too).
-pub const UNKNOWN_POTION_VALUE: u32 = 20;
-
-/// Base value of identifying one potion type (scaled by depth like any price).
-pub const IDENTIFY_FEE_VALUE: u32 = 15;
 
 /// What `def` is worth when trading, before depth: its `value`, except that unidentified
 /// potions are all worth `UNKNOWN_POTION_VALUE` (`identified` only matters for potions).

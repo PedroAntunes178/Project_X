@@ -130,4 +130,6 @@ New content files must be added to `src/content/mod.rs`; that one-line change is
 - `SKIP_MENU=1 cargo run`: start directly in `AppState::InRun`.
 - `SEED=123 cargo run`: replay a specific tower.
 - `cargo run --example <module>_demo`: a task's isolated demo.
+- `cargo test --test first_floor`: end to end, every gameplay plugin together: the greeter's kit,
+  the Tower Key and the stairs down to floor 1.
 - `cargo run --example terrain_prototype` / `model_viewer`: terrain experiment, model preview.

@@ -16,6 +16,7 @@ use crate::content::items::{
 };
 use crate::core::CorePlugin;
 use crate::core::components::{Dead, ModalWindow, Player};
+use crate::core::difficulty::{IDENTIFY_FEE_VALUE, UNKNOWN_POTION_VALUE};
 use crate::core::difficulty::{loot_tier, price};
 use crate::core::grid::npc;
 use crate::core::ids::ItemId;
@@ -433,6 +434,36 @@ fn buying_without_enough_gold_or_shop_is_refused() {
 
     assert_eq!(gold(&app, player), 5);
     assert_eq!(count(&app, player, RUNE_INK), 0);
+}
+
+#[test]
+fn buying_more_than_you_can_carry_is_refused() {
+    let mut app = app();
+    let player = spawn_player(&mut app, &[], 200);
+    let potion_weight = item_registry().get(HEALING_POTION).unwrap().weight;
+    assert!(
+        potion_weight > 0.0,
+        "the test needs an item that weighs something"
+    );
+    open(&mut app, player, npc::MERCHANT);
+    // Already carrying as much as the backpack allows. (Set after opening: the inventory module
+    // recomputes the load every frame, after the shop has handled this frame's trades.)
+    app.world_mut()
+        .entity_mut(player)
+        .insert(crate::core::equipment::CarryLoad {
+            weight: 100.0,
+            capacity: 10.0,
+        });
+    send(
+        &mut app,
+        BuyIntent {
+            customer: player,
+            item: HEALING_POTION,
+            amount: 1,
+        },
+    );
+    assert_eq!(refusals(&app), [TradeRefusal::TooHeavy]);
+    assert_eq!(gold(&app, player), 200, "nothing was charged");
 }
 
 #[test]
