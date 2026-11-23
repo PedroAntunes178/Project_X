@@ -352,7 +352,10 @@ pub fn register(app: &mut App) {
         app,
         bottle,
         Color::srgb(0.1, 0.1, 0.25),
-        item(RUNE_INK, "Rune Ink", 20, 15, ItemKind::Material),
+        ItemDef {
+            description: "Dark ink brewed from Ruinshade. Inscribing a rune uses some up.",
+            ..item(RUNE_INK, "Rune Ink", 20, 15, ItemKind::Material)
+        },
     );
 
     // --- Keys. Owned by: chests (task 16). ---
