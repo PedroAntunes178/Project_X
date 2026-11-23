@@ -29,6 +29,9 @@ other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs`
 reach other modules only through `crate::<module>::api`.
 - `PotionIdentified` is in `effects::api`. The "Trade" request the NPC task sends should be a
   message in your `api.rs` (a request belongs to the module that carries it out).
+- `merchants::api::OpenShopRequested { customer, shop }` already exists (a stub): the NPCs task
+  (13, in parallel) sends it. `shop` is an NPC name from `core::grid::npc`. Extend `api.rs` as
+  needed, but keep that message's shape.
 
 ## Done when
 Buying, selling and identification work with correct gold, and stock is stable per seed.

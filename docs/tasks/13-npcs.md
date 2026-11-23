@@ -29,6 +29,11 @@ Messages, components and system sets that belong to one module now live in that 
 `api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
 other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
 reach other modules only through `crate::<module>::api`.
+- "Trade" sends `merchants::api::OpenShopRequested { customer, shop: npc::MERCHANT }` (or
+  `npc::TAVERN_KEEPER`); the merchants task (14, in parallel) opens the shop window.
+- The rune teacher sends `runes::api::{SafeReadRequested, RemoveCurseRequested}` (with the fee
+  from `runes::api::{safe_reading_fee, curse_removal_fee}`).
+- The chests module already checks the Tower Key on the floor-0 stairs: giving the key is enough.
 
 ## Done when
 Both greeter paths end with a weapon and the Tower Key; other NPCs talk and perform their actions.
