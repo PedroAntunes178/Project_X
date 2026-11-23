@@ -82,6 +82,9 @@ pub fn spawn_toasts(
             .map_or_else(|| format!("{id}"), |d| item_display_name(d, run))
     };
     let mut new: Vec<(String, Color)> = Vec::new();
+    // The audio module already plays a sound for level-ups, items gained, identified potions
+    // and refusals (it listens to the same messages). Only toasts it has no sound for chime.
+    let mut chime = false;
     for level_up in level_ups.read().filter(|m| players.contains(m.entity)) {
         new.push((
             format!(
@@ -110,6 +113,7 @@ pub fn spawn_toasts(
         new.push((refusal_text(refusal.reason).to_string(), theme::BAD));
     }
     for interruption in interrupted.read().filter(|m| players.contains(m.user)) {
+        chime = true;
         new.push((
             format!("{} interrupted", item_name(interruption.item)),
             theme::BAD,
@@ -121,7 +125,9 @@ pub fn spawn_toasts(
     let Ok(column) = columns.single() else {
         return;
     };
-    sounds.write(ui_sound(SOUND_TOAST));
+    if chime {
+        sounds.write(ui_sound(SOUND_TOAST));
+    }
 
     // Keep at most `MAX_TOASTS`: drop the oldest (first children) to make room.
     let existing: Vec<Entity> = toasts.iter().collect();

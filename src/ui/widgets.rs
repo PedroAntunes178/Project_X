@@ -30,8 +30,9 @@ use super::theme;
 
 // ------------------------------------------------------------------------------ sounds
 
-// The audio module (task 20, running in parallel) plays these for `PlaySound`. Once it
-// registers them in `content/sounds.rs`, switch to those constants (`UI_CLICK`...).
+// The audio module (task 20) registers these in `content/sounds.rs` as `UI_CLICK`,
+// `UI_WINDOW_OPEN`, `UI_WINDOW_CLOSE` and `UI_TOAST` (same IDs). That file isn't on this branch
+// yet: once both tasks are merged, use those constants instead of these copies.
 pub const SOUND_CLICK: SoundId = SoundId("ui_click");
 pub const SOUND_WINDOW_OPEN: SoundId = SoundId("ui_window_open");
 pub const SOUND_WINDOW_CLOSE: SoundId = SoundId("ui_window_close");
