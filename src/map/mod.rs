@@ -1,11 +1,243 @@
 //! Map, mini-map, fog of war and line of sight.
 //!
-//! Stub created in Phase 0. Task 15 fills it in: see `docs/tasks/`.
+//! - [`explore`]: what the players see (sight radius + `FloorGrid::line_of_sight`), marking it in
+//!   the floor's `FloorMemory`, the Cartographer's Scroll (`RevealFloorRequested`) and opening
+//!   secret walls by clicking them.
+//! - [`raster`]: draws the explored floor into a small image, quad by quad (pure code).
+//! - [`view`]: the mini-map (top right) and the full map window (map key, Space by default).
+//! - [`fog`]: fog of war in the 3D world (hidden chunks, the shroud, hidden monsters).
+//!
+//! ## Data flow
+//! Everything starts from `RunState::floor_memory[depth]` (saved with the run): the explored
+//! points and the opened secret walls. Exploring writes it; the map image, the icons and the fog
+//! of war are all *drawn from it* every frame (only the parts that changed are redrawn). So a
+//! floor you come back to (Returning Feather, a loaded save) shows exactly what you remembered.
+//!
+//! ## For other modules
+//! - Reveal the current floor: send `RevealFloorRequested` (the `effects` module does, for the
+//!   Cartographer's Scroll). The pure functions in [`explore`] (`reveal_floor`, `is_revealed`,
+//!   `open_secret_wall`) can also be called directly (they touch no ECS state).
+//! - Secret walls are opened here: the `FloorGrid` point becomes `Ground` and its id goes into
+//!   `FloorMemory::opened_points` (which `world_gen` applies when the floor is rebuilt).
+//!
+//! ## Which clock?
+//! - Sight, reveal, the map image and the views are bookkeeping and visuals: `Update`, while in
+//!   a run, also while the game is frozen (the full map is a window, and freezes single-player).
+//! - Opening a secret wall changes walkability (gameplay) and follows movement: `FixedUpdate`,
+//!   only while the game is running.
+//! - Fog of war only sets `Visibility`: `PostUpdate`, right before Bevy computes visibility.
 
+pub mod explore;
+pub mod fog;
+pub mod raster;
+pub mod view;
+
+use bevy::camera::visibility::VisibilitySystems;
 use bevy::prelude::*;
+
+use crate::core::states::{AppState, PauseState};
+
+pub use explore::{
+    SIGHT_RADIUS, is_revealed, mark_seen, open_secret_wall, reveal_floor, secret_wall_near,
+    visible_points,
+};
 
 pub struct MapPlugin;
 
 impl Plugin for MapPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        app.init_resource::<explore::Sight>()
+            .init_resource::<fog::Shroud>()
+            .init_resource::<view::MapTexture>()
+            .add_systems(OnEnter(AppState::InRun), view::spawn_mini_map)
+            .add_systems(
+                OnExit(AppState::InRun),
+                (view::forget_map, fog::forget_shroud),
+            )
+            // Bookkeeping and visuals.
+            .add_systems(
+                Update,
+                (
+                    (explore::reveal_on_request, explore::update_sight),
+                    view::toggle_full_map,
+                    view::update_map_texture,
+                    (view::update_views, view::hide_mini_map_under_full_map),
+                )
+                    .chain()
+                    .run_if(in_state(AppState::InRun)),
+            )
+            // Gameplay: opening secret walls.
+            .add_systems(
+                FixedUpdate,
+                (
+                    explore::forget_secret_walks_on_new_floor,
+                    explore::notice_secret_clicks,
+                    explore::open_found_secrets,
+                )
+                    .chain()
+                    .run_if(in_state(PauseState::Running)),
+            )
+            // Fog of war: after everything spawned this frame, before visibility is computed.
+            .add_systems(
+                PostUpdate,
+                (
+                    fog::hide_unexplored_chunks,
+                    fog::hide_unseen_entities,
+                    fog::update_shroud,
+                )
+                    .before(VisibilitySystems::VisibilityPropagate)
+                    .run_if(in_state(AppState::InRun)),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::content::BaseContentPlugin;
+    use crate::core::CorePlugin;
+    use crate::core::components::{FloorPos, Player};
+    use crate::core::grid::{FloorGrid, Terrain};
+    use crate::core::messages::{MoveToIntent, RevealFloorRequested};
+    use crate::core::states::RunState;
+    use explore::tests::{id, walled_grid};
+
+    /// A run on the walled test floor (depth 1) with one player at (2, 3). The exploration
+    /// systems run in `Update` here, so one `app.update()` is one step of everything.
+    fn app() -> (App, Entity) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .add_plugins((CorePlugin, BaseContentPlugin))
+            .insert_state(AppState::InRun)
+            .init_resource::<explore::Sight>()
+            .add_systems(
+                Update,
+                (
+                    explore::reveal_on_request,
+                    explore::update_sight,
+                    explore::notice_secret_clicks,
+                    explore::open_found_secrets,
+                )
+                    .chain(),
+            );
+        app.update(); // core rolls the run
+        let grid = walled_grid();
+        let start = grid.world_pos(id(2, 3));
+        app.insert_resource(grid);
+        let player = app
+            .world_mut()
+            .spawn((
+                Player,
+                FloorPos(id(2, 3)),
+                Transform::from_translation(start),
+            ))
+            .id();
+        app.update();
+        (app, player)
+    }
+
+    fn explored(app: &App, point: crate::core::grid::PointId) -> bool {
+        app.world()
+            .resource::<RunState>()
+            .memory(1)
+            .is_some_and(|m| m.is_explored(point))
+    }
+
+    #[test]
+    fn walking_explores_and_the_memory_keeps_it() {
+        let (mut app, player) = app();
+        assert!(explored(&app, id(2, 3)));
+        assert!(
+            explored(&app, id(4, 3)),
+            "the secret wall is seen (as a wall)"
+        );
+        assert!(!explored(&app, id(5, 3)), "the room behind it isn't");
+        assert!(!explored(&app, id(8, 6)), "too far");
+
+        // Walk to the far corner: more is explored, and what was seen stays explored.
+        let corner = app.world().resource::<FloorGrid>().world_pos(id(8, 0));
+        app.world_mut()
+            .entity_mut(player)
+            .insert((FloorPos(id(8, 0)), Transform::from_translation(corner)));
+        app.update();
+        assert!(explored(&app, id(8, 6)));
+        assert!(explored(&app, id(2, 3)));
+    }
+
+    #[test]
+    fn clicking_a_secret_wall_opens_it_when_close() {
+        let (mut app, player) = app();
+        let wall = app.world().resource::<FloorGrid>().world_pos(id(4, 3));
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination: wall,
+        });
+        app.update();
+        // Still two points away (4 m): not open yet.
+        assert_eq!(
+            app.world().resource::<FloorGrid>().terrain(id(4, 3)),
+            Terrain::SecretWall
+        );
+
+        // The movement module walks the player next to it.
+        let next_to = app.world().resource::<FloorGrid>().world_pos(id(3, 3));
+        app.world_mut()
+            .entity_mut(player)
+            .insert((FloorPos(id(3, 3)), Transform::from_translation(next_to)));
+        app.update();
+        assert_eq!(
+            app.world().resource::<FloorGrid>().terrain(id(4, 3)),
+            Terrain::Ground
+        );
+        let run = app.world().resource::<RunState>();
+        assert!(run.memory(1).unwrap().opened_points.contains(&id(4, 3)));
+
+        // The grid changed, so the sight is recomputed: the room is seen now.
+        app.update();
+        assert!(explored(&app, id(5, 3)));
+    }
+
+    #[test]
+    fn another_click_cancels_the_secret_walk() {
+        let (mut app, player) = app();
+        let world_pos = |app: &App, p| app.world().resource::<FloorGrid>().world_pos(p);
+        let wall = world_pos(&app, id(4, 3));
+        let elsewhere = world_pos(&app, id(0, 0));
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination: wall,
+        });
+        app.update();
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination: elsewhere,
+        });
+        app.update();
+        let next_to = world_pos(&app, id(3, 3));
+        app.world_mut()
+            .entity_mut(player)
+            .insert((FloorPos(id(3, 3)), Transform::from_translation(next_to)));
+        app.update();
+        assert_eq!(
+            app.world().resource::<FloorGrid>().terrain(id(4, 3)),
+            Terrain::SecretWall,
+            "walking past doesn't open it"
+        );
+    }
+
+    #[test]
+    fn the_scroll_reveals_the_floor() {
+        let (mut app, player) = app();
+        app.world_mut()
+            .write_message(RevealFloorRequested { requester: player });
+        app.update();
+        let run = app.world().resource::<RunState>();
+        let grid = app.world().resource::<FloorGrid>();
+        assert!(is_revealed(run.memory(1).unwrap(), grid));
+        assert_eq!(
+            grid.terrain(id(4, 3)),
+            Terrain::SecretWall,
+            "revealed, not opened"
+        );
+    }
 }
