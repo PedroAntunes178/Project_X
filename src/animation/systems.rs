@@ -12,12 +12,11 @@ use super::animator::{Animator, FrameInput, RigBinding, VisualRoot};
 use super::equipment::EquipmentPiece;
 use super::rig::{BindError, bind_rig};
 use crate::animation::api::FootPlanted;
-use crate::core::components::{Dead, Faction, Health, Interactable, Model, Velocity};
+use crate::core::components::{Dead, Faction, Health, Interactable, Model, Motion, Velocity};
 use crate::core::grid::{FloorGrid, Terrain};
 use crate::core::ids::ModelId;
 use crate::core::messages::{AttackStarted, DamageDealt, DamageKind, Teleported};
 use crate::core::models::ModelDef;
-use crate::core::monsters::{CharacterDef, MonsterDef};
 use crate::core::registry::Registry;
 use crate::core::rigs::{MotionProfile, RigTemplate};
 use crate::core::status::{StatusBehavior, StatusDef, StatusEffects};
@@ -26,47 +25,20 @@ use crate::enemies::api::BossPhaseChanged;
 /// How far (meters) a creature notices things to look at.
 const LOOK_RADIUS: f32 = 6.0;
 
-/// The motion profile of the monster or character that uses `model`.
-///
-/// Entities don't carry their `MonsterDef`/`CharacterDef` id in a shared component, but they do
-/// carry their `Model`, and each definition names its model, so we look it up that way.
-fn profile_for(
-    model: ModelId,
-    monsters: Option<&Registry<MonsterDef>>,
-    characters: Option<&Registry<CharacterDef>>,
-) -> MotionProfile {
-    monsters
-        .and_then(|m| {
-            m.iter()
-                .find(|def| def.model == model)
-                .map(|def| def.motion)
-        })
-        .or_else(|| {
-            characters.and_then(|c| {
-                c.iter()
-                    .find(|def| def.model == model)
-                    .map(|def| def.motion)
-            })
-        })
-        .unwrap_or_default()
-}
-
 /// Every creature (an entity with a `Model` and `Health`) gets an `Animator`. Objects such as
 /// chests and stations have their own simpler motions (`objects.rs`).
 #[allow(clippy::type_complexity)]
 pub(super) fn add_animators(
     mut commands: Commands,
-    new: Query<(Entity, &Model, &Transform), (With<Health>, Without<Animator>)>,
+    new: Query<(Entity, &Model, Option<&Motion>, &Transform), (With<Health>, Without<Animator>)>,
     models: Option<Res<Registry<ModelDef>>>,
-    monsters: Option<Res<Registry<MonsterDef>>>,
-    characters: Option<Res<Registry<CharacterDef>>>,
 ) {
-    for (entity, model, transform) in &new {
+    for (entity, model, motion, transform) in &new {
         let template = models
             .as_ref()
             .and_then(|m| m.get(model.0))
             .map_or(RigTemplate::Single, |def| def.rig);
-        let profile = profile_for(model.0, monsters.as_deref(), characters.as_deref());
+        let profile = motion.map_or(MotionProfile::DEFAULT, |m| m.0);
         // A phase offset so idle motions aren't in sync. Cosmetic only: not from `RunRng`.
         let seed = (entity.to_bits() % 1000) as f32 * 0.618;
         commands

@@ -36,6 +36,14 @@ Runes teach abilities; abilities work only when inscribed into equipment with Ru
 - Unit tests: slot matching, ink cost, blind outcome distribution for a fixed seed.
 - **Demo:** player with runes, ink, a desk and dummies.
 
+## Module APIs (round 3)
+Messages, components and system sets that belong to one module now live in that module's
+`api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
+other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
+reach other modules only through `crate::<module>::api`.
+- `AbilityLearned` is yours: it is in `runes::api` (still a stub). Spell behaviours react to
+  `combat::api::AbilityCast`.
+
 ## Done when
 Reading teaches abilities (sometimes with mishaps), inscribing costs ink and respects slot
 rules, blind inscribing can succeed or curse, and inscribed abilities cast with Q/W/E/D.

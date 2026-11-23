@@ -34,5 +34,12 @@ Turn gathered ingredients into potions (cauldron) and food (campfire).
   the output is `content::items::SPOILED_BREW` instead, with a clear message ("The brew turns
   murky…"). Write `PotionIdentified` for the Spoiled Brew too: you know what you made.
 
+## Module APIs (round 3)
+Messages, components and system sets that belong to one module now live in that module's
+`api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
+other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
+reach other modules only through `crate::<module>::api`.
+- `PotionIdentified` is in `effects::api`. Stations still use `core::components::Station`.
+
 ## Done when
 Recipes consume inputs, produce outputs, give XP, and brewing identifies the potion type.

@@ -32,6 +32,11 @@ pub mod part {
     pub const LEG_FRONT_RIGHT: &str = "LegFrontRight";
     pub const LEG_BACK_LEFT: &str = "LegBackLeft";
     pub const LEG_BACK_RIGHT: &str = "LegBackRight";
+    /// Optional lower pieces of a quadruped's legs (two-bone IK, like `LEG_LEFT_LOWER`).
+    pub const LEG_FRONT_LEFT_LOWER: &str = "LegFrontLeftLower";
+    pub const LEG_FRONT_RIGHT_LOWER: &str = "LegFrontRightLower";
+    pub const LEG_BACK_LEFT_LOWER: &str = "LegBackLeftLower";
+    pub const LEG_BACK_RIGHT_LOWER: &str = "LegBackRightLower";
     pub const TAIL: &str = "Tail";
     pub const ORBIT_STONES: &str = "OrbitStones";
 }
@@ -80,7 +85,13 @@ impl RigTemplate {
                 LEG_RIGHT_LOWER,
                 TAIL,
             ],
-            RigTemplate::Quadruped => &[TAIL],
+            RigTemplate::Quadruped => &[
+                LEG_FRONT_LEFT_LOWER,
+                LEG_FRONT_RIGHT_LOWER,
+                LEG_BACK_LEFT_LOWER,
+                LEG_BACK_RIGHT_LOWER,
+                TAIL,
+            ],
             RigTemplate::Floating => &[HEAD, ARM_LEFT, ARM_RIGHT, ORBIT_STONES, TAIL],
         }
     }

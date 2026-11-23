@@ -10,7 +10,7 @@ use super::brain::{Brain, THINK_SECS};
 use super::loot::{LedgerEntry, MonsterLedger, VictoryCountdown};
 use super::{BossPhase, BossSlot, EnemyRng, Home, Monster, TurnSpeed};
 use crate::core::components::{
-    Faction, FloorPos, Health, Level, Model, MoveSpeed, SpawnIndex, Weapon,
+    Faction, FloorPos, Health, Level, Model, Motion, MoveSpeed, SpawnIndex, Weapon,
 };
 use crate::core::difficulty::{monster_level, monster_stat_scale};
 use crate::core::grid::{FloorGrid, PointId, SpawnKind};
@@ -87,6 +87,7 @@ pub fn spawn_monster(commands: &mut Commands, def: &MonsterDef, spawn: MonsterSp
             StatusEffects::default(),
             Brain::new(spawn.first_think),
             TurnSpeed(turn_speed(&def.motion)),
+            Motion(def.motion),
         ),
     ));
     if let Some(index) = spawn.spawn_index {

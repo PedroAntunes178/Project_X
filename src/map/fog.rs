@@ -11,7 +11,8 @@
 //!    Seen from the camera, unexplored ground simply looks like there is nothing there.
 //! 3. **Entities** on the floor (`FloorPos`): moving creatures (hostile or passive monsters) are
 //!    only shown while a player can see their point *now*; everything else (stairs, chests,
-//!    plants, NPCs) is shown once its point has been explored.
+//!    plants, NPCs) is shown once its point has been explored. The remains of dead creatures
+//!    (`animation::api::Remains`) are shown only while seen, like the living monster.
 //!
 //! Explored terrain stays visible when out of sight (the floor is remembered, like the map).
 //!
@@ -24,6 +25,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::picking::mesh_picking::ray_cast::SimplifiedMesh;
 use bevy::prelude::*;
 
+use crate::animation::api::Remains;
 use crate::core::components::{Faction, FloorPos, Player};
 use crate::core::grid::{FloorGrid, LAYER_HEIGHT, Terrain};
 use crate::core::memory::FloorMemory;
@@ -169,6 +171,31 @@ pub(super) fn hide_unseen_entities(
             memory.is_some_and(|m| m.is_explored(point))
         };
         visibility.set_if_neq(if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
+}
+
+/// Hides the remains of dead creatures that no player can see right now. They have no `FloorPos`
+/// (they are only visuals), so their point is the nearest one to where they lie.
+pub(super) fn hide_unseen_remains(
+    grid: Option<Res<FloorGrid>>,
+    sight: Res<Sight>,
+    mut remains: Query<(&Transform, &mut Visibility), With<Remains>>,
+) {
+    let Some(grid) = grid else {
+        return;
+    };
+    if !sight.is_for(grid.depth) {
+        return;
+    }
+    for (transform, mut visibility) in &mut remains {
+        let seen = grid
+            .nearest_point(transform.translation)
+            .is_some_and(|point| sight.is_visible(point));
+        visibility.set_if_neq(if seen {
             Visibility::Inherited
         } else {
             Visibility::Hidden

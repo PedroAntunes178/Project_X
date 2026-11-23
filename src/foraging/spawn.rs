@@ -13,10 +13,6 @@ use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, RunState};
 
-/// How many items one plant gives before the Foraging bonus.
-/// (`GatherableDef` has no amount yet; see the proposed core changes in the task report.)
-pub const BASE_AMOUNT: u32 = 1;
-
 /// The golden angle (radians). Turning the n-th plant by `n × GOLDEN_ANGLE` makes neighbouring
 /// plants face clearly different ways, without any randomness (see `plant_yaw`).
 const GOLDEN_ANGLE: f32 = 2.399_963;
@@ -86,7 +82,7 @@ pub fn spawn_plants(
                 ForagingPlant { depth },
                 Gatherable {
                     item,
-                    amount: BASE_AMOUNT,
+                    amount: def.amount,
                 },
                 Interactable {
                     radius: PLANT_REACH,

@@ -22,5 +22,13 @@ Buying, selling and identification in cities (and the hub).
 ## Windows
 - The shop window gets `ModalWindow` (freezes single-player, not co-op).
 
+## Module APIs (round 3)
+Messages, components and system sets that belong to one module now live in that module's
+`api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
+other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
+reach other modules only through `crate::<module>::api`.
+- `PotionIdentified` is in `effects::api`. The "Trade" request the NPC task sends should be a
+  message in your `api.rs` (a request belongs to the module that carries it out).
+
 ## Done when
 Buying, selling and identification work with correct gold, and stock is stable per seed.

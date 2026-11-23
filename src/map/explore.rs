@@ -70,21 +70,13 @@ pub fn mark_seen(memory: &mut FloorMemory, visible: &[bool]) -> usize {
     new
 }
 
-/// The Cartographer's Scroll: every point of the floor counts as explored.
+/// The Cartographer's Scroll: every point of the floor counts as explored, and the floor is
+/// marked `revealed`, so the map shows its secret walls.
 pub fn reveal_floor(memory: &mut FloorMemory, grid: &FloorGrid) {
     for id in grid.ids() {
         memory.mark_explored(id);
     }
-}
-
-/// Was the whole floor revealed (every point explored)? Then the map also shows the secret walls.
-///
-/// This is how the map knows a floor was revealed without a separate flag in `FloorMemory`:
-/// normal exploration can't explore *every* point, because the rooms behind secret walls can't be
-/// seen until the wall is opened (and an opened wall is plain ground, nothing secret to show).
-/// It survives saving and loading for free, since `FloorMemory` is saved.
-pub fn is_revealed(memory: &FloorMemory, grid: &FloorGrid) -> bool {
-    !grid.is_empty() && grid.ids().all(|id| memory.is_explored(id))
+    memory.revealed = true;
 }
 
 /// The explored secret wall a click at `at` refers to, if any: the closest one within
@@ -210,7 +202,7 @@ fn visible_points_unexplored(memory: &FloorMemory, visible: &[bool]) -> bool {
 }
 
 /// `RevealFloorRequested` (Cartographer's Scroll, sent by the `effects` module) → the whole
-/// current floor is explored, and the map shows its secret walls (see `is_revealed`).
+/// current floor is explored and marked `revealed`, so the map shows its secret walls.
 /// Bookkeeping, so it runs in `Update`.
 pub(super) fn reveal_on_request(
     mut requests: MessageReader<RevealFloorRequested>,
@@ -417,12 +409,13 @@ pub(super) mod tests {
         let mut memory = FloorMemory::default();
         let visible = visible_points(&grid, &[id(2, 3)], 100.0);
         mark_seen(&mut memory, &visible);
+        assert!(!memory.revealed, "exploring doesn't reveal the floor");
         assert!(
-            !is_revealed(&memory, &grid),
+            !memory.is_explored(id(6, 4)),
             "exploring can't see into the secret room"
         );
         reveal_floor(&mut memory, &grid);
-        assert!(is_revealed(&memory, &grid));
+        assert!(memory.revealed);
         assert!(memory.is_explored(id(6, 4)));
     }
 

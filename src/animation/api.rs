@@ -35,6 +35,12 @@ pub struct FootPlanted {
     pub terrain: Terrain,
 }
 
+/// The visual remains of a dead creature (it collapses and fades out). Visual only: no
+/// `Health`, `Faction` or `FloorPos`, so gameplay ignores it. The map's fog of war hides it
+/// while no player can see where it lies, like the living monster.
+#[derive(Component, Debug, Clone, Copy, Default)]
+pub struct Remains;
+
 /// Registers this module's messages. The module's own plugin calls it; a plugin that reads or
 /// writes one of these messages calls it too, so it also works in tests and demos without this
 /// module (registering twice is harmless: Bevy skips messages it already knows).

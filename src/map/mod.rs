@@ -14,9 +14,8 @@
 //! floor you come back to (Returning Feather, a loaded save) shows exactly what you remembered.
 //!
 //! ## For other modules
-//! - Reveal the current floor: send `RevealFloorRequested` (the `effects` module does, for the
-//!   Cartographer's Scroll). The pure functions in [`explore`] (`reveal_floor`, `is_revealed`,
-//!   `open_secret_wall`) can also be called directly (they touch no ECS state).
+//! - Reveal the current floor: send `api::RevealFloorRequested` (the `effects` module does, for
+//!   the Cartographer's Scroll).
 //! - Secret walls are opened here: the `FloorGrid` point becomes `Ground` and its id goes into
 //!   `FloorMemory::opened_points` (which `world_gen` applies when the floor is rebuilt).
 //!
@@ -39,8 +38,7 @@ use bevy::prelude::*;
 use crate::core::states::{AppState, PauseState};
 
 pub use explore::{
-    SIGHT_RADIUS, is_revealed, mark_seen, open_secret_wall, reveal_floor, secret_wall_near,
-    visible_points,
+    SIGHT_RADIUS, mark_seen, open_secret_wall, reveal_floor, secret_wall_near, visible_points,
 };
 
 pub struct MapPlugin;
@@ -85,6 +83,7 @@ impl Plugin for MapPlugin {
                 (
                     fog::hide_unexplored_chunks,
                     fog::hide_unseen_entities,
+                    fog::hide_unseen_remains,
                     fog::update_shroud,
                 )
                     .before(VisibilitySystems::VisibilityPropagate)
@@ -169,6 +168,31 @@ mod tests {
     }
 
     #[test]
+    fn remains_show_only_while_seen() {
+        let (mut app, _player) = app();
+        app.add_systems(
+            Update,
+            fog::hide_unseen_remains.after(explore::update_sight),
+        );
+        let grid = app.world().resource::<FloorGrid>();
+        let (near, far) = (grid.world_pos(id(2, 3)), grid.world_pos(id(5, 3)));
+        let mut spawn = |at: Vec3| {
+            app.world_mut()
+                .spawn((
+                    crate::animation::api::Remains,
+                    Transform::from_translation(at),
+                    Visibility::default(),
+                ))
+                .id()
+        };
+        let (seen, behind_the_wall) = (spawn(near), spawn(far));
+        app.update();
+        let visibility = |e: Entity| *app.world().get::<Visibility>(e).unwrap();
+        assert_eq!(visibility(seen), Visibility::Inherited);
+        assert_eq!(visibility(behind_the_wall), Visibility::Hidden);
+    }
+
+    #[test]
     fn clicking_a_secret_wall_opens_it_when_close() {
         let (mut app, player) = app();
         let wall = app.world().resource::<FloorGrid>().world_pos(id(4, 3));
@@ -237,7 +261,7 @@ mod tests {
         app.update();
         let run = app.world().resource::<RunState>();
         let grid = app.world().resource::<FloorGrid>();
-        assert!(is_revealed(run.memory(1).unwrap(), grid));
+        assert!(run.memory(1).unwrap().revealed);
         assert_eq!(
             grid.terrain(id(4, 3)),
             Terrain::SecretWall,

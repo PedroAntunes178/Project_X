@@ -7,6 +7,13 @@ pub fn monster_level(depth: u32) -> u32 {
     depth.max(1) * 2 - 1
 }
 
+/// Level of the plants (and other gatherables) on floor `depth`: the XP for gathering them
+/// compares it with your skill level (`xp_scale`). The same curve as monsters for now; tune it
+/// here to make gathering teach faster or slower than fighting.
+pub fn gatherable_level(depth: u32) -> u32 {
+    monster_level(depth)
+}
+
 /// Monster stat multiplier (health and damage) on floor `depth`.
 pub fn monster_stat_scale(depth: u32) -> f32 {
     1.0 + 0.15 * depth.saturating_sub(1) as f32

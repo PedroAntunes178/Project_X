@@ -47,6 +47,8 @@ struct Plant {
     /// Base merchant price in gold.
     value: u32,
     tier: u32,
+    /// Items per plant before the Foraging bonus (`GatherableDef::amount`).
+    amount: u32,
     /// Placeholder for the item (inventory, drops).
     item_shape: PlaceholderShape,
     /// Placeholder for the plant standing on the floor.
@@ -69,6 +71,7 @@ const PLANTS: &[Plant] = &[
         description: "A soft green herb that grows on old stones. Common in potions.",
         value: 3,
         tier: 1,
+        amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("moss_herb_plant"),
         plant_shape: PlaceholderShape::Cone {
@@ -88,6 +91,7 @@ const PLANTS: &[Plant] = &[
         description: "Sweet golden berries. Good for cooking.",
         value: 4,
         tier: 1,
+        amount: 2,
         item_shape: BERRY_ITEM,
         plant_model: ModelId("sunberry_bush"),
         plant_shape: PlaceholderShape::Sphere { radius: 0.3 },
@@ -104,6 +108,7 @@ const PLANTS: &[Plant] = &[
         description: "A dark mushroom from the shade of crumbling walls.",
         value: 6,
         tier: 1,
+        amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("ruinshade_mushroom"),
         plant_shape: PlaceholderShape::Cylinder {
@@ -123,6 +128,7 @@ const PLANTS: &[Plant] = &[
         description: "Icy blue berries that never thaw.",
         value: 5,
         tier: 1,
+        amount: 2,
         item_shape: BERRY_ITEM,
         plant_model: ModelId("frost_berry_bush"),
         plant_shape: PlaceholderShape::Sphere { radius: 0.28 },
@@ -139,6 +145,7 @@ const PLANTS: &[Plant] = &[
         description: "A pale mushroom from cave floors.",
         value: 5,
         tier: 1,
+        amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("pale_cap_mushroom"),
         plant_shape: PlaceholderShape::Cylinder {
@@ -166,6 +173,7 @@ const PLANTS: &[Plant] = &[
         description: "A faintly glowing lichen from the deepest caverns.",
         value: 9,
         tier: 2,
+        amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("glimmer_lichen_plant"),
         plant_shape: PlaceholderShape::Cone {
@@ -214,6 +222,7 @@ pub fn register(app: &mut App) {
         .register_content(GatherableDef {
             item: plant.item,
             model: plant.plant_model,
+            amount: plant.amount,
             habitats: plant.habitats,
         });
     }

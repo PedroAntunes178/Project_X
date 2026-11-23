@@ -18,6 +18,10 @@ pub struct FloorMemory {
     pub used_spawns: HashSet<u32>,
     /// Locked doors opened and secret walls found.
     pub opened_points: HashSet<PointId>,
+    /// The whole floor was revealed (Cartographer's Scroll): the map also shows its secret walls.
+    /// `#[serde(default)]` lets saves made before this field existed still load (as `false`).
+    #[serde(default)]
+    pub revealed: bool,
 }
 
 impl FloorMemory {

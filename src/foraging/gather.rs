@@ -8,7 +8,7 @@ use super::ForagingPlant;
 use super::pop::GatherPop;
 use crate::content::skills::FORAGING;
 use crate::core::components::{Gatherable, Interactable, SpawnIndex};
-use crate::core::difficulty::{monster_level, xp_scale};
+use crate::core::difficulty::{gatherable_level, xp_scale};
 use crate::core::grid::POINT_SPACING;
 use crate::core::messages::{InteractIntent, ItemGained, SkillXpGained};
 use crate::core::skills::Skills;
@@ -40,11 +40,11 @@ pub fn in_reach(actor: Vec3, plant: Vec3, radius: f32) -> bool {
 
 /// Foraging XP for gathering a plant on floor `depth` with Foraging `level`.
 ///
-/// Plants count as being of the floor's level (`difficulty::monster_level`), and
+/// Plants are of the floor's level (`difficulty::gatherable_level`), and
 /// `difficulty::xp_scale` compares that with your Foraging level: picking herbs far below your
 /// skill teaches little, picking them deep down teaches more (at most ×2).
 pub fn gather_xp(depth: u32, level: u32) -> f32 {
-    GATHER_XP * xp_scale(monster_level(depth), level)
+    GATHER_XP * xp_scale(gatherable_level(depth), level)
 }
 
 /// The closest `Interactable` whose radius reaches `actor`, from `(entity, position, radius)`

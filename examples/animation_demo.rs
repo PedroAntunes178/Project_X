@@ -51,7 +51,7 @@ use project_x::content::stations::CAULDRON;
 use project_x::content::statuses::FROZEN;
 use project_x::core::CorePlugin;
 use project_x::core::abilities::Inscription;
-use project_x::core::components::{Dead, Faction, Health, Model, Race, Station, Velocity};
+use project_x::core::components::{Dead, Faction, Health, Model, Motion, Race, Station, Velocity};
 use project_x::core::grid::{FloorGrid, StationKind, StationQuality, Terrain};
 use project_x::core::ids::{ItemId, ModelId, MonsterId};
 use project_x::core::items::{Equipment, ItemInstance};
@@ -345,6 +345,7 @@ fn spawn_creatures(
                         common,
                         Name::new(def.name),
                         Model(def.model),
+                        Motion(def.motion),
                         Health::new(def.max_health),
                         Faction::Player,
                         Race(HUMAN),
@@ -369,6 +370,7 @@ fn spawn_creatures(
                         common,
                         Name::new(def.name),
                         Model(def.model),
+                        Motion(def.motion),
                         Health::new(def.base_health),
                         Faction::Hostile,
                         Walker {

@@ -24,5 +24,13 @@ Chests, locked doors and keys, and what drops where.
 ## More loot
 - Runes (always found unread) and backpacks in loot tables, by depth tier.
 
+## Module APIs (round 3)
+Messages, components and system sets that belong to one module now live in that module's
+`api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
+other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
+reach other modules only through `crate::<module>::api`.
+- `Opened` is yours: it is in `chests::api` already, and the animation module swings the lid
+  when you add it. To make dropped loot pop out of the chest, add `animation::api::LootPop`.
+
 ## Done when
 Chests give deterministic loot, keys open exactly what they should, and nothing respawns on revisit.

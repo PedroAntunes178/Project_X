@@ -189,7 +189,7 @@ impl MapCanvas {
     /// revealed). Returns true if any pixel changed. Cheap when nothing changed: one colour
     /// comparison per point.
     pub fn update(&mut self, grid: &FloorGrid, memory: Option<&FloorMemory>) -> bool {
-        let secrets_shown = memory.is_some_and(|m| super::explore::is_revealed(m, grid));
+        let secrets_shown = memory.is_some_and(|m| m.revealed);
         let mut changed = false;
         for id in grid.ids() {
             let point = grid.point(id);

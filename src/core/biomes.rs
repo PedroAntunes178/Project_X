@@ -192,6 +192,8 @@ pub struct GatherableDef {
     pub item: ItemId,
     /// The plant as it stands in the world (the item model is for inventory/drops).
     pub model: ModelId,
+    /// How many items one plant gives before the Foraging bonus (a berry bush can give several).
+    pub amount: u32,
     pub habitats: &'static [Habitat],
 }
 

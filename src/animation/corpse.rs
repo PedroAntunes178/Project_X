@@ -18,6 +18,7 @@
 use bevy::prelude::*;
 
 use super::animator::Animator;
+use super::api::Remains;
 use super::safety::{clamp_tilt, finite_transform, max_tilt, tilt_rotation};
 use crate::core::components::{Health, Model};
 use crate::core::motion::{MotionParams, SecondOrder};
@@ -139,6 +140,7 @@ pub(super) fn leave_corpse(
             start,
             Visibility::default(),
             corpse,
+            Remains,
             DespawnOnExit(AppState::InRun),
         ))
         .id();

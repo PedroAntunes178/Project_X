@@ -192,6 +192,9 @@ pub fn validate_content(world: &World) -> Vec<String> {
         let owner = format!("gatherable {}", gatherable.item);
         check_habitats(&owner, gatherable.habitats, &mut errors);
         check_model(&owner, gatherable.model, &mut errors);
+        if gatherable.amount == 0 {
+            errors.push(format!("{owner}: gives nothing (amount 0)"));
+        }
         match items.get(gatherable.item).map(|def| &def.kind) {
             Some(ItemKind::Ingredient) => {}
             Some(_) => errors.push(format!("{owner}: item is not an ingredient")),

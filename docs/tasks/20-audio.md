@@ -33,6 +33,15 @@ Music, ambience and sound effects that react to the game, from data, without tou
 - **Demo:** buttons/keys to switch biome music, trigger each effect, walk a listener around
   3D sources, and move the volume sliders.
 
+## Module APIs (round 3)
+Messages, components and system sets that belong to one module now live in that module's
+`api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
+other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
+reach other modules only through `crate::<module>::api`.
+- Already there for you: `animation::api::FootPlanted`, `enemies::api::BossPhaseChanged`
+  (music change), `progression::api::SkillLeveledUp`, `effects::api::PotionIdentified`.
+  `PlaySound` is yours: it is in `audio::api` (register it with `api::register`).
+
 ## Done when
 Every biome has music and ambience, the main actions make sounds, volume sliders work, and the
 demo shows 3D sounds placed correctly.

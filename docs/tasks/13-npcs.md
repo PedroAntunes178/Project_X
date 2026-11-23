@@ -24,5 +24,11 @@ Talkable NPCs, starting with the floor-0 greeter who frames the whole run.
 ## Windows
 - The dialogue box gets `ModalWindow` (freezes single-player, not co-op).
 
+## Module APIs (round 3)
+Messages, components and system sets that belong to one module now live in that module's
+`api.rs`; `core` keeps the shared vocabulary. Read "Module APIs" in `CLAUDE.md` and put what
+other modules need from yours in your own `api.rs`. `tests/module_boundaries.rs` checks that you
+reach other modules only through `crate::<module>::api`.
+
 ## Done when
 Both greeter paths end with a weapon and the Tower Key; other NPCs talk and perform their actions.

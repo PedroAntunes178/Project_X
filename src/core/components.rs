@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::grid::{PointId, StationKind, StationQuality};
 use super::ids::{ItemId, ModelId, RaceId};
 use super::items::WeaponStats;
+use super::rigs::MotionProfile;
 
 /// Marks a player-controlled character. Query with `With<Player>` and loop,
 /// so co-op (several players) works later without rewrites.
@@ -89,6 +90,12 @@ pub struct MoveSpeed(pub f32);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
 #[require(Transform, Visibility)]
 pub struct Model(pub ModelId);
+
+/// How a creature moves: its animation personality (bob, lean, squash, how springy it is).
+/// Whoever spawns a creature sets it from `MonsterDef::motion` or `CharacterDef::motion`; the
+/// animation module reads it. A creature without it moves with `MotionProfile::DEFAULT`.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Motion(pub MotionProfile);
 
 /// A crafting station entity (cauldron, campfire, rune desk / rune stone).
 /// Station windows can't be opened while a hostile is within `STATION_HOSTILE_RADIUS`.

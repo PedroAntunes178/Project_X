@@ -126,6 +126,7 @@ fn player_bundle(def: &CharacterDef, position: Vec3, point: PointId) -> impl Bun
             Name::new(def.name),
             Player,
             crate::core::components::Model(def.model),
+            crate::core::components::Motion(def.motion),
             Faction::Player,
             Race(def.race),
             Transform::from_translation(position),
