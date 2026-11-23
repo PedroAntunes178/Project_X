@@ -1,11 +1,166 @@
-//! Main menu with profiles, character select, HUD, pause menu with blur, leaderboard, run-over screen.
+//! Every screen around a run, the HUD and the in-run windows.
 //!
-//! Stub created in Phase 0. Task 9 fills it in: see `docs/tasks/`.
+//! | File | What |
+//! |---|---|
+//! | `menu.rs` | main menu (profiles, continue, new run, leaderboard, settings, quit), character select, run over |
+//! | `hud.rs` | floor and timer, per-player health, gold, statuses, channel bar, Q/W/E/D, quick slots, boss bar |
+//! | `toasts.rs` | short messages: level-ups, items gained, potions identified, "you can't use that" |
+//! | `pause.rs` | Esc, the pause menu and its settings / leaderboard windows |
+//! | `blur.rs` + `pause_blur.wgsl` | the blur behind the pause menu (a post-process shader) |
+//! | `inventory.rs` | the inventory / character window (I) |
+//! | `settings.rs` | settings content: move button, key rebinding, volume sliders |
+//! | `leaderboard.rs` | the leaderboard table |
+//! | `widgets.rs` | buttons, keyboard navigation, scrolling, UI sounds |
+//! | `names.rs` | pure helpers: item names (potion identification), status labels, times |
+//! | `theme.rs` | colors and small builders |
+//!
+//! ## Rules this module follows
+//! - It reads game state and *sends messages*; it never changes gameplay data directly
+//!   (except `Settings`, which belong to the player, and `RunState::character` on character
+//!   select). Profiles change through `persistence::api` requests; equipment through
+//!   `inventory::api` intents; pausing through `PauseRequested`.
+//! - Every window gets `ModalWindow` (`core` then freezes single-player).
+//! - Everything runs in `Update` (UI is visual), except the rebind capture (`PreUpdate`) and
+//!   the Esc handler (`PostUpdate`); see `api::UiSystems`.
+//! - Sounds: it sends `audio::api::PlaySound` for clicks, windows and toasts.
 
+pub mod api;
+
+mod blur;
+mod hud;
+mod inventory;
+mod leaderboard;
+mod menu;
+mod names;
+mod pause;
+mod settings;
+mod theme;
+mod toasts;
+mod widgets;
+
+#[cfg(test)]
+mod tests;
+
+use bevy::input::InputSystems;
 use bevy::prelude::*;
+
+use crate::bug_report::api::BugReportSystems;
+use crate::core::states::{AppState, PauseState};
+
+use api::UiSystems;
 
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        // Messages we read or write from other modules (registering twice is harmless).
+        crate::audio::api::register(app);
+        crate::effects::api::register(app);
+        crate::inventory::api::register(app);
+        crate::persistence::api::register(app);
+        crate::progression::api::register(app);
+
+        blur::add_blur(app);
+
+        app.add_message::<widgets::ButtonActivated>()
+            .init_resource::<widgets::NavMemory>()
+            .init_resource::<settings::Rebinding>()
+            .init_resource::<menu::MenuScreen>()
+            .init_resource::<pause::WindowStack>()
+            .add_observer(widgets::on_activate);
+
+        // Shared plumbing: buttons, navigation, settings, sounds. Any state.
+        app.add_systems(
+            Update,
+            (
+                widgets::keyboard_navigation,
+                widgets::style_buttons,
+                widgets::scroll_with_wheel,
+                widgets::click_sounds,
+                settings::handle_settings_actions,
+                settings::refresh_settings_panels,
+                settings::cancel_rebind_without_panel,
+                pause::window_sounds,
+                menu::remember_run_result,
+            )
+                .chain()
+                .in_set(UiSystems),
+        )
+        .add_systems(
+            PreUpdate,
+            settings::capture_rebind
+                .after(InputSystems)
+                .before(BugReportSystems),
+        );
+
+        // Screens around the run. Each needs a camera to draw on.
+        for state in [
+            AppState::MainMenu,
+            AppState::CharacterSelect,
+            AppState::RunOver,
+        ] {
+            app.add_systems(OnEnter(state), menu::spawn_menu_camera(state));
+        }
+        app.add_systems(OnEnter(AppState::MainMenu), menu::reset_menu_screen)
+            .add_systems(
+                OnEnter(AppState::CharacterSelect),
+                menu::spawn_character_select,
+            )
+            .add_systems(OnEnter(AppState::RunOver), menu::spawn_run_over)
+            .add_systems(
+                Update,
+                (
+                    (
+                        menu::main_menu_keys,
+                        menu::handle_menu_actions,
+                        menu::rebuild_main_menu,
+                    )
+                        .chain()
+                        .run_if(in_state(AppState::MainMenu)),
+                    menu::handle_character_select.run_if(in_state(AppState::CharacterSelect)),
+                    menu::handle_run_over.run_if(in_state(AppState::RunOver)),
+                )
+                    .after(widgets::keyboard_navigation)
+                    .in_set(UiSystems),
+            );
+
+        // In a run: HUD, toasts, windows, pause.
+        app.add_systems(
+            OnEnter(AppState::InRun),
+            (hud::spawn_hud, toasts::spawn_toast_column),
+        )
+        .add_systems(OnEnter(PauseState::Paused), pause::spawn_pause_menu)
+        .add_systems(
+            Update,
+            (
+                hud::sync_player_huds,
+                hud::update_info,
+                hud::update_health_and_gold,
+                hud::update_statuses,
+                hud::update_channel_bars,
+                hud::update_ability_slots,
+                hud::update_quick_slots,
+                hud::update_key_labels,
+                hud::update_boss_bar,
+                hud::hide_hud_when_paused,
+                toasts::spawn_toasts,
+                toasts::expire_toasts,
+                inventory::toggle_inventory,
+                inventory::refresh_inventory_windows,
+                inventory::handle_inventory_actions,
+                pause::handle_pause_actions,
+            )
+                .after(widgets::keyboard_navigation)
+                .run_if(in_state(AppState::InRun))
+                .in_set(UiSystems),
+        )
+        // The blur fades out after a run too, so it runs in every state.
+        .add_systems(Update, blur::update_blur.in_set(UiSystems))
+        .add_systems(
+            PostUpdate,
+            (pause::track_windows, pause::escape_closes_or_pauses)
+                .chain()
+                .run_if(in_state(AppState::InRun)),
+        );
+    }
 }
