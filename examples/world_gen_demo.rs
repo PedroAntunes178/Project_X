@@ -29,9 +29,9 @@ use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use project_x::content::BaseContentPlugin;
 use project_x::core::CorePlugin;
-use project_x::core::biomes::{Barrier, BiomeDef, LayoutRules};
+use project_x::core::biomes::{Barrier, BiomeDef, Habitat, LayoutRules};
 use project_x::core::grid::{FloorGrid, SpawnKind, StationQuality, Terrain};
-use project_x::core::ids::BiomeId;
+use project_x::core::ids::{BiomeId, MonsterId};
 use project_x::core::items::KeyKind;
 use project_x::core::monsters::{MonsterDef, MonsterRank};
 use project_x::core::registry::{RegisterContent, Registry};
@@ -77,9 +77,36 @@ fn main() {
     app.run();
 }
 
-/// Biomes with the barriers the base game doesn't use yet. No monsters live there, so their
-/// floors only show the layout.
+/// Where the demo monster lives: both demo biomes, from floor 1.
+const DEMO_HABITATS: &[Habitat] = &[
+    Habitat {
+        biome: BiomeId("demo_peaks"),
+        from_depth: 1,
+        weight: 1,
+    },
+    Habitat {
+        biome: BiomeId("demo_rift"),
+        from_depth: 1,
+        weight: 1,
+    },
+];
+
+/// Biomes with the barriers the base game doesn't use yet, plus one monster living there (a copy
+/// of a base-game monster): content validation wants every biome to have monsters.
 fn add_demo_biomes(app: &mut App) {
+    let monster = app
+        .world()
+        .resource::<Registry<MonsterDef>>()
+        .iter()
+        .find(|m| m.rank == MonsterRank::Normal)
+        .cloned();
+    if let Some(monster) = monster {
+        app.register_content(MonsterDef {
+            id: MonsterId("demo_wanderer"),
+            habitats: DEMO_HABITATS,
+            ..monster
+        });
+    }
     let peaks = LayoutRules {
         height_levels: (3, 5),
         ..LayoutRules::DEFAULT
@@ -119,6 +146,7 @@ fn add_demo_biomes(app: &mut App) {
             terrain_style: "ruins",
             music: None,
             ambience: None,
+            ground_footstep: None,
             arena_only: false,
         });
     }

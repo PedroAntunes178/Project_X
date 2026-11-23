@@ -7,6 +7,7 @@
 use bevy::prelude::*;
 
 use crate::audio::api::PlaySound;
+use crate::content::sounds::UI_TOAST;
 use crate::core::components::Player;
 use crate::core::items::ItemDef;
 use crate::core::messages::ItemGained;
@@ -18,7 +19,7 @@ use crate::progression::api::SkillLeveledUp;
 
 use super::names::{item_display_name, refusal_text, skill_name};
 use super::theme;
-use super::widgets::{SOUND_TOAST, ui_sound};
+use super::widgets::ui_sound;
 
 /// How long a toast stays (real seconds), and when it starts fading.
 const TOAST_SECS: f64 = 3.5;
@@ -126,7 +127,7 @@ pub fn spawn_toasts(
         return;
     };
     if chime {
-        sounds.write(ui_sound(SOUND_TOAST));
+        sounds.write(ui_sound(UI_TOAST));
     }
 
     // Keep at most `MAX_TOASTS`: drop the oldest (first children) to make room.

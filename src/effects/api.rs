@@ -110,6 +110,15 @@ pub struct ChannelInterrupted {
     pub item: ItemId,
 }
 
+/// A thrown potion landed and broke at `position` (whether or not it hit anyone). Sent by
+/// `effects`; audio plays the shatter.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PotionShattered {
+    pub thrower: Entity,
+    pub item: ItemId,
+    pub position: Vec3,
+}
+
 /// Registers this module's messages. The module's own plugin calls it; a plugin that reads or
 /// writes one of these messages calls it too, so it also works in tests and demos without this
 /// module (registering twice is harmless: Bevy skips messages it already knows).
@@ -120,4 +129,5 @@ pub fn register(app: &mut App) {
     app.add_message::<PotionIdentified>();
     app.add_message::<ItemUseRefused>();
     app.add_message::<ChannelInterrupted>();
+    app.add_message::<PotionShattered>();
 }

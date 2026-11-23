@@ -47,21 +47,16 @@ pub mod spawn;
 
 use bevy::prelude::*;
 
-use api::{BossPhase, BossPhaseChanged, EnemySystems};
+use api::{BossPhase, BossPhaseChanged, EnemySystems, Monster};
 use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
 
 use crate::combat::api::CombatSystems;
-use crate::core::ids::MonsterId;
 use crate::core::states::{AppState, PauseState};
 use crate::player::api::MovementSystems;
 
 pub use brain::{Brain, BrainState};
 pub use loot::MonsterLedger;
-
-/// Every monster has this: which `MonsterDef` it was spawned from.
-#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Monster(pub MonsterId);
 
 /// Where a monster was spawned. Wandering stays near it, and a monster that gives up a chase
 /// walks back here.

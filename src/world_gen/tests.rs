@@ -52,6 +52,7 @@ fn content_world(extra_biomes: bool) -> App {
                 terrain_style: "test",
                 music: None,
                 ambience: None,
+                ground_footstep: None,
                 arena_only: false,
             });
         }

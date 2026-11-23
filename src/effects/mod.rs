@@ -36,7 +36,9 @@ mod visuals;
 
 use bevy::prelude::*;
 
-use api::{ChannelInterrupted, Channeling, EffectsSystems, ItemUseRefused, UseRefusal};
+use api::{
+    ChannelInterrupted, Channeling, EffectsSystems, ItemUseRefused, PotionShattered, UseRefusal,
+};
 
 use crate::core::ids::{ItemId, StatusId};
 use crate::core::states::{AppState, PauseState};
@@ -99,7 +101,6 @@ impl Plugin for EffectsPlugin {
                 (
                     statuses::add_status_components,
                     consumables::use_items,
-                    consumables::coat_weapons,
                     consumables::throw_items,
                     consumables::fly_thrown_potions,
                     consumables::interrupt_channels,
@@ -120,6 +121,8 @@ impl Plugin for EffectsPlugin {
             .add_systems(
                 Update,
                 (
+                    // Coating takes no time (like equipping): it works while a window is open.
+                    consumables::coat_weapons,
                     statuses::record_identified_potions,
                     visuals::sync_status_indicators,
                     visuals::fade_splashes,

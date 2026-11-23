@@ -5,8 +5,8 @@
 use bevy::prelude::*;
 
 use super::sounds::{
-    AMBIENCE_FROST_CAVERNS, AMBIENCE_VERDANT_RUINS, MUSIC_FROST_CAVERNS, MUSIC_TOWER_ARENA,
-    MUSIC_VERDANT_RUINS,
+    AMBIENCE_FROST_CAVERNS, AMBIENCE_VERDANT_RUINS, FOOTSTEP_GRASS, FOOTSTEP_SNOW,
+    MUSIC_FROST_CAVERNS, MUSIC_TOWER_ARENA, MUSIC_VERDANT_RUINS,
 };
 use crate::core::biomes::{Barrier, BiomeDef, LayoutRules};
 use crate::core::ids::{BiomeId, ModelId};
@@ -53,6 +53,7 @@ pub fn register(app: &mut App) {
         terrain_style: "ruins",
         music: Some(MUSIC_VERDANT_RUINS),
         ambience: Some(AMBIENCE_VERDANT_RUINS),
+        ground_footstep: Some(FOOTSTEP_GRASS),
         arena_only: false,
     })
     .register_content(BiomeDef {
@@ -84,6 +85,7 @@ pub fn register(app: &mut App) {
         terrain_style: "ice_caves",
         music: Some(MUSIC_FROST_CAVERNS),
         ambience: Some(AMBIENCE_FROST_CAVERNS),
+        ground_footstep: Some(FOOTSTEP_SNOW),
         arena_only: false,
     })
     .register_content(BiomeDef {
@@ -112,6 +114,7 @@ pub fn register(app: &mut App) {
         terrain_style: "arena",
         music: Some(MUSIC_TOWER_ARENA),
         ambience: None,
+        ground_footstep: None,
         arena_only: true,
     })
     .register_content(ModelDef {

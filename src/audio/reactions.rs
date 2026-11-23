@@ -26,11 +26,12 @@ use crate::animation::api::FootPlanted;
 use crate::chests::api::Opened;
 use crate::combat::api::AbilityCast;
 use crate::content::sounds::{
-    ABILITY_LEARNED, CHEST_OPEN, COINS, LEVEL_UP, PICKUP, POTION_IDENTIFIED, SPELL_CAST, UI_ERROR,
+    ABILITY_LEARNED, CHEST_OPEN, COINS, LEVEL_UP, PICKUP, POTION_IDENTIFIED, POTION_SHATTER,
+    SPELL_CAST, UI_ERROR,
 };
-use crate::core::audio::MonsterSounds;
-use crate::core::components::{Health, Model, Player, Weapon};
-use crate::core::ids::{ItemId, ModelId};
+use crate::core::biomes::BiomeDef;
+use crate::core::components::{Health, Player, Weapon};
+use crate::core::ids::ItemId;
 use crate::core::items::ItemDef;
 use crate::core::messages::{
     AttackStarted, DamageDealt, EntityDied, FloorGenerated, GoldGained, ItemConsumed, ItemGained,
@@ -38,7 +39,8 @@ use crate::core::messages::{
 use crate::core::monsters::MonsterDef;
 use crate::core::registry::Registry;
 use crate::core::states::RunState;
-use crate::effects::api::{ItemUseRefused, PotionIdentified, ThrowItemIntent};
+use crate::effects::api::{ItemUseRefused, PotionIdentified, PotionShattered, ThrowItemIntent};
+use crate::enemies::api::Monster;
 use crate::progression::api::SkillLeveledUp;
 use crate::runes::api::AbilityLearned;
 
@@ -51,28 +53,22 @@ use crate::runes::api::AbilityLearned;
 #[derive(Resource, Debug, Default)]
 pub struct Voices(pub HashMap<Entity, Voice>);
 
-/// The monster sounds of a model, from the monster definitions (monsters have no public
-/// component naming their `MonsterId`, but each has the `Model` of its definition).
-fn monster_sounds(monsters: &Registry<MonsterDef>, model: ModelId) -> Option<MonsterSounds> {
-    monsters.iter().find(|m| m.model == model).map(|m| m.sounds)
-}
-
 /// Creatures (anything with `Health`) that appeared, or became a player, since last frame.
 type NewCreatures = (With<Health>, Or<(Added<Health>, Added<Player>)>);
 
 /// Remembers the voice of every creature (anything with `Health`) that appears.
 pub fn learn_voices(
     monsters: Res<Registry<MonsterDef>>,
-    new: Query<(Entity, Option<&Model>, Has<Player>), NewCreatures>,
+    new: Query<(Entity, Option<&Monster>, Has<Player>), NewCreatures>,
     mut voices: ResMut<Voices>,
 ) {
-    for (entity, model, is_player) in &new {
+    for (entity, monster, is_player) in &new {
         let voice = if is_player {
             Voice::Player
         } else {
-            model
-                .and_then(|m| monster_sounds(&monsters, m.0))
-                .map_or(Voice::Creature, Voice::Monster)
+            monster
+                .and_then(|m| monsters.get(m.0))
+                .map_or(Voice::Creature, |def| Voice::Monster(def.sounds))
         };
         voices.0.insert(entity, voice);
     }
@@ -93,15 +89,18 @@ pub fn forget_vanished_voices(
 pub fn footsteps(
     mut steps: MessageReader<FootPlanted>,
     run: Option<Res<RunState>>,
+    biomes: Res<Registry<BiomeDef>>,
     mut sounds: MessageWriter<PlaySound>,
 ) {
-    let biome = run
+    let ground = run
         .as_ref()
         .and_then(|run| run.plan.floor(run.depth))
-        .and_then(|floor| floor.biome);
+        .and_then(|floor| floor.biome)
+        .and_then(|biome| biomes.get(biome))
+        .and_then(|def| def.ground_footstep);
     for step in steps.read() {
         sounds.write(PlaySound {
-            sound: rules::footstep_for(step.terrain, biome),
+            sound: rules::footstep_for(step.terrain, ground),
             at: Some(step.position),
         });
     }
@@ -150,10 +149,9 @@ pub fn combat_sounds(
                 .find(|d| d.entity == hit.target)
                 .map(|d| d.position)
         });
-        sounds.write(PlaySound {
-            sound: rules::hit_sound(hit.kind),
-            at,
-        });
+        if let Some(sound) = rules::hit_sound(hit.kind) {
+            sounds.write(PlaySound { sound, at });
+        }
         if let Some(hurt) = rules::hurt_sound(voice_of(&voices, hit.target), hit.kind) {
             sounds.write(PlaySound { sound: hurt, at });
         }
@@ -233,6 +231,19 @@ pub fn item_sounds(
                 at: position_of(used.entity),
             });
         }
+    }
+}
+
+/// A thrown potion broke where it landed.
+pub fn shatter_sounds(
+    mut shattered: MessageReader<PotionShattered>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    for potion in shattered.read() {
+        sounds.write(PlaySound {
+            sound: POTION_SHATTER,
+            at: Some(potion.position),
+        });
     }
 }
 

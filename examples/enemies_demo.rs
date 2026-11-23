@@ -49,7 +49,8 @@ use project_x::core::messages::{
 use project_x::core::registry::Registry;
 use project_x::core::states::{AppState, RunState};
 use project_x::core::tower::FloorKind;
-use project_x::enemies::{BossSlot, EnemiesPlugin, Monster, api::BossPhase};
+use project_x::enemies::api::{BossPhase, Monster};
+use project_x::enemies::{BossSlot, EnemiesPlugin};
 use project_x::inventory::InventoryPlugin;
 use project_x::player::{BaseMaxHealth, PlayerPlugin, api::PlayerInputSystems};
 use project_x::progression::ProgressionPlugin;

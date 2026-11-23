@@ -35,6 +35,9 @@ pub struct BiomeDef {
     /// Music loop and ambient loop played on this biome's floors (see `core::audio`).
     pub music: Option<SoundId>,
     pub ambience: Option<SoundId>,
+    /// What plain ground sounds like underfoot (grass, snow...). Water, bridges and other special
+    /// terrain have their own footsteps whatever the biome. `None`: generic ground steps.
+    pub ground_footstep: Option<SoundId>,
     /// Only used as the neutral arena for bosses with no fitting biome; never picked otherwise.
     pub arena_only: bool,
 }

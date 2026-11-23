@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bevy::time::TimeUpdateStrategy;
 
-use super::api::ReturnBlocked;
+use super::api::{PotionShattered, ReturnBlocked};
 use super::*;
 use crate::content::BaseContentPlugin;
 use crate::content::items::{
@@ -35,8 +35,9 @@ fn collect<M: Message + Clone>(mut reader: MessageReader<M>, mut log: ResMut<Log
 }
 
 fn log_messages<M: Message + Clone>(app: &mut App) {
+    // `Last`: after everything else in the frame, so messages written in `Update` are seen too.
     app.insert_resource(Log::<M>(Vec::new()))
-        .add_systems(Update, collect::<M>);
+        .add_systems(Last, collect::<M>);
 }
 
 fn logged<M: Message + Clone>(app: &App) -> &[M] {
@@ -65,6 +66,7 @@ fn test_app() -> App {
     log_messages::<TravelRequested>(&mut app);
     log_messages::<ItemUseRefused>(&mut app);
     log_messages::<ChannelInterrupted>(&mut app);
+    log_messages::<PotionShattered>(&mut app);
     app.update();
     app
 }
@@ -345,10 +347,18 @@ fn thrown_freezing_potion_freezes_everything_in_the_splash() {
     assert_eq!(logged::<ItemConsumed>(&app).len(), 1, "used up when thrown");
     assert!(!statuses(&app, near).has(FROZEN), "still flying");
 
+    assert!(logged::<PotionShattered>(&app).is_empty(), "not broken yet");
+
     run(&mut app, TICKS_PER_SEC);
     assert!(statuses(&app, near).has(FROZEN));
     assert!(statuses(&app, also_near).has(FROZEN));
     assert!(!statuses(&app, far).has(FROZEN));
+    let shattered = logged::<PotionShattered>(&app);
+    assert_eq!(shattered.len(), 1, "one bottle, one shatter");
+    assert!(
+        shattered[0].position.distance(Vec3::new(3.0, 0.0, 0.0)) < 0.5,
+        "where it landed (the aim spreads a little)"
+    );
     assert!(
         !statuses(&app, npc).has(FROZEN),
         "neutral NPCs are left alone"
@@ -405,6 +415,27 @@ fn strength_potion_boosts_effective_strength_until_it_wears_off() {
 
     run(&mut app, 61 * TICKS_PER_SEC);
     assert_eq!(strength(&app), 10.0);
+}
+
+#[test]
+fn coating_works_while_a_window_freezes_the_game() {
+    let mut app = test_app();
+    let fighter = spawn(&mut app, (Health::new(100.0), bag(&[(SPOILED_BREW, 1)])));
+    // What an open window does in single-player (core sets it from `ModalWindow`).
+    app.world_mut()
+        .resource_mut::<NextState<PauseState>>()
+        .set(PauseState::Frozen);
+    run(&mut app, 1);
+    send(
+        &mut app,
+        CoatWeaponIntent {
+            user: fighter,
+            item: SPOILED_BREW,
+        },
+    );
+    app.update(); // one frame, no gameplay tick: the game is frozen
+    assert!(statuses(&app, fighter).has(POISONED_BLADE));
+    assert_eq!(logged::<ItemConsumed>(&app).len(), 1);
 }
 
 #[test]

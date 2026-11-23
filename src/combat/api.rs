@@ -8,6 +8,7 @@ use bevy::prelude::*;
 use crate::core::ids::AbilityId;
 use crate::core::messages::AbilitySlot;
 
+pub use super::abilities::{SlotAvailability, slot_availability};
 pub use super::rules::can_hurt;
 
 /// Every combat system runs in this set (in `FixedUpdate`), so other modules can order

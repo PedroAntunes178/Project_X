@@ -1,9 +1,16 @@
-//! The enemies module's public face: boss phases (for the boss bar, music and roars) and its
-//! system set.
+//! The enemies module's public face: which monster an entity is, boss phases (for the boss bar,
+//! music and roars) and its system set.
 //!
 //! Other modules may use only what this file exposes (see `CLAUDE.md`, "Module APIs").
 
 use bevy::prelude::*;
+
+use crate::core::ids::MonsterId;
+
+/// Every monster has this: which `MonsterDef` it was spawned from. Other modules use it to look
+/// up the definition (its sounds, its name...).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Monster(pub MonsterId);
 
 /// The enemy AI systems (in `FixedUpdate`). They run before movement and combat, so intents
 /// written this tick are acted on this tick.

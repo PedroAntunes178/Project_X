@@ -5,9 +5,9 @@
 //! `assets/audio/LICENSES.md`). To use real recordings, drop `.ogg` files into `assets/audio/`
 //! and change the paths below: nothing else changes.
 //!
-//! The tables at the bottom (`FOOTSTEPS_BY_TERRAIN`, `GROUND_STEPS_BY_BIOME`, `STATION_LOOPS`)
-//! tell the `audio` module which sound goes with which terrain, biome or station, so its code
-//! never lists content itself.
+//! The tables at the bottom (`FOOTSTEPS_BY_TERRAIN`, `STATION_LOOPS`) tell the `audio` module
+//! which sound goes with which terrain or station, so its code never lists content itself. Each
+//! biome names its own music, ambience and ground footstep (`BiomeDef`, in `content/biomes.rs`).
 //!
 //! ## Sounds for the UI (task 9)
 //! The UI sends `audio::api::PlaySound { sound, at: None }` with:
@@ -21,10 +21,9 @@
 
 use bevy::prelude::*;
 
-use super::biomes::{FROST_CAVERNS, VERDANT_RUINS};
 use crate::core::audio::{SoundCategory, SoundDef};
 use crate::core::grid::{StationKind, Terrain};
-use crate::core::ids::{BiomeId, SoundId};
+use crate::core::ids::SoundId;
 use crate::core::registry::RegisterContent;
 
 // ---------------------------------------------------------------- music
@@ -118,17 +117,11 @@ pub const UI_TOAST: SoundId = SoundId("ui_toast");
 // ---------------------------------------------------------------- tables for the audio module
 
 /// Footstep per terrain kind. Terrain not listed (plain ground, ramps, stairs) uses the biome's
-/// ground sound (`GROUND_STEPS_BY_BIOME`), else `FOOTSTEP_GROUND`.
+/// ground sound (`BiomeDef::ground_footstep`), else `FOOTSTEP_GROUND`.
 pub const FOOTSTEPS_BY_TERRAIN: &[(Terrain, SoundId)] = &[
     (Terrain::ShallowLiquid, FOOTSTEP_SPLASH),
     (Terrain::Liquid, FOOTSTEP_SPLASH),
     (Terrain::Bridge, FOOTSTEP_WOOD),
-];
-
-/// What plain ground sounds like in each biome.
-pub const GROUND_STEPS_BY_BIOME: &[(BiomeId, SoundId)] = &[
-    (VERDANT_RUINS, FOOTSTEP_GRASS),
-    (FROST_CAVERNS, FOOTSTEP_SNOW),
 ];
 
 /// The loop a crafting station plays near the listener.

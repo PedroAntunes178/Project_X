@@ -10,7 +10,6 @@ use rand::SeedableRng;
 
 use super::listener::{AudioListener, EAR_HEIGHT, listener_position};
 use super::music::MusicDirector;
-use super::pcm::{WavError, parse_wav};
 use super::playback::{Fade, PlayingSound};
 use super::rules::*;
 use super::*;
@@ -245,24 +244,27 @@ fn music_follows_the_game_state() {
 
 #[test]
 fn footsteps_depend_on_terrain_then_biome() {
+    let app = content();
+    let biomes = app.world().resource::<Registry<BiomeDef>>();
+    let ground = |biome| biomes.get(biome).and_then(|def| def.ground_footstep);
     assert_eq!(
-        footstep_for(Terrain::ShallowLiquid, Some(VERDANT_RUINS)),
+        footstep_for(Terrain::ShallowLiquid, ground(VERDANT_RUINS)),
         FOOTSTEP_SPLASH
     );
     assert_eq!(
-        footstep_for(Terrain::Bridge, Some(FROST_CAVERNS)),
+        footstep_for(Terrain::Bridge, ground(FROST_CAVERNS)),
         FOOTSTEP_WOOD
     );
     assert_eq!(
-        footstep_for(Terrain::Ground, Some(VERDANT_RUINS)),
+        footstep_for(Terrain::Ground, ground(VERDANT_RUINS)),
         FOOTSTEP_GRASS
     );
     assert_eq!(
-        footstep_for(Terrain::Ramp, Some(FROST_CAVERNS)),
+        footstep_for(Terrain::Ramp, ground(FROST_CAVERNS)),
         FOOTSTEP_SNOW
     );
     assert_eq!(
-        footstep_for(Terrain::Ground, Some(TOWER_ARENA)),
+        footstep_for(Terrain::Ground, ground(TOWER_ARENA)),
         FOOTSTEP_GROUND
     );
     assert_eq!(footstep_for(Terrain::StairsDown, None), FOOTSTEP_GROUND);
@@ -290,10 +292,10 @@ fn each_fact_maps_to_its_sound() {
         MONSTER_ATTACK
     );
 
-    assert_eq!(hit_sound(DamageKind::Attack), HIT_MELEE);
-    assert_eq!(hit_sound(DamageKind::Ability), HIT_SPELL);
-    assert_eq!(hit_sound(DamageKind::Thrown), POTION_SHATTER);
-    assert_eq!(hit_sound(DamageKind::Status), DAMAGE_TICK);
+    assert_eq!(hit_sound(DamageKind::Attack), Some(HIT_MELEE));
+    assert_eq!(hit_sound(DamageKind::Ability), Some(HIT_SPELL));
+    assert_eq!(hit_sound(DamageKind::Thrown), None, "the shatter covers it");
+    assert_eq!(hit_sound(DamageKind::Status), Some(DAMAGE_TICK));
 
     assert_eq!(
         hurt_sound(Voice::Player, DamageKind::Attack),
@@ -361,76 +363,7 @@ fn the_listener_stands_on_the_living_players() {
     assert_eq!(listener_position(&[Vec3::NAN], &[]), None);
 }
 
-// ---------------------------------------------------------------- WAV files
-
-/// A minimal WAV file: header, `fmt `, an odd-sized chunk to skip, then `data`.
-fn wav_bytes(format: u16, bits: u16, channels: u16, rate: u32, data: &[u8]) -> Vec<u8> {
-    let mut fmt = Vec::new();
-    fmt.extend(format.to_le_bytes());
-    fmt.extend(channels.to_le_bytes());
-    fmt.extend(rate.to_le_bytes());
-    fmt.extend((rate * channels as u32 * bits as u32 / 8).to_le_bytes());
-    fmt.extend((channels * bits / 8).to_le_bytes());
-    fmt.extend(bits.to_le_bytes());
-
-    let mut body = b"WAVE".to_vec();
-    for (name, chunk) in [(b"fmt ", &fmt[..]), (b"LIST", &b"odd"[..]), (b"data", data)] {
-        body.extend(name);
-        body.extend((chunk.len() as u32).to_le_bytes());
-        body.extend(chunk);
-        if chunk.len() % 2 == 1 {
-            body.push(0);
-        }
-    }
-    let mut file = b"RIFF".to_vec();
-    file.extend((body.len() as u32).to_le_bytes());
-    file.extend(body);
-    file
-}
-
-#[test]
-fn wav_files_decode_to_samples() {
-    let data: Vec<u8> = [0i16, 16384, -32768, 32767]
-        .iter()
-        .flat_map(|s| s.to_le_bytes())
-        .collect();
-    let sound = parse_wav(&wav_bytes(1, 16, 1, 22050, &data)).unwrap();
-    assert_eq!(sound.sample_rate, 22050);
-    assert_eq!(sound.channels, 1);
-    assert_eq!(&sound.samples[..3], &[0.0, 0.5, -1.0]);
-    assert!(sound.samples[3] > 0.999);
-
-    // 8-bit is unsigned (128 = silence); stereo frames halve the duration.
-    let sound = parse_wav(&wav_bytes(1, 8, 2, 4, &[128, 0, 255, 128])).unwrap();
-    assert_eq!(sound.samples[0], 0.0);
-    assert_eq!(sound.samples[1], -1.0);
-    assert_eq!(sound.duration(), Duration::from_millis(500));
-
-    let floats: Vec<u8> = [0.25f32, -0.5]
-        .iter()
-        .flat_map(|s| s.to_le_bytes())
-        .collect();
-    let sound = parse_wav(&wav_bytes(3, 32, 1, 8000, &floats)).unwrap();
-    assert_eq!(&sound.samples[..], &[0.25, -0.5]);
-}
-
-#[test]
-fn broken_wav_files_are_errors_not_crashes() {
-    assert!(matches!(parse_wav(b""), Err(WavError::Malformed(_))));
-    assert!(matches!(
-        parse_wav(b"OggS not a wav"),
-        Err(WavError::Malformed(_))
-    ));
-    assert!(matches!(
-        parse_wav(&wav_bytes(1, 24, 1, 8000, &[0; 6])),
-        Err(WavError::Unsupported { bits: 24, .. })
-    ));
-    // Cut off in the middle of the header.
-    let whole = wav_bytes(1, 16, 1, 8000, &[0; 8]);
-    for len in [12, 20, 30] {
-        assert!(parse_wav(&whole[..len]).is_err(), "{len} bytes");
-    }
-}
+// ---------------------------------------------------------------- sound files
 
 #[test]
 fn every_sound_file_exists_and_decodes() {
@@ -443,8 +376,12 @@ fn every_sound_file_exists_and_decodes() {
         for path in def.files {
             let bytes = std::fs::read(format!("assets/{path}"))
                 .unwrap_or_else(|e| panic!("{}: {path}: {e}", def.id));
-            let sound = parse_wav(&bytes).unwrap_or_else(|e| panic!("{path}: {e}"));
-            assert!(sound.duration() > Duration::ZERO, "{path} is empty");
+            // Decode it the way Bevy will when it plays it (this panics on a broken file).
+            let source = bevy::audio::AudioSource {
+                bytes: bytes.into(),
+            };
+            let samples = bevy::audio::Decodable::decoder(&source).count();
+            assert!(samples > 0, "{path} is empty");
             files += 1;
         }
     }
@@ -458,7 +395,6 @@ fn sound_tables_and_ui_sounds_are_consistent() {
     let tables = FOOTSTEPS_BY_TERRAIN
         .iter()
         .map(|(_, s)| *s)
-        .chain(GROUND_STEPS_BY_BIOME.iter().map(|(_, s)| *s))
         .chain(STATION_LOOPS.iter().map(|(_, s)| *s));
     for sound in tables {
         assert!(sounds.contains(sound), "table names unknown sound {sound}");
@@ -666,7 +602,7 @@ fn footsteps_and_deaths_react_to_gameplay_messages() {
         .world_mut()
         .spawn((
             Health::new(10.0),
-            Model(monster.model),
+            crate::enemies::api::Monster(monster.id),
             Transform::default(),
         ))
         .id();
@@ -708,6 +644,16 @@ fn thrown_potions_whoosh_and_drunk_ones_glug() {
     app.update();
     assert_eq!(count(&mut app, POTION_THROW), 1);
     assert_eq!(count(&mut app, POTION_DRINK), 1);
+
+    // It breaks where it lands, once, however many creatures it splashes.
+    app.world_mut()
+        .write_message(crate::effects::api::PotionShattered {
+            thrower,
+            item: HEALING_POTION,
+            position: Vec3::X,
+        });
+    app.update();
+    assert_eq!(count(&mut app, POTION_SHATTER), 1);
 }
 
 /// Puts the app in a run on a floor of `kind` (and `biome`) and announces it.
@@ -920,7 +866,7 @@ fn playing_sounds_never_changes_a_floor_layout() {
 }
 
 #[test]
-fn model_ids_without_monsters_are_plain_creatures() {
+fn creatures_that_are_not_monsters_use_plain_sounds() {
     let mut app = audio_app();
     let entity = app
         .world_mut()

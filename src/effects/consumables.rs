@@ -14,7 +14,8 @@ use rand::RngExt;
 use super::apply::EffectApplier;
 use super::rules;
 use super::{
-    ChannelInterrupted, Channeling, ItemUseRefused, PotionSplash, ThrownPotion, UseRefusal,
+    ChannelInterrupted, Channeling, ItemUseRefused, PotionShattered, PotionSplash, ThrownPotion,
+    UseRefusal,
 };
 use crate::content::items::POTION_SPLASH_MODEL;
 use crate::core::components::{Faction, Level, Model};
@@ -26,7 +27,7 @@ use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::AppState;
 use crate::core::stats::{Stat, Stats};
-use crate::core::status::{Effect, StatusDef, StatusEffects};
+use crate::core::status::{ActiveStatus, Effect, StatusDef, StatusEffects};
 use crate::effects::api::{CoatWeaponIntent, ThrowItemIntent, UseItemIntent};
 use crate::progression::api::{aim_spread_degrees, throw_range_multiplier};
 
@@ -171,13 +172,17 @@ pub(super) fn use_items(
     }
 }
 
-/// `CoatWeaponIntent`: the potion's `coating` effects go on the user (e.g. Poisoned Blade with
-/// 5 charges). Coating also identifies the potion: you see what your blade now does.
+/// `CoatWeaponIntent`: the potion's `coating` statuses (e.g. Poisoned Blade) go on the user.
+///
+/// Coating takes no time, like equipping, so it is bookkeeping: it runs in `Update` and works
+/// while the inventory window freezes the game in single-player. That is also why the statuses
+/// are added to `StatusEffects` right here instead of through `ApplyStatus`: that message is
+/// read on the gameplay clock, which is stopped while the game is frozen.
 pub(super) fn coat_weapons(
     mut intents: MessageReader<CoatWeaponIntent>,
     items: Res<Registry<ItemDef>>,
     status_defs: Res<Registry<StatusDef>>,
-    users: Users,
+    mut users: Query<(&Inventory, Option<&mut StatusEffects>, Has<Channeling>)>,
     mut applier: EffectApplier,
     mut consumed: MessageWriter<ItemConsumed>,
     mut refused: MessageWriter<ItemUseRefused>,
@@ -185,15 +190,22 @@ pub(super) fn coat_weapons(
     let mut reserved = Reserved::default();
     for intent in intents.read() {
         let (user, item) = (intent.user, intent.item);
-        let Ok((inventory, statuses, channeling)) = users.get(user) else {
+        let Ok((inventory, mut statuses, channeling)) = users.get_mut(user) else {
             continue;
         };
-        let coating = check_usable(&items, &status_defs, inventory, statuses, channeling, item)
-            .and_then(|def| match &def.kind {
-                ItemKind::Potion(potion) if !potion.coating.is_empty() => Ok(potion.coating),
-                ItemKind::Potion(_) => Err(UseRefusal::NoCoating),
-                _ => Err(UseRefusal::WrongKind),
-            });
+        let coating = check_usable(
+            &items,
+            &status_defs,
+            inventory,
+            statuses.as_deref(),
+            channeling,
+            item,
+        )
+        .and_then(|def| match &def.kind {
+            ItemKind::Potion(potion) if !potion.coating.is_empty() => Ok(potion.coating),
+            ItemKind::Potion(_) => Err(UseRefusal::NoCoating),
+            _ => Err(UseRefusal::WrongKind),
+        });
         let coating = match coating {
             Ok(coating) => coating,
             Err(reason) => {
@@ -205,7 +217,29 @@ pub(super) fn coat_weapons(
             refuse(&mut refused, user, item, UseRefusal::NotCarried);
             continue;
         }
-        applier.apply(user, coating, Some(user), DamageKind::Status);
+        for effect in coating {
+            match (*effect, statuses.as_deref_mut()) {
+                (
+                    Effect::ApplyStatus {
+                        status,
+                        seconds,
+                        potency,
+                        charges,
+                    },
+                    Some(statuses),
+                ) if status_defs.contains(status) => rules::add_or_refresh(
+                    statuses,
+                    ActiveStatus {
+                        status,
+                        remaining_secs: seconds,
+                        potency,
+                        charges,
+                    },
+                ),
+                // Anything else (or a user without `StatusEffects` yet) takes the usual way.
+                (effect, _) => applier.apply(user, &[effect], Some(user), DamageKind::Status),
+            }
+        }
         applier.identify(item);
         consumed.write(ItemConsumed { entity: user, item });
     }
@@ -325,6 +359,7 @@ pub(super) fn fly_thrown_potions(
     levels: Query<Option<&Level>, With<Stats>>,
     mut applier: EffectApplier,
     mut xp: MessageWriter<StatXpGained>,
+    mut shattered: MessageWriter<PotionShattered>,
 ) {
     for (entity, mut potion, mut transform) in &mut potions {
         potion.elapsed_secs += time.delta_secs();
@@ -336,6 +371,11 @@ pub(super) fn fly_thrown_potions(
 
         // Landed. The bottle disappears; the splash takes its place.
         commands.entity(entity).despawn();
+        shattered.write(PotionShattered {
+            thrower: potion.thrower,
+            item: potion.item,
+            position: potion.end,
+        });
         let Some(ItemKind::Potion(info)) = items.get(potion.item).map(|def| &def.kind) else {
             continue;
         };

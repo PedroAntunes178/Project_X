@@ -27,6 +27,7 @@ use crate::core::CorePlugin;
 use crate::core::components::{Faction, Health, Level, MoveSpeed, Player, Weapon};
 use crate::core::difficulty::monster_stat_scale;
 use crate::core::grid::{FloorGrid, PointId, Spawn, SpawnKind, Terrain};
+use crate::core::ids::MonsterId;
 use crate::core::messages::{
     DamageKind, DamageRequested, EntityDied, FloorGenerated, GoldGained, ItemGained,
 };

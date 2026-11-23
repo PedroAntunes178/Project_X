@@ -6,15 +6,15 @@ use bevy::prelude::*;
 use rand::{Rng, RngExt};
 
 use crate::content::sounds::{
-    AMBIENCE_TOWER_WIND, DAMAGE_TICK, FOOD_EAT, FOOTSTEP_GROUND, FOOTSTEPS_BY_TERRAIN,
-    GROUND_STEPS_BY_BIOME, HIT_MELEE, HIT_SPELL, MONSTER_ATTACK, MONSTER_DEATH, MUSIC_BOSS_FURY,
-    MUSIC_CITY, MUSIC_HUB, MUSIC_TOWER_ARENA, PLAYER_DEATH, PLAYER_HURT, POTION_DRINK,
-    POTION_SHATTER, POTION_THROW, STAFF_ATTACK, STATION_LOOPS, SWING, TOOL_USE,
+    AMBIENCE_TOWER_WIND, DAMAGE_TICK, FOOD_EAT, FOOTSTEP_GROUND, FOOTSTEPS_BY_TERRAIN, HIT_MELEE,
+    HIT_SPELL, MONSTER_ATTACK, MONSTER_DEATH, MUSIC_BOSS_FURY, MUSIC_CITY, MUSIC_HUB,
+    MUSIC_TOWER_ARENA, PLAYER_DEATH, PLAYER_HURT, POTION_DRINK, POTION_THROW, STAFF_ATTACK,
+    STATION_LOOPS, SWING, TOOL_USE,
 };
 use crate::core::audio::{MonsterSounds, SoundCategory};
 use crate::core::biomes::BiomeDef;
 use crate::core::grid::{StationKind, Terrain};
-use crate::core::ids::{BiomeId, SoundId};
+use crate::core::ids::SoundId;
 use crate::core::items::{AttackStyle, ItemKind};
 use crate::core::messages::DamageKind;
 use crate::core::settings::AudioSettings;
@@ -210,14 +210,13 @@ pub enum Voice {
     Creature,
 }
 
-/// The footstep for a foot planted on `terrain` in `biome`.
-pub fn footstep_for(terrain: Terrain, biome: Option<BiomeId>) -> SoundId {
+/// The footstep for a foot planted on `terrain`, where plain ground sounds like
+/// `ground` (the biome's `BiomeDef::ground_footstep`).
+pub fn footstep_for(terrain: Terrain, ground: Option<SoundId>) -> SoundId {
     if let Some((_, sound)) = FOOTSTEPS_BY_TERRAIN.iter().find(|(t, _)| *t == terrain) {
         return *sound;
     }
-    biome
-        .and_then(|biome| GROUND_STEPS_BY_BIOME.iter().find(|(b, _)| *b == biome))
-        .map_or(FOOTSTEP_GROUND, |(_, sound)| *sound)
+    ground.unwrap_or(FOOTSTEP_GROUND)
 }
 
 /// The sound of an attack starting: a monster's own attack sound (generic growl otherwise);
@@ -232,13 +231,14 @@ pub fn attack_sound(voice: Voice, style: Option<AttackStyle>) -> SoundId {
     }
 }
 
-/// The sound of damage landing, by kind. Thrown items are potions shattering on their target.
-pub fn hit_sound(kind: DamageKind) -> SoundId {
+/// The sound of damage landing, by kind. Thrown potions have none: the shatter
+/// (`PotionShattered`) is heard once where the bottle breaks, however many it splashes.
+pub fn hit_sound(kind: DamageKind) -> Option<SoundId> {
     match kind {
-        DamageKind::Attack => HIT_MELEE,
-        DamageKind::Ability => HIT_SPELL,
-        DamageKind::Thrown => POTION_SHATTER,
-        DamageKind::Status => DAMAGE_TICK,
+        DamageKind::Attack => Some(HIT_MELEE),
+        DamageKind::Ability => Some(HIT_SPELL),
+        DamageKind::Thrown => None,
+        DamageKind::Status => Some(DAMAGE_TICK),
     }
 }
 

@@ -21,6 +21,7 @@ use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::audio::api::PlaySound;
+use crate::content::sounds::UI_CLICK;
 use crate::core::equipment::EquipSlot;
 use crate::core::ids::{CharacterId, ItemId, SoundId};
 use crate::core::input::text_field_has_focus;
@@ -29,14 +30,6 @@ use super::settings::{KeyAction, VolumeChannel};
 use super::theme;
 
 // ------------------------------------------------------------------------------ sounds
-
-// The audio module (task 20) registers these in `content/sounds.rs` as `UI_CLICK`,
-// `UI_WINDOW_OPEN`, `UI_WINDOW_CLOSE` and `UI_TOAST` (same IDs). That file isn't on this branch
-// yet: once both tasks are merged, use those constants instead of these copies.
-pub const SOUND_CLICK: SoundId = SoundId("ui_click");
-pub const SOUND_WINDOW_OPEN: SoundId = SoundId("ui_window_open");
-pub const SOUND_WINDOW_CLOSE: SoundId = SoundId("ui_window_close");
-pub const SOUND_TOAST: SoundId = SoundId("ui_toast");
 
 /// A flat (non-spatial) UI sound.
 pub fn ui_sound(sound: SoundId) -> PlaySound {
@@ -269,7 +262,7 @@ pub fn click_sounds(
     mut sounds: MessageWriter<PlaySound>,
 ) {
     for _ in activated.read() {
-        sounds.write(ui_sound(SOUND_CLICK));
+        sounds.write(ui_sound(UI_CLICK));
     }
 }
 

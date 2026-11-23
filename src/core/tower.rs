@@ -473,6 +473,7 @@ mod tests {
             terrain_style: "test",
             music: None,
             ambience: None,
+            ground_footstep: None,
             arena_only: false,
         }
     }

@@ -16,6 +16,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
 use crate::audio::api::PlaySound;
+use crate::content::sounds::{UI_WINDOW_CLOSE, UI_WINDOW_OPEN};
 use crate::core::components::ModalWindow;
 use crate::core::input::text_field_has_focus;
 use crate::core::items::ItemDef;
@@ -31,8 +32,8 @@ use super::leaderboard::{LeaderboardNames, spawn_leaderboard_table};
 use super::settings::SettingsPanel;
 use super::theme;
 use super::widgets::{
-    ButtonActivated, ButtonLook, ButtonOptions, LAYER_PAUSE, LAYER_TOP_WINDOW, NavRoot,
-    SOUND_WINDOW_CLOSE, SOUND_WINDOW_OPEN, UiAction, button, button_with, ui_sound,
+    ButtonActivated, ButtonLook, ButtonOptions, LAYER_PAUSE, LAYER_TOP_WINDOW, NavRoot, UiAction,
+    button, button_with, ui_sound,
 };
 
 /// Marks the UI's own windows and menus, to play the open/close sounds.
@@ -95,10 +96,10 @@ pub fn window_sounds(
     mut sounds: MessageWriter<PlaySound>,
 ) {
     for _ in &opened {
-        sounds.write(ui_sound(SOUND_WINDOW_OPEN));
+        sounds.write(ui_sound(UI_WINDOW_OPEN));
     }
     for _ in closed.read() {
-        sounds.write(ui_sound(SOUND_WINDOW_CLOSE));
+        sounds.write(ui_sound(UI_WINDOW_CLOSE));
     }
 }
 

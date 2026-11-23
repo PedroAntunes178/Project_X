@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = { version = "0.20.0", features = ["serialize"] }
+bevy = { version = "0.20.0", features = ["serialize", "wav"] }
 rand = "0.10"
 chacha20 = { version = "0.10", default-features = false, features = ["rng"] }
 serde = { version = "1.0.229", features = ["derive"] }

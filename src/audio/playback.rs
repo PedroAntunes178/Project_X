@@ -16,7 +16,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bevy::asset::UntypedAssetId;
 use bevy::audio::{AudioSinkPlayback, PlaybackMode, SpatialScale, Volume};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -24,7 +23,6 @@ use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
 
 use super::api::PlaySound;
-use super::pcm::PcmSound;
 use super::rules;
 use crate::core::audio::{SoundCategory, SoundDef};
 use crate::core::ids::SoundId;
@@ -46,23 +44,6 @@ impl Default for CosmeticRng {
     }
 }
 
-/// A loaded (or loading) sound file. `.wav` files use our own `PcmSound` (see `pcm.rs`);
-/// anything else (`.ogg`) goes through Bevy's own `AudioSource`.
-#[derive(Debug, Clone)]
-pub enum SoundHandle {
-    Pcm(Handle<PcmSound>),
-    Encoded(Handle<AudioSource>),
-}
-
-impl SoundHandle {
-    pub fn id(&self) -> UntypedAssetId {
-        match self {
-            SoundHandle::Pcm(h) => h.id().untyped(),
-            SoundHandle::Encoded(h) => h.id().untyped(),
-        }
-    }
-}
-
 /// Handles to every sound file, loaded once at startup and kept here.
 ///
 /// An asset handle works like a reference count: Bevy unloads an asset when its last *strong*
@@ -70,7 +51,7 @@ impl SoundHandle {
 /// is ready the moment it's needed.
 #[derive(Resource, Default)]
 pub struct SoundLibrary {
-    handles: HashMap<&'static str, SoundHandle>,
+    handles: HashMap<&'static str, Handle<AudioSource>>,
     /// Sounds already reported as silent, unknown or broken (each is logged only once).
     warned: HashSet<SoundId>,
     /// When each sound last started (real seconds), for `rules::may_start`.
@@ -79,16 +60,13 @@ pub struct SoundLibrary {
 
 impl SoundLibrary {
     /// The handle for `path`, loading it the first time.
-    pub fn handle(&mut self, path: &'static str, assets: &AssetServer) -> SoundHandle {
+    ///
+    /// Bevy decodes `.wav` (the generated placeholders) and `.ogg` files: the project enables
+    /// Bevy's `wav` feature next to its default `vorbis` (Ogg) one in `Cargo.toml`.
+    pub fn handle(&mut self, path: &'static str, assets: &AssetServer) -> Handle<AudioSource> {
         self.handles
             .entry(path)
-            .or_insert_with(|| {
-                if path.ends_with(".wav") {
-                    SoundHandle::Pcm(assets.load(path))
-                } else {
-                    SoundHandle::Encoded(assets.load(path))
-                }
-            })
+            .or_insert_with(|| assets.load(path))
             .clone()
     }
 
@@ -242,10 +220,7 @@ impl SoundSpawner<'_, '_> {
             playback,
             Transform::from_translation(at.unwrap_or_default()),
         ));
-        match handle {
-            SoundHandle::Pcm(h) => entity.insert(AudioPlayer(h)),
-            SoundHandle::Encoded(h) => entity.insert(AudioPlayer(h)),
-        };
+        entity.insert(AudioPlayer(handle));
         if let Some(fade) = fade {
             entity.insert(fade);
         }
@@ -393,8 +368,7 @@ fn mix_sink(sink: &mut impl AudioSinkPlayback, volume: Volume, paused: bool) {
 type WaitingSound = (
     Entity,
     &'static PlayingSound,
-    Option<&'static AudioPlayer<PcmSound>>,
-    Option<&'static AudioPlayer<AudioSource>>,
+    &'static AudioPlayer<AudioSource>,
 );
 
 /// Removes sounds that will never play: their file failed to load, or (one-shots) they still
@@ -408,15 +382,13 @@ pub fn drop_stuck_sounds(
     waiting: Query<WaitingSound, (Without<AudioSink>, Without<SpatialAudioSink>)>,
 ) {
     let now = time.elapsed_secs_f64();
-    for (entity, sound, pcm, encoded) in &waiting {
-        let asset = pcm
-            .map(|p| p.0.id().untyped())
-            .or_else(|| encoded.map(|e| e.0.id().untyped()));
-        let failed = asset.is_some_and(|id| assets.load_state(id).is_failed());
+    for (entity, sound, player) in &waiting {
+        let asset = player.0.id();
+        let failed = assets.load_state(asset).is_failed();
         let timed_out =
             !sound.looping && (now - sound.spawned_at) as f32 > rules::START_TIMEOUT_SECS;
         if failed {
-            let path = asset.and_then(|id| assets.get_path(id));
+            let path = assets.get_path(asset);
             library.warn_once(sound.sound, || {
                 format!(
                     "sound {}: {path:?} failed to load; skipping it",

@@ -12,17 +12,18 @@
 
 use bevy::prelude::*;
 
-use crate::core::abilities::{AbilityCooldowns, AbilityDef, AbilityKind, Inscription};
+use crate::combat::api::{SlotAvailability, slot_availability};
+use crate::core::abilities::{AbilityCooldowns, AbilityDef};
 use crate::core::biomes::BiomeDef;
 use crate::core::components::{Dead, Health, Player, Race};
 use crate::core::equipment::{ActiveGear, QUICK_SLOT_COUNT, QuickSlots};
-use crate::core::items::{Equipment, Gold, Inventory, ItemDef, ItemInstance};
+use crate::core::items::{Equipment, Gold, Inventory, ItemDef};
 use crate::core::messages::AbilitySlot;
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::skills::Skills;
 use crate::core::states::{AppState, PauseState, RunState};
-use crate::core::stats::{Stats, requirements_met_for};
+use crate::core::stats::Stats;
 use crate::core::status::{StatusDef, StatusEffects};
 use crate::effects::api::Channeling;
 use crate::enemies::api::BossPhase;
@@ -735,73 +736,47 @@ pub struct SlotInputs<'a> {
     pub cooldowns: Option<&'a AbilityCooldowns>,
 }
 
-/// Same rules as combat's `slot_availability` (an ability works if it is inscribed on an active
-/// item and its requirements are met), plus the names and cooldown fraction the HUD needs.
-///
-/// Combat's function isn't in `combat::api` yet (see the proposed changes in the task report);
-/// once it is, this should call it instead of repeating the rules.
+/// What the HUD shows for `slot`: combat's `slot_availability` (an ability works if it is
+/// inscribed on an active item and its requirements are met), plus the names and cooldown
+/// fraction the HUD needs.
 pub fn slot_view(
     slot: AbilitySlot,
     inputs: &SlotInputs,
     abilities: &Registry<AbilityDef>,
 ) -> SlotView {
-    let (item, item_active): (Option<&ItemInstance>, bool) = match slot {
-        AbilitySlot::Weapon(_) => (
-            inputs.equipment.weapon.as_ref(),
-            inputs.active_gear.is_some_and(|g| g.weapon),
-        ),
-        AbilitySlot::Armor(_) => (
-            inputs.equipment.armor.as_ref(),
-            inputs.active_gear.is_some_and(|g| g.armor),
-        ),
-    };
-    let index = match slot {
-        AbilitySlot::Weapon(i) | AbilitySlot::Armor(i) => i as usize,
-    };
-    let inscription = item
-        .and_then(|item| item.active_inscriptions.get(index).copied())
-        .unwrap_or_default();
     let name_of = |id| {
         abilities
             .get(id)
             .map_or_else(|| format!("{id}"), |d| d.name.to_string())
     };
-    let ability = match inscription {
-        Inscription::Empty => return SlotView::Empty,
-        Inscription::Cursed(curse) => return SlotView::Cursed(name_of(curse)),
-        Inscription::Ability(ability) => ability,
-    };
-    let Some(def) = abilities
-        .get(ability)
-        .filter(|d| d.kind == AbilityKind::Active)
-    else {
-        return SlotView::Empty;
-    };
-    let (no_stats, no_skills) = (Stats::default(), Skills::default());
-    let requirements_ok = requirements_met_for(
-        def.requirements,
-        inputs.stats.unwrap_or(&no_stats),
-        inputs.skills.unwrap_or(&no_skills),
+    let availability = slot_availability(
+        slot,
+        inputs.equipment,
+        inputs.active_gear,
+        inputs.stats,
+        inputs.skills,
         inputs.race.map(|r| r.0),
+        abilities,
+        inputs.cooldowns,
     );
-    let name = def.name.to_string();
-    if !item_active || !requirements_ok {
-        return SlotView::Inactive(name);
-    }
-    let remaining = inputs.cooldowns.map_or(0.0, |c| c.remaining(slot));
-    if remaining > 0.0 {
-        let fraction = if def.cooldown > 0.0 {
-            (remaining / def.cooldown).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        SlotView::CoolingDown {
-            name,
-            remaining,
-            fraction,
+    match availability {
+        SlotAvailability::Empty => SlotView::Empty,
+        SlotAvailability::Cursed(curse) => SlotView::Cursed(name_of(curse)),
+        SlotAvailability::Inactive(ability) => SlotView::Inactive(name_of(ability)),
+        SlotAvailability::Ready(ability) => SlotView::Ready(name_of(ability)),
+        SlotAvailability::CoolingDown { ability, remaining } => {
+            let cooldown = abilities.get(ability).map_or(0.0, |d| d.cooldown);
+            let fraction = if cooldown > 0.0 {
+                (remaining / cooldown).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            SlotView::CoolingDown {
+                name: name_of(ability),
+                remaining,
+                fraction,
+            }
         }
-    } else {
-        SlotView::Ready(name)
     }
 }
 
@@ -1042,8 +1017,9 @@ pub fn hide_hud_when_paused(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::abilities::AbilityFits;
+    use crate::core::abilities::{AbilityFits, AbilityKind, Inscription};
     use crate::core::ids::{AbilityId, ItemId, SkillId};
+    use crate::core::items::ItemInstance;
     use crate::core::stats::{Requirement, Stat};
 
     fn abilities() -> Registry<AbilityDef> {
