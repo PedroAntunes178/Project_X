@@ -10,7 +10,7 @@ use bevy::prelude::*;
 
 use crate::core::components::{Health, Player};
 use crate::core::items::{Equipment, Gold, Inventory};
-use crate::core::messages::{FloorGenerated, RunEnded, TravelRequested};
+use crate::core::messages::{FloorGenerated, RunEnded};
 use crate::core::monsters::CharacterDef;
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
@@ -19,6 +19,7 @@ use crate::core::skills::Skills;
 use crate::core::states::{AppState, RunState};
 use crate::core::stats::Stats;
 use crate::core::status::StatusEffects;
+use crate::world_gen::api::TravelRequested;
 
 use super::api::{
     ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Profiles, SaveProblems,

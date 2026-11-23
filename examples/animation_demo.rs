@@ -32,8 +32,10 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use project_x::animation::{AnimationPlugin, Animator, LootPop, Opened};
+use project_x::animation::api::LootPop;
+use project_x::animation::{AnimationPlugin, Animator};
 use project_x::art::ArtPlugin;
+use project_x::chests::api::Opened;
 use project_x::combat::CombatPlugin;
 use project_x::content::BaseContentPlugin;
 use project_x::content::abilities::{POWER_STRIKE, STONESKIN};
@@ -54,7 +56,7 @@ use project_x::core::grid::{FloorGrid, StationKind, StationQuality, Terrain};
 use project_x::core::ids::{ItemId, ModelId, MonsterId};
 use project_x::core::items::{Equipment, ItemInstance};
 use project_x::core::messages::{
-    AttackStarted, BossPhaseChanged, DamageKind, DamageRequested, FloorGenerated, Teleported,
+    AttackStarted, DamageKind, DamageRequested, FloorGenerated, Teleported,
 };
 use project_x::core::models::{ModelDef, PlaceholderShape};
 use project_x::core::monsters::{CharacterDef, MonsterDef};
@@ -63,6 +65,7 @@ use project_x::core::registry::Registry;
 use project_x::core::rigs::{MotionProfile, RigTemplate};
 use project_x::core::states::{AppState, RunState};
 use project_x::core::status::{ActiveStatus, StatusEffects};
+use project_x::enemies::api::BossPhaseChanged;
 use project_x::terrain::TerrainPlugin;
 
 /// The demo floor pretends to be this deep.

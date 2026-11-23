@@ -34,7 +34,7 @@ use crate::enemies::brain::{
 use crate::enemies::senses::{
     PlayerQuery, SeenPlayer, can_see, living_players, nearest_visible, position_of,
 };
-use crate::enemies::{BossPhase, BossSlot, EnemyRng, Home, Monster};
+use crate::enemies::{BossSlot, EnemyRng, Home, Monster, api::BossPhase};
 
 /// The Warden guards its arena: it notices you from far away and doesn't give up easily.
 pub const TUNING: ChaseTuning = ChaseTuning {

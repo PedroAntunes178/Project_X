@@ -40,6 +40,7 @@
 //! These types are defined here for now; they are proposed for `core` in the task-6 summary.
 
 pub mod abilities;
+pub mod api;
 mod attack;
 mod health;
 mod projectile;
@@ -47,6 +48,8 @@ pub mod rules;
 mod spells;
 
 use bevy::prelude::*;
+
+use api::CombatSystems;
 use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
 
@@ -58,15 +61,10 @@ pub use abilities::{Casting, SlotAvailability};
 // Shared with other modules (effects, runes, UI, animation), so they are defined in `core`.
 pub use crate::core::abilities::{ACTIVE_SLOT_COUNT, AbilityCooldowns, slot_index};
 pub use crate::core::components::Dead;
-pub use crate::core::messages::{AbilityCast, DamageRequested};
+pub use crate::core::messages::DamageRequested;
 pub use attack::{AttackCooldown, AttackOrder, Windup};
 pub use health::LastAttacker;
 pub use projectile::Projectile;
-
-/// Every combat system runs in this set (in `FixedUpdate`), so other modules can order
-/// against it, e.g. `.before(CombatSystems)` to apply statuses before attacks are checked.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CombatSystems;
 
 /// The random stream combat uses for crits and aim spread. Seeded from the run's `RunRng`
 /// when a run starts, so a replayed seed gets the same rolls for the same actions.
@@ -90,6 +88,7 @@ pub struct CombatPlugin;
 
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         app.init_resource::<CombatRng>()
             .add_systems(OnEnter(AppState::InRun), seed_combat_rng)
             .add_systems(

@@ -11,17 +11,17 @@ use bevy::prelude::*;
 use super::animator::{Animator, FrameInput, RigBinding, VisualRoot};
 use super::equipment::EquipmentPiece;
 use super::rig::{BindError, bind_rig};
+use crate::animation::api::FootPlanted;
 use crate::core::components::{Dead, Faction, Health, Interactable, Model, Velocity};
 use crate::core::grid::{FloorGrid, Terrain};
 use crate::core::ids::ModelId;
-use crate::core::messages::{
-    AttackStarted, BossPhaseChanged, DamageDealt, DamageKind, FootPlanted, Teleported,
-};
+use crate::core::messages::{AttackStarted, DamageDealt, DamageKind, Teleported};
 use crate::core::models::ModelDef;
 use crate::core::monsters::{CharacterDef, MonsterDef};
 use crate::core::registry::Registry;
 use crate::core::rigs::{MotionProfile, RigTemplate};
 use crate::core::status::{StatusBehavior, StatusDef, StatusEffects};
+use crate::enemies::api::BossPhaseChanged;
 
 /// How far (meters) a creature notices things to look at.
 const LOOK_RADIUS: f32 = 6.0;

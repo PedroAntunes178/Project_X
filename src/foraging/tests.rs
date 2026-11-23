@@ -134,7 +134,7 @@ fn generated_plants(biome: BiomeId, depth: u32, seed: u64) -> Vec<ItemId> {
     floor.biome = Some(biome);
     floor.boss = None;
     floor.mini_boss = None;
-    let grid = crate::world_gen::generate_floor(app.world(), &RunRng::new(seed), &plan, depth);
+    let grid = crate::world_gen::api::generate_floor(app.world(), &RunRng::new(seed), &plan, depth);
     grid.spawns
         .iter()
         .filter_map(|s| match s.kind {

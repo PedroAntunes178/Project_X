@@ -35,10 +35,7 @@ use project_x::core::ids::{ItemId, ModelId};
 use project_x::core::items::{
     Equipment, Gold, Inventory, ItemDef, ItemKind, UNIDENTIFIED_POTION_NAME,
 };
-use project_x::core::messages::{
-    CoatWeaponIntent, DamageDealt, DamageKind, EntityDied, ItemGained, PotionIdentified,
-    ThrowItemIntent, TravelRequested, UseItemIntent,
-};
+use project_x::core::messages::{DamageDealt, DamageKind, EntityDied, ItemGained};
 use project_x::core::models::{ModelDef, PlaceholderShape};
 use project_x::core::monsters::MonsterDef;
 use project_x::core::motion::facing_rotation;
@@ -49,11 +46,13 @@ use project_x::core::states::{AppState, RunState};
 use project_x::core::stats::{Stat, Stats};
 use project_x::core::status::{Effect, StatusDef, StatusEffects};
 use project_x::core::tower::FloorKind;
-use project_x::effects::{
-    ChannelInterrupted, Channeling, EffectsPlugin, ItemUseRefused, RevealFloorRequested,
-};
+use project_x::effects::EffectsPlugin;
+use project_x::effects::api::{ChannelInterrupted, Channeling, ItemUseRefused};
+use project_x::effects::api::{CoatWeaponIntent, PotionIdentified, ThrowItemIntent, UseItemIntent};
 use project_x::inventory::InventoryPlugin;
+use project_x::map::api::RevealFloorRequested;
 use project_x::progression::ProgressionPlugin;
+use project_x::world_gen::api::TravelRequested;
 
 /// Demo-only food (dishes belong to the crafting task): a long, mild regeneration.
 const TRAIL_RATION: ItemId = ItemId("demo_trail_ration");

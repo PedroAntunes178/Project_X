@@ -13,7 +13,7 @@ use std::f32::consts::TAU;
 use bevy::prelude::*;
 
 use super::brain::flat_distance;
-use crate::combat::rules::can_hurt;
+use crate::combat::api::can_hurt;
 use crate::content::monsters::{BOULDER_MODEL, DANGER_ZONE_MODEL, RUBBLE_MODEL};
 use crate::core::components::{Dead, Faction, Health, Model};
 use crate::core::grid::FloorGrid;

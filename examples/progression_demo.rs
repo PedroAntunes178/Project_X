@@ -30,13 +30,12 @@ use project_x::core::CorePlugin;
 use project_x::core::components::{Level, Player};
 use project_x::core::ids::{ItemId, SkillId};
 use project_x::core::items::{Equipment, ItemDef, ItemInstance};
-use project_x::core::messages::{
-    DamageDealt, DamageKind, EntityDied, SkillLeveledUp, SkillXpGained, StatXpGained,
-};
+use project_x::core::messages::{DamageDealt, DamageKind, EntityDied, SkillXpGained, StatXpGained};
 use project_x::core::registry::Registry;
 use project_x::core::skills::{SkillDef, Skills, xp_to_next_level};
 use project_x::core::states::AppState;
 use project_x::core::stats::{Stat, Stats, grade, stat_xp_to_next_point};
+use project_x::progression::api::SkillLeveledUp;
 use project_x::progression::{self as prog, ProgressionPlugin, XpFatigue};
 
 /// Skills in key order (`1` = Foraging ... `9` = Heavy Armor).

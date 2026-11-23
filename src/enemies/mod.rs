@@ -37,6 +37,7 @@
 //! Wander targets, loot rolls and spawn facings change gameplay, so they come from `RunRng`
 //! (`EnemyRng` is re-seeded with `RunRng::for_floor(depth, "enemies")` on every floor).
 
+pub mod api;
 pub mod behaviors;
 pub mod boss_attacks;
 pub mod brain;
@@ -45,13 +46,15 @@ pub mod senses;
 pub mod spawn;
 
 use bevy::prelude::*;
+
+use api::{BossPhase, BossPhaseChanged, EnemySystems};
 use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
 
-use crate::combat::CombatSystems;
+use crate::combat::api::CombatSystems;
 use crate::core::ids::MonsterId;
 use crate::core::states::{AppState, PauseState};
-use crate::player::MovementSystems;
+use crate::player::api::MovementSystems;
 
 pub use brain::{Brain, BrainState};
 pub use loot::MonsterLedger;
@@ -70,9 +73,6 @@ pub struct Home(pub Vec3);
 /// later the advanced one (extra attacks, an extra phase).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BossSlot(pub u32);
-
-// Defined in `core` so the UI and audio can react to boss phases without depending on us.
-pub use crate::core::components::BossPhase;
 
 /// Monsters called in by another monster (the Rat King's minions). They drop no loot, so a
 /// fight can't be farmed.
@@ -94,15 +94,11 @@ impl Default for EnemyRng {
     }
 }
 
-/// The enemy AI systems (in `FixedUpdate`). They run before movement and combat, so intents
-/// written this tick are acted on this tick.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EnemySystems;
-
 pub struct EnemiesPlugin;
 
 impl Plugin for EnemiesPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         app.init_resource::<EnemyRng>()
             .init_resource::<MonsterLedger>()
             .init_resource::<loot::VictoryCountdown>()
@@ -162,13 +158,13 @@ mod tests;
 pub(crate) fn announce_boss_phases(
     phases: Query<(Entity, &BossPhase)>,
     mut seen: Local<std::collections::HashMap<Entity, u8>>,
-    mut changed: MessageWriter<crate::core::messages::BossPhaseChanged>,
+    mut changed: MessageWriter<BossPhaseChanged>,
 ) {
     seen.retain(|boss, _| phases.contains(*boss)); // forget despawned bosses
     for (boss, phase) in &phases {
         let before = seen.insert(boss, phase.current);
         if before.is_some_and(|old| old != phase.current) {
-            changed.write(crate::core::messages::BossPhaseChanged {
+            changed.write(BossPhaseChanged {
                 boss,
                 phase: phase.current,
                 total: phase.total,

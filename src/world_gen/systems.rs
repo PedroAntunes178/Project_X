@@ -12,13 +12,15 @@
 use bevy::prelude::*;
 
 use crate::content::biomes::{OMINOUS_STAIRS, STAIRS_DOWN};
-use crate::core::components::{FloorPos, Interactable, Model, Stairs};
+use crate::core::components::{FloorPos, Interactable, Model};
 use crate::core::grid::{FloorGenerator, FloorGrid, Terrain};
 use crate::core::memory::FloorMemory;
-use crate::core::messages::{DescendRequested, FloorGenerated, TravelRequested};
+use crate::core::messages::FloorGenerated;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, RunState};
 use crate::core::tower::FloorKind;
+use crate::world_gen::api::Stairs;
+use crate::world_gen::api::{DescendRequested, TravelRequested};
 
 use super::generate_floor;
 

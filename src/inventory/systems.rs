@@ -9,7 +9,7 @@ use super::{
     AssignQuickSlotIntent, CarryLoad, DroppedItem, EquipIntent, QUICK_SLOT_COUNT, QuickSlots,
     UnequipIntent,
 };
-use crate::core::components::{Armor, Encumbered, Interactable, Model, Race, Weapon};
+use crate::core::components::{Armor, Interactable, Model, Race, Weapon};
 use crate::core::ids::ItemId;
 use crate::core::items::{Equipment, Gold, Inventory, ItemDef, ItemInstance};
 use crate::core::messages::{FloorGenerated, GoldGained, InteractIntent, ItemConsumed, ItemGained};
@@ -17,6 +17,7 @@ use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::AppState;
 use crate::core::stats::Stats;
+use crate::inventory::api::Encumbered;
 
 /// How close (beyond the item's `Interactable::radius`) a character must be to pick up a
 /// dropped item. The player module walks there first; the slack covers stopping a bit short.
@@ -696,8 +697,8 @@ mod tests {
     #[test]
     fn equipping_works_while_a_window_freezes_the_game() {
         use crate::core::components::ModalWindow;
-        use crate::core::messages::EquipIntent;
         use crate::core::states::PauseState;
+        use crate::inventory::api::EquipIntent;
 
         let (mut app, player) = app_with_player();
         app.world_mut().spawn(ModalWindow);
@@ -710,7 +711,7 @@ mod tests {
         give_item(&mut app, player, ItemId("iron_mail"), 1);
         // Gear goes straight into an empty slot; take it off and put it back on via intents.
         app.world_mut()
-            .write_message(crate::core::messages::UnequipIntent {
+            .write_message(crate::inventory::api::UnequipIntent {
                 entity: player,
                 slot: EquipSlot::Armor,
             });

@@ -19,12 +19,13 @@ use std::collections::VecDeque;
 
 use bevy::prelude::*;
 
-use crate::core::components::{Encumbered, FloorPos, MoveSpeed, Velocity};
+use crate::core::components::{FloorPos, MoveSpeed, Velocity};
 use crate::core::grid::{FloorGrid, POINT_SPACING, PointId, Terrain};
 use crate::core::messages::{MoveToIntent, Teleported};
 use crate::core::registry::Registry;
 use crate::core::stats::{ENCUMBERED_SPEED_MULTIPLIER, Stat, Stats};
 use crate::core::status::{StatusDef, StatusEffects};
+use crate::inventory::api::Encumbered;
 
 /// Speed multiplier while standing in `Terrain::ShallowLiquid` (a ford).
 pub const SHALLOW_LIQUID_SPEED_MULTIPLIER: f32 = 0.5;
@@ -184,7 +185,7 @@ pub fn move_speed(
     let mut speed = base;
     if let Some(agility) = agility {
         // Pure formula from progression: calling it directly is allowed (see CLAUDE.md).
-        speed *= crate::progression::move_speed_multiplier(agility);
+        speed *= crate::progression::api::move_speed_multiplier(agility);
     }
     if encumbered {
         speed *= ENCUMBERED_SPEED_MULTIPLIER;
@@ -206,7 +207,7 @@ pub use crate::core::motion::{facing_direction, facing_rotation};
 /// stunned), otherwise the speed multiplier from slow/haste statuses. Uses the effects module's
 /// pure helpers, so statuses are interpreted in one place.
 pub fn status_movement(statuses: &StatusEffects, defs: &Registry<StatusDef>) -> Option<f32> {
-    let multiplier = crate::effects::move_speed_multiplier(statuses, defs);
+    let multiplier = crate::effects::api::move_speed_multiplier(statuses, defs);
     (multiplier > 0.0).then_some(multiplier)
 }
 

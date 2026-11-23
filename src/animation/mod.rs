@@ -28,6 +28,7 @@
 
 mod actions;
 mod animator;
+pub mod api;
 mod corpse;
 mod equipment;
 mod legs;
@@ -40,21 +41,19 @@ mod tests;
 
 use bevy::prelude::*;
 
+use api::AnimationSystems;
+
 pub use animator::{Animator, Pose, TELEPORT_DISTANCE};
 pub use corpse::{CORPSE_SECS, Corpse};
 pub use equipment::{EquipmentPiece, WornVisuals};
-pub use objects::{LID_PART, LootPop, Opened, SURFACE_PART};
 pub use rig::{LegRig, Part, Rig};
-
-/// System set of every animation system in `Update`. Other visual systems (e.g. a camera that
-/// follows an animated part) can order themselves after it.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct AnimationSystems;
 
 pub struct AnimationPlugin;
 
 impl Plugin for AnimationPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
+        crate::enemies::api::register(app); // messages we send or read
         app.add_systems(FixedPostUpdate, systems::record_ticks)
             .add_systems(
                 Update,

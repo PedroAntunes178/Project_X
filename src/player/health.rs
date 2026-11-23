@@ -39,7 +39,7 @@ pub(super) fn sync_max_health(
     for (mut health, stats, base) in &mut players {
         let toughness = stats.effective(Stat::Toughness);
         // Pure formula from progression: calling it directly is allowed (see CLAUDE.md).
-        let new_max = crate::progression::max_health(base.0, toughness);
+        let new_max = crate::progression::api::max_health(base.0, toughness);
         let updated = with_max_health(*health, new_max);
         // Only write when something changed, so `Changed<Health>` stays meaningful for the UI.
         if updated.max != health.max || updated.current != health.current {

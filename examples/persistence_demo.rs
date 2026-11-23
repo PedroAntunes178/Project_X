@@ -35,7 +35,7 @@ use project_x::content::skills::FORAGING;
 use project_x::core::CorePlugin;
 use project_x::core::components::{Health, Player};
 use project_x::core::items::{Equipment, Gold, Inventory, InventorySlot, ItemInstance};
-use project_x::core::messages::{FloorGenerated, RunEnded, TravelRequested};
+use project_x::core::messages::{FloorGenerated, RunEnded};
 use project_x::core::monsters::CharacterDef;
 use project_x::core::registry::Registry;
 use project_x::core::settings::Settings;
@@ -44,9 +44,13 @@ use project_x::core::states::{AppState, RunState};
 use project_x::core::stats::{Stat, Stats};
 use project_x::core::status::StatusEffects;
 use project_x::persistence::{
-    ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Leaderboard,
-    PersistencePlugin, Profiles, SAVE_DIR_ENV, SaveDir, SaveProblems, SelectProfileRequested,
+    Leaderboard, PersistencePlugin, Profiles, SAVE_DIR_ENV, SaveDir, SaveProblems,
+    api::{
+        ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested,
+        SelectProfileRequested,
+    },
 };
+use project_x::world_gen::api::TravelRequested;
 
 fn main() {
     let save_dir = std::env::var_os(SAVE_DIR_ENV)

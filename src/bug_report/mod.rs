@@ -26,6 +26,7 @@
 //!
 //! **Logs** need one line in `main.rs`; see [`log_capture_layer`].
 
+pub mod api;
 mod files;
 mod log_capture;
 mod snapshot;
@@ -38,6 +39,8 @@ use std::time::SystemTime;
 use bevy::input::InputSystems;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
+
+use api::BugReportSystems;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_disk};
 use bevy::text::EditableText;
 use bevy::window::PrimaryWindow;
@@ -81,10 +84,6 @@ impl Plugin for BugReportPlugin {
             .add_systems(Update, window::expire_toasts);
     }
 }
-
-/// All bug report systems, in case another plugin (or a demo) needs to run before or after them.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct BugReportSystems;
 
 /// Where reports go. Defaults to [`REPORTS_DIR`] in the working directory; tests change it.
 #[derive(Resource, Debug, Clone)]

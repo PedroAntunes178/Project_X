@@ -12,29 +12,13 @@ use bevy::camera::primitives::Aabb;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 
+use super::api::{LID_PART, LootPop, SURFACE_PART};
 use super::equipment::EquipmentPiece;
 use super::safety::{clamp_offset, finite_transform};
+use crate::chests::api::Opened;
 use crate::core::components::{Model, Station};
 use crate::core::grid::StationKind;
 use crate::core::motion::{MotionParams, SecondOrder};
-
-/// Put on a chest (or anything with a lid) when it opens. A part named `Lid` swings open
-/// (around its pivot, which should be the hinge); a model without one hops instead.
-#[derive(Component, Debug, Clone, Copy, Default)]
-pub struct Opened;
-
-/// Put on a dropped item when it appears: it pops out of `from` (world position, e.g. the
-/// chest) in a bouncy arc and settles where the entity is.
-#[derive(Component, Debug, Clone, Copy)]
-pub struct LootPop {
-    pub from: Vec3,
-}
-
-/// Name of the lid part on chest models.
-pub const LID_PART: &str = "Lid";
-/// Name of a potion surface part on cauldron models. Without it, mesh primitives whose
-/// material is called `Potion` or `PotionBubble` are used (as in `cauldron.glb`).
-pub const SURFACE_PART: &str = "Surface";
 
 /// How far a lid opens (radians, backwards around its X axis).
 const LID_OPEN_ANGLE: f32 = 1.9;

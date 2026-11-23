@@ -27,6 +27,7 @@
 //! - `consumables`: systems for using, throwing and coating with items, and tool channels.
 //! - `visuals`: placeholder status indicators and potion splashes.
 
+pub mod api;
 pub mod apply;
 mod consumables;
 pub mod rules;
@@ -35,19 +36,14 @@ mod visuals;
 
 use bevy::prelude::*;
 
+use api::{ChannelInterrupted, Channeling, EffectsSystems, ItemUseRefused, UseRefusal};
+
 use crate::core::ids::{ItemId, StatusId};
 use crate::core::states::{AppState, PauseState};
 
 pub use apply::{EffectApplier, return_destination};
 pub use rules::{
     damage_multiplier, is_immobilized, move_speed_multiplier, stat_bonus, stat_bonuses,
-};
-
-// Messages and components other modules use (map, UI, Phase 2) live in `core`; re-exported here.
-pub use crate::core::components::Channeling;
-pub use crate::core::messages::{
-    ChannelInterrupted, ItemUseRefused, RecallPastLifeRequested, ReturnBlocked,
-    RevealFloorRequested, UseRefusal,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -81,15 +77,13 @@ pub struct PotionSplash {
     pub age_secs: f32,
 }
 
-/// The effects module's gameplay systems (in `FixedUpdate`), so other modules can order theirs
-/// against them, e.g. movement `.after(EffectsSystems)` to see this tick's freezes.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct EffectsSystems;
-
 pub struct EffectsPlugin;
 
 impl Plugin for EffectsPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
+        crate::map::api::register(app); // messages we send or read
+        crate::world_gen::api::register(app); // messages we send or read
         app.register_type::<Channeling>()
             .register_type::<ThrownPotion>()
             .register_type::<StatusIndicator>()

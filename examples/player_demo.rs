@@ -37,16 +37,16 @@ use project_x::core::grid::{
 };
 use project_x::core::ids::ModelId;
 use project_x::core::messages::{
-    AttackIntent, FloorGenerated, InteractIntent, ItemGained, MoveToIntent, ThrowItemIntent,
-    UseAbilityIntent, UseItemIntent,
+    AttackIntent, FloorGenerated, InteractIntent, ItemGained, MoveToIntent, UseAbilityIntent,
 };
 use project_x::core::monsters::MonsterDef;
 use project_x::core::registry::Registry;
 use project_x::core::settings::Settings;
 use project_x::core::states::AppState;
 use project_x::core::stats::{Stat, Stats};
+use project_x::effects::api::{ThrowItemIntent, UseItemIntent};
 use project_x::inventory::InventoryPlugin;
-use project_x::player::{PlayerInputSystems, PlayerPlugin, ThrowMode};
+use project_x::player::{PlayerPlugin, ThrowMode, api::PlayerInputSystems};
 use project_x::progression::ProgressionPlugin;
 
 const COLUMNS: u32 = 16;

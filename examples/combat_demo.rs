@@ -32,7 +32,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use project_x::art::ArtPlugin;
 use project_x::combat::abilities::slot_availability;
 use project_x::combat::{
-    AbilityCast, AbilityCooldowns, AttackCooldown, CombatPlugin, Dead, SlotAvailability,
+    AbilityCooldowns, AttackCooldown, CombatPlugin, Dead, SlotAvailability, api::AbilityCast,
 };
 use project_x::content::BaseContentPlugin;
 use project_x::content::abilities::{ARCANE_BOLT, POWER_STRIKE};

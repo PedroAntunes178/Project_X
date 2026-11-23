@@ -1,6 +1,7 @@
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
-use project_x::{GamePlugin, bug_report, core::states::AppState};
+use project_x::core::states::AppState;
+use project_x::{GamePlugin, bug_report};
 
 fn main() {
     let mut app = App::new();

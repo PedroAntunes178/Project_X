@@ -13,15 +13,17 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use super::{RecallPastLifeRequested, RevealFloorRequested, ThrownPotion};
+use super::ThrownPotion;
 use crate::core::components::Health;
 use crate::core::ids::ItemId;
-use crate::core::messages::{
-    ApplyStatus, DamageKind, DamageRequested, PotionIdentified, ReturnBlocked, TravelRequested,
-};
+use crate::core::messages::RecallPastLifeRequested;
+use crate::core::messages::{ApplyStatus, DamageKind, DamageRequested};
 use crate::core::states::RunState;
 use crate::core::status::Effect;
 use crate::core::tower::FloorKind;
+use crate::effects::api::{PotionIdentified, ReturnBlocked};
+use crate::map::api::RevealFloorRequested;
+use crate::world_gen::api::TravelRequested;
 
 /// Where `Effect::ReturnToCity` would take you from `depth`: the deepest city at or above it.
 pub fn return_destination(run: &RunState, depth: u32) -> Result<u32, ReturnBlocked> {

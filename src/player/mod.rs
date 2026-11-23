@@ -18,6 +18,7 @@
 //! Bevy keeps messages until the fixed step after they were written has run, so an intent
 //! written in `Update` is always seen by the `FixedUpdate` systems.
 
+pub mod api;
 pub mod health;
 pub mod input;
 pub mod movement;
@@ -26,6 +27,8 @@ pub mod training;
 
 use bevy::prelude::*;
 
+use api::{MovementSystems, PlayerInputSystems};
+
 use crate::core::states::{AppState, PauseState};
 
 pub use health::BaseMaxHealth;
@@ -33,20 +36,11 @@ pub use input::{ClickMarker, ClickTarget, CursorPick, PendingInteraction, ThrowM
 pub use movement::WalkPath;
 pub use training::AgilityTraining;
 
-/// The movement systems (in `FixedUpdate`). Other modules can order against them, e.g. combat
-/// checking attack range `.after(MovementSystems)` to see this tick's positions.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct MovementSystems;
-
-/// The input systems (in `Update`) that turn mouse and keyboard into intents. Systems that fake
-/// input (demos, tests) or must see this frame's intents can order against it.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct PlayerInputSystems;
-
 pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
+        crate::effects::api::register(app); // messages we send or read
         app.register_type::<WalkPath>()
             .register_type::<BaseMaxHealth>()
             .register_type::<AgilityTraining>()

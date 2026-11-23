@@ -2,6 +2,8 @@
 //!
 //! Stub created in Phase 0. Task 16 fills it in: see `docs/tasks/`.
 
+pub mod api;
+
 use bevy::prelude::*;
 
 pub struct ChestsPlugin;

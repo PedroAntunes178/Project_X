@@ -33,12 +33,12 @@ use project_x::core::biomes::{Barrier, BiomeDef, LayoutRules};
 use project_x::core::grid::{FloorGrid, SpawnKind, StationQuality, Terrain};
 use project_x::core::ids::BiomeId;
 use project_x::core::items::KeyKind;
-use project_x::core::messages::{DescendRequested, TravelRequested};
 use project_x::core::monsters::{MonsterDef, MonsterRank};
 use project_x::core::registry::{RegisterContent, Registry};
 use project_x::core::rng::RunRng;
 use project_x::core::states::{AppState, RunState};
 use project_x::world_gen::WorldGenPlugin;
+use project_x::world_gen::api::{DescendRequested, TravelRequested};
 
 fn main() {
     let mut app = App::new();

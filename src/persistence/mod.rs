@@ -21,7 +21,7 @@
 //!
 //! Saves only happen on floor entry: quitting mid-floor resumes at the start of that floor.
 
-mod api;
+pub mod api;
 mod files;
 mod leaderboard;
 mod past_life;
@@ -33,10 +33,7 @@ use bevy::prelude::*;
 use crate::core::settings::Settings;
 use crate::core::states::AppState;
 
-pub use api::{
-    ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, Profiles, SaveProblems,
-    SelectProfileRequested,
-};
+pub use api::{Profiles, SaveProblems};
 pub use files::{LoadError, SAVE_DIR_ENV, SaveDir, SaveFile, default_save_dir};
 pub use leaderboard::{Leaderboard, LeaderboardEntry, MAX_LEADERBOARD_ENTRIES};
 pub use past_life::{PastLife, total_skill_xp, total_stat_xp};
@@ -51,6 +48,8 @@ pub struct PersistencePlugin;
 
 impl Plugin for PersistencePlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
+        crate::world_gen::api::register(app); // messages we send or read
         // `init_resource` keeps a `SaveDir` that a test or demo inserted before.
         app.init_resource::<SaveDir>()
             .init_resource::<Settings>()
@@ -79,16 +78,21 @@ impl Plugin for PersistencePlugin {
 /// app and "restart" by building a new one, to check what survives.
 #[cfg(test)]
 mod tests {
+    use super::api::{
+        ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested,
+        SelectProfileRequested,
+    };
     use super::*;
     use crate::content::BaseContentPlugin;
     use crate::core::CorePlugin;
     use crate::core::components::{Health, Player};
     use crate::core::ids::{CharacterId, SkillId};
     use crate::core::items::Gold;
-    use crate::core::messages::{FloorGenerated, RunEnded, TravelRequested};
+    use crate::core::messages::{FloorGenerated, RunEnded};
     use crate::core::skills::{SkillProgress, Skills};
     use crate::core::states::RunState;
     use crate::core::stats::{Stat, Stats};
+    use crate::world_gen::api::TravelRequested;
     use files::TempDir;
 
     fn start_app(dir: &TempDir) -> App {

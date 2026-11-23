@@ -22,8 +22,11 @@
 
 use bevy::prelude::*;
 
+use api::ForagingSystems;
+
 use crate::core::states::{AppState, PauseState};
 
+pub mod api;
 pub mod gather;
 pub mod pop;
 pub mod spawn;
@@ -42,11 +45,6 @@ pub use pop::GatherPop;
 pub struct ForagingPlant {
     pub depth: u32,
 }
-
-/// The foraging gameplay systems (`FixedUpdate`). Order against it if you need to see a
-/// gathering in the same tick.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ForagingSystems;
 
 pub struct ForagingPlugin;
 

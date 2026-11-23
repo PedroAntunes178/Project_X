@@ -13,7 +13,7 @@ use crate::core::grid::POINT_SPACING;
 use crate::core::messages::{InteractIntent, ItemGained, SkillXpGained};
 use crate::core::skills::Skills;
 use crate::core::states::RunState;
-use crate::progression::foraging_yield;
+use crate::progression::api::foraging_yield;
 
 /// How close (meters, on the ground plane) the player walks before picking a plant
 /// (`Interactable::radius`).

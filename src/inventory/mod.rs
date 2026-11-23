@@ -23,11 +23,14 @@
 //! The UI (task 9) can call the pure functions directly (e.g. `gear::is_active` to show an
 //! item's requirements in red) or just read the components below.
 
+pub mod api;
 pub mod bag;
 pub mod gear;
 mod systems;
 
 use bevy::prelude::*;
+
+use api::{AssignQuickSlotIntent, EquipIntent, InventorySystems, UnequipIntent};
 
 use crate::core::ids::ItemId;
 use crate::core::items::ItemInstance;
@@ -40,7 +43,6 @@ pub use crate::core::equipment::{
     ActiveGear, CarryLoad, EquipSlot, LoadLevel, QUICK_SLOT_COUNT, QuickSlots,
 };
 pub use crate::core::items::UNARMED;
-pub use crate::core::messages::{AssignQuickSlotIntent, EquipIntent, UnequipIntent};
 
 /// An item lying on the floor, waiting to be picked up (bag full or too heavy). Clicking it
 /// sends `InteractIntent`, which brings it back into the bag if it fits now.
@@ -52,15 +54,11 @@ pub struct DroppedItem {
     pub instance: Option<ItemInstance>,
 }
 
-/// The inventory module's systems, so other modules can order theirs against them
-/// (e.g. `.after(InventorySystems)` in `Update` to see items gained this frame).
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct InventorySystems;
-
 pub struct InventoryPlugin;
 
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         app.register_type::<QuickSlots>()
             .register_type::<CarryLoad>()
             .register_type::<ActiveGear>()

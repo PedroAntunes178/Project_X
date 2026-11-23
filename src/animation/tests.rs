@@ -9,15 +9,15 @@ use super::animator::{Animator, FrameInput, RigBinding, VisualRoot};
 use super::rig::{Rig, bind_rig, knee_bend_degrees};
 use super::safety::{max_tilt, tilt_of};
 use super::{AnimationPlugin, Corpse};
+use crate::animation::api::FootPlanted;
 use crate::core::components::{Health, Model, Velocity};
 use crate::core::ids::ModelId;
-use crate::core::messages::{
-    AttackStarted, BossPhaseChanged, DamageDealt, DamageKind, FootPlanted, Teleported,
-};
+use crate::core::messages::{AttackStarted, DamageDealt, DamageKind, Teleported};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::motion::MotionParams;
 use crate::core::registry::Registry;
 use crate::core::rigs::{KNEE_BEND_DEGREES, MAX_VISUAL_OFFSET, MotionProfile, RigTemplate};
+use crate::enemies::api::BossPhaseChanged;
 
 /// A tiny deterministic random generator (xorshift), so failures are reproducible.
 struct Noise(u64);

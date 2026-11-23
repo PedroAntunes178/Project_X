@@ -6,11 +6,12 @@ use bevy::prelude::*;
 use super::apply::EffectApplier;
 use super::rules;
 use crate::core::components::Health;
-use crate::core::messages::{ApplyStatus, DamageDealt, DamageKind, PotionIdentified};
+use crate::core::messages::{ApplyStatus, DamageDealt, DamageKind};
 use crate::core::registry::Registry;
 use crate::core::states::RunState;
 use crate::core::stats::Stats;
 use crate::core::status::{ActiveStatus, StatusBehavior, StatusDef, StatusEffects};
+use crate::effects::api::PotionIdentified;
 
 /// Query filter: things that can be hurt but don't track statuses yet.
 type NeedsStatusEffects = (With<Health>, Without<StatusEffects>);

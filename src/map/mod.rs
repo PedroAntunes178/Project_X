@@ -27,6 +27,7 @@
 //!   only while the game is running.
 //! - Fog of war only sets `Visibility`: `PostUpdate`, right before Bevy computes visibility.
 
+pub mod api;
 pub mod explore;
 pub mod fog;
 pub mod raster;
@@ -46,6 +47,7 @@ pub struct MapPlugin;
 
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         app.init_resource::<explore::Sight>()
             .init_resource::<fog::Shroud>()
             .init_resource::<view::MapTexture>()
@@ -98,8 +100,9 @@ mod tests {
     use crate::core::CorePlugin;
     use crate::core::components::{FloorPos, Player};
     use crate::core::grid::{FloorGrid, Terrain};
-    use crate::core::messages::{MoveToIntent, RevealFloorRequested};
+    use crate::core::messages::MoveToIntent;
     use crate::core::states::RunState;
+    use crate::map::api::RevealFloorRequested;
     use explore::tests::{id, walled_grid};
 
     /// A run on the walled test floor (depth 1) with one player at (2, 3). The exploration
@@ -120,6 +123,7 @@ mod tests {
                 )
                     .chain(),
             );
+        api::register(&mut app);
         app.update(); // core rolls the run
         let grid = walled_grid();
         let start = grid.world_pos(id(2, 3));

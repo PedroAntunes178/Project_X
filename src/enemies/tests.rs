@@ -506,10 +506,10 @@ fn the_stone_warden_changes_phase_and_plays_differently_in_slot_1() {
 
 /// Collects `BossPhaseChanged` messages so a test can look at them afterwards.
 #[derive(Resource, Default)]
-struct PhaseLog(Vec<crate::core::messages::BossPhaseChanged>);
+struct PhaseLog(Vec<crate::enemies::api::BossPhaseChanged>);
 
 fn log_phases(
-    mut reader: MessageReader<crate::core::messages::BossPhaseChanged>,
+    mut reader: MessageReader<crate::enemies::api::BossPhaseChanged>,
     mut log: ResMut<PhaseLog>,
 ) {
     log.0.extend(reader.read().copied());

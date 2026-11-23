@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bevy::time::TimeUpdateStrategy;
 
+use super::api::ReturnBlocked;
 use super::*;
 use crate::content::BaseContentPlugin;
 use crate::content::items::{
@@ -14,13 +15,14 @@ use crate::core::CorePlugin;
 use crate::core::components::{Faction, Health};
 use crate::core::items::{Inventory, InventorySlot};
 use crate::core::messages::{
-    ApplyStatus, CoatWeaponIntent, DamageDealt, DamageKind, EntityDied, ItemConsumed,
-    PotionIdentified, StatXpGained, ThrowItemIntent, TravelRequested, UseItemIntent,
+    ApplyStatus, DamageDealt, DamageKind, EntityDied, ItemConsumed, StatXpGained,
 };
 use crate::core::states::RunState;
 use crate::core::stats::{Stat, Stats};
 use crate::core::status::StatusEffects;
 use crate::core::tower::FloorKind;
+use crate::effects::api::{CoatWeaponIntent, PotionIdentified, ThrowItemIntent, UseItemIntent};
+use crate::world_gen::api::TravelRequested;
 
 const TICKS_PER_SEC: usize = crate::core::GAMEPLAY_HZ as usize;
 

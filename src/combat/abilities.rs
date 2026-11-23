@@ -20,13 +20,13 @@ use bevy::prelude::*;
 
 use super::attack::Windup;
 use super::rules;
+use crate::combat::api::AbilityCast;
 use crate::core::abilities::{AbilityCooldowns, AbilityDef, AbilityKind, Inscription};
 use crate::core::components::Dead;
 use crate::core::components::{Player, Race};
 use crate::core::equipment::ActiveGear;
 use crate::core::ids::{AbilityId, RaceId};
 use crate::core::items::{Equipment, ItemInstance};
-use crate::core::messages::AbilityCast;
 use crate::core::messages::{AbilitySlot, AttackStarted, StatXpGained, UseAbilityIntent};
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;

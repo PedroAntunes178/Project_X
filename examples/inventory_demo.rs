@@ -23,7 +23,7 @@ use project_x::content::items::{
 use project_x::content::races::HUMAN;
 use project_x::content::skills::{HEAVY_ARMOR, LIGHT_ARMOR};
 use project_x::core::CorePlugin;
-use project_x::core::components::{Armor, Encumbered, Player, Race, Weapon};
+use project_x::core::components::{Armor, Player, Race, Weapon};
 use project_x::core::ids::ItemId;
 use project_x::core::items::{Equipment, Gold, Inventory, InventorySlot, ItemDef, ItemInstance};
 use project_x::core::messages::{GoldGained, ItemConsumed, ItemGained};
@@ -31,11 +31,12 @@ use project_x::core::registry::Registry;
 use project_x::core::skills::Skills;
 use project_x::core::states::AppState;
 use project_x::core::stats::{Stat, Stats, grade};
+use project_x::inventory::api::Encumbered;
 use project_x::inventory::bag::is_gear;
 use project_x::inventory::gear::is_active;
 use project_x::inventory::{
-    ActiveGear, CarryLoad, DroppedItem, EquipIntent, EquipSlot, InventoryPlugin, QuickSlots,
-    UnequipIntent,
+    ActiveGear, CarryLoad, DroppedItem, EquipSlot, InventoryPlugin, QuickSlots,
+    api::{EquipIntent, UnequipIntent},
 };
 
 /// Keys that grant items, in the order shown on screen.

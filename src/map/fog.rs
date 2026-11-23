@@ -24,10 +24,11 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::picking::mesh_picking::ray_cast::SimplifiedMesh;
 use bevy::prelude::*;
 
-use crate::core::components::{Faction, FloorPos, Player, TerrainChunk};
+use crate::core::components::{Faction, FloorPos, Player};
 use crate::core::grid::{FloorGrid, LAYER_HEIGHT, Terrain};
 use crate::core::memory::FloorMemory;
 use crate::core::states::{AppState, RunState};
+use crate::terrain::api::TerrainChunk;
 
 use super::explore::Sight;
 use super::raster::quarter;

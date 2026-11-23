@@ -5,10 +5,14 @@
 //!
 //! Stub created in Phase 0. Task 20 fills it in: see `docs/tasks/20-audio.md`.
 
+pub mod api;
+
 use bevy::prelude::*;
 
 pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
-    fn build(&self, _app: &mut App) {}
+    fn build(&self, app: &mut App) {
+        api::register(app);
+    }
 }

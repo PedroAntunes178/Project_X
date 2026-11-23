@@ -9,8 +9,9 @@ use bevy::prelude::*;
 use crate::core::components::{Dead, FloorPos, Player};
 use crate::core::grid::{FloorGrid, POINT_SPACING, PointId, Terrain};
 use crate::core::memory::FloorMemory;
-use crate::core::messages::{FloorGenerated, MoveToIntent, RevealFloorRequested};
+use crate::core::messages::{FloorGenerated, MoveToIntent};
 use crate::core::states::RunState;
+use crate::map::api::RevealFloorRequested;
 
 /// How far a player sees, in meters (on the ground plane). Walls and higher ground block sight
 /// sooner (`FloorGrid::line_of_sight`).

@@ -21,7 +21,7 @@ use bevy::text::{EditableText, TextEdit};
 use bevy::ui_widgets::TextInput;
 use project_x::art::ArtPlugin;
 use project_x::bug_report::{
-    BugReportConfig, BugReportPlugin, BugReportSystems, log_capture_layer,
+    BugReportConfig, BugReportPlugin, api::BugReportSystems, log_capture_layer,
 };
 use project_x::content::BaseContentPlugin;
 use project_x::content::characters::WANDERER;

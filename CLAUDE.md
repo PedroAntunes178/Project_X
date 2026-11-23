@@ -18,22 +18,41 @@ When unsure, check the matching Bevy source and examples in
 
 ## Architecture
 - `src/lib.rs` registers every plugin (`GamePlugin`). `src/main.rs` only builds the app.
-- `src/core/`: shared contracts. States, content IDs and registries, components, messages,
-  stats and requirements, abilities, tower plan, floor grid (irregular point graph: walkability,
-  line of sight, A*, fairness check), RNG, difficulty.
+- `src/core/`: the shared vocabulary. States, content IDs, registries and definitions, the
+  components and messages many modules use, stats and requirements, abilities, tower plan, floor
+  grid (irregular point graph: walkability, line of sight, A*, fairness check), RNG, motion,
+  difficulty.
 - `src/content/`: the base game's content pack (definitions registered into registries).
   A DLC would be another pack. Each content file is owned by one task (table below).
 - `src/art/`: turns `Model(ModelId)` components into meshes. Gameplay code never creates meshes
   for game objects; it adds `Model` and registers a `ModelDef` placeholder.
-- Every other folder in `src/` is one plugin owned by one task.
+- Every other folder in `src/` is one plugin owned by one task. Its `api.rs` is its public face.
+
+### Module APIs
+Modules talk through messages and components, never by calling each other's systems. Every
+message, component or system set has **one owner**, and where it lives follows from that:
+- **The owner's `api.rs`** when one module owns it and a few others listen: a *fact* belongs to
+  the module that makes it happen (`enemies::api::BossPhaseChanged`, `chests::api::Opened`), a
+  *request* to the module that carries it out (`map::api::RevealFloorRequested`,
+  `animation::api::LootPop`). A module's system sets and the *pure formula functions* (no ECS
+  access, no side effects) it offers others are in its `api.rs` too
+  (`progression::api::weapon_damage_multiplier`, `inventory::api::is_active`).
+- **`core`** when it is shared vocabulary with no single owner: written or read by many modules
+  (`DamageRequested`, `ItemGained`, `FloorGenerated`, `Health`, `Player`), content definitions
+  and IDs, run state and save data (`core::memory`, `core::profiles`), and generic helpers
+  (`core::motion`, `core::ik`).
+
+Rules:
+- Outside a module, use only `crate::<module>::api::...` (and `crate::<module>::<Name>Plugin` to
+  build test apps). `content` follows the same rule; `core` uses no module at all. Write one
+  `use` per module path. `tests/module_boundaries.rs` checks this.
+- The types in an `api.rs` are built only from `core` types (it may also re-export its own
+  module's formulas), so modules can depend on each other's APIs without cycles.
+- Messages are registered by `api::register(app)`: the owner's plugin calls it, and so does every
+  plugin that reads or writes another module's message (registering twice is harmless). A test
+  app that runs systems without the plugin calls it too.
 
 Rules everyone follows:
-- Modules never call each other directly; they communicate through `core` components and messages.
-  **One exception:** *pure formula functions* (no ECS access, no side effects), such as
-  progression's bonus formulas (`crate::progression::weapon_damage_multiplier`, …) or
-  inventory's `gear::is_active`, may be called from other modules. Types that several modules
-  share live in `core` (e.g. `core::equipment` for quick slots and active gear,
-  `core::profiles` for profiles, run saves and the leaderboard).
 - Input becomes `...Intent` messages; gameplay systems read intents (keeps co-op possible).
 - Query players with `With<Player>` and loop; never assume there is exactly one player.
 - Content is referenced by ID (`ItemId("sword")`) and looked up in `Res<Registry<ItemDef>>`.
@@ -41,7 +60,7 @@ Rules everyone follows:
 - Cosmetic randomness (sound variations, particle jitter) must **not** use `RunRng`, so it can
   never change a tower; use a separate non-seeded RNG for it.
 - Gameplay never plays sounds directly: the `audio` module reacts to the messages gameplay already
-  sends; send `PlaySound` only for a one-off with no matching message.
+  sends; send `audio::api::PlaySound` only for a one-off with no matching message.
 - All gameplay randomness comes from `RunRng` (`for_floor(depth, "label")` / `fork("label")`),
   never `rand::rng()`. Floor layouts must depend only on the seed, never on player actions.
 - All depth-based balance numbers live in `core/difficulty.rs`.
@@ -76,6 +95,8 @@ Rules everyone follows:
   below), and your demo at `examples/<module>_demo.rs`.
 - Do not edit `src/core/`, other modules, `src/lib.rs`, `src/main.rs` or `Cargo.toml`.
   If you need a change there, explain it in your summary/PR description instead.
+- Put what other modules need from yours in your `api.rs`. Prefer that over proposing a `core`
+  change; propose `core` only for shared vocabulary (see "Module APIs").
 - Before finishing: `cargo build`, `cargo clippy --all-targets` (no warnings), `cargo test`.
 
 ## Ownership

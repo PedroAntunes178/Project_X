@@ -873,10 +873,11 @@ fn every_layout_parameter_changes_the_floor() {
 
 mod ecs {
     use super::*;
-    use crate::core::components::Stairs;
-    use crate::core::messages::{DescendRequested, FloorGenerated, TravelRequested};
+    use crate::core::messages::FloorGenerated;
     use crate::core::states::{AppState, RunState};
     use crate::world_gen::WorldGenPlugin;
+    use crate::world_gen::api::Stairs;
+    use crate::world_gen::api::{DescendRequested, TravelRequested};
 
     fn app_in_run() -> App {
         let mut app = App::new();

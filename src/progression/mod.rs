@@ -21,12 +21,15 @@
 //! All XP application is gameplay: it runs in `FixedUpdate`, only while
 //! `PauseState::Running`, in the [`ProgressionSystems`] set.
 
+pub mod api;
 pub mod skill_bonuses;
 pub mod stat_bonuses;
 mod systems;
 pub mod xp;
 
 use bevy::prelude::*;
+
+use api::ProgressionSystems;
 
 use crate::core::states::PauseState;
 
@@ -38,18 +41,11 @@ pub use systems::{
 };
 pub use xp::{XpFatigue, apply_stat_xp, apply_xp, character_level, repeat_multiplier};
 
-/// Every progression system runs in this set (in `FixedUpdate`), so other modules can order
-/// against it, e.g. `.after(ProgressionSystems)` to see this tick's level-ups.
-///
-/// A `SystemSet` is just a label for a group of systems that you can order or configure
-/// together.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ProgressionSystems;
-
 pub struct ProgressionPlugin;
 
 impl Plugin for ProgressionPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         app.register_type::<XpFatigue>()
             .add_observer(systems::init_player_progression)
             .add_systems(
@@ -83,12 +79,11 @@ mod tests {
     use crate::core::CorePlugin;
     use crate::core::components::{Level, Player};
     use crate::core::items::{Equipment, ItemInstance};
-    use crate::core::messages::{
-        DamageDealt, DamageKind, EntityDied, SkillLeveledUp, SkillXpGained, StatXpGained,
-    };
+    use crate::core::messages::{DamageDealt, DamageKind, EntityDied, SkillXpGained, StatXpGained};
     use crate::core::skills::{Skills, xp_to_next_level};
     use crate::core::states::AppState;
     use crate::core::stats::{Stat, Stats};
+    use crate::progression::api::SkillLeveledUp;
 
     /// Collects level-ups so tests can inspect them after the messages are gone.
     #[derive(Resource, Default)]

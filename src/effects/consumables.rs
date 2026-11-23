@@ -21,16 +21,14 @@ use crate::core::components::{Faction, Level, Model};
 use crate::core::difficulty::xp_scale;
 use crate::core::ids::ItemId;
 use crate::core::items::{Inventory, ItemDef, ItemKind};
-use crate::core::messages::{
-    CoatWeaponIntent, DamageDealt, DamageKind, ItemConsumed, StatXpGained, ThrowItemIntent,
-    UseItemIntent,
-};
+use crate::core::messages::{DamageDealt, DamageKind, ItemConsumed, StatXpGained};
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::AppState;
 use crate::core::stats::{Stat, Stats};
 use crate::core::status::{Effect, StatusDef, StatusEffects};
-use crate::progression::{aim_spread_degrees, throw_range_multiplier};
+use crate::effects::api::{CoatWeaponIntent, ThrowItemIntent, UseItemIntent};
+use crate::progression::api::{aim_spread_degrees, throw_range_multiplier};
 
 /// Dexterity XP for each creature a thrown potion splashes (scaled by `xp_scale`). Throwing at
 /// nothing trains nothing, so you can't farm Dexterity by smashing bottles on the floor.

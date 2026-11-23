@@ -1,8 +1,10 @@
 //! Profiles, run saves, the past-life record and the leaderboard: the *data* the `persistence`
-//! module stores on disk, and the requests other modules (mainly the UI) send to change it.
+//! module stores on disk.
 //!
-//! It lives in `core` so the UI can show profiles and the leaderboard and send requests without
-//! depending on `persistence`. Reading and writing files stays in `persistence`.
+//! The data lives in `core` because several modules read it (the UI shows profiles and the
+//! leaderboard, `world_gen` restores a saved run). The requests that change it
+//! (`SelectProfileRequested`...) are in `persistence::api`, and reading and writing files stays
+//! in `persistence`.
 //!
 //! ```ignore
 //! fn profile_menu(profiles: Res<Profiles>, mut select: MessageWriter<SelectProfileRequested>) {
@@ -173,32 +175,6 @@ impl Profiles {
 /// and then clear the list. They are also logged as warnings/errors.
 #[derive(Resource, Debug, Default)]
 pub struct SaveProblems(pub Vec<SaveProblem>);
-
-/// Create a profile in an empty `slot` (0-based) and select it.
-/// Ignored, with a `SaveProblems` entry, if the slot is taken (delete it first).
-#[derive(Message, Debug, Clone)]
-pub struct CreateProfileRequested {
-    pub slot: usize,
-    pub name: String,
-}
-
-/// Delete the profile in `slot` and all its files (run, past life, settings).
-/// Its leaderboard entries stay.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct DeleteProfileRequested {
-    pub slot: usize,
-}
-
-/// Make `slot` the active profile: loads its settings into `Res<Settings>`.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct SelectProfileRequested {
-    pub slot: usize,
-}
-
-/// Resume the active profile's saved run: restores `RunState` and the players, goes to
-/// `AppState::InRun`, and sends `TravelRequested { depth }` once the players exist.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct ContinueRunRequested;
 
 // ---------------------------------------------------------------- past life
 

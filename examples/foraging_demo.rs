@@ -35,17 +35,16 @@ use project_x::core::components::{Gatherable, Player};
 use project_x::core::grid::{FloorGrid, Spawn, SpawnKind, Terrain};
 use project_x::core::ids::ItemId;
 use project_x::core::items::{Inventory, ItemDef};
-use project_x::core::messages::{
-    FloorGenerated, ItemGained, MoveToIntent, SkillLeveledUp, SkillXpGained,
-};
+use project_x::core::messages::{FloorGenerated, ItemGained, MoveToIntent, SkillXpGained};
 use project_x::core::registry::Registry;
 use project_x::core::skills::{Skills, xp_to_next_level};
 use project_x::core::states::{AppState, RunState};
 use project_x::core::tower::FloorKind;
 use project_x::foraging::ForagingPlugin;
 use project_x::inventory::InventoryPlugin;
-use project_x::player::{PendingInteraction, PlayerInputSystems, PlayerPlugin};
+use project_x::player::{PendingInteraction, PlayerPlugin, api::PlayerInputSystems};
 use project_x::progression::ProgressionPlugin;
+use project_x::progression::api::SkillLeveledUp;
 use project_x::terrain::TerrainPlugin;
 
 /// The demo floor pretends to be this deep (Foraging XP grows with depth).

@@ -33,13 +33,13 @@ use crate::core::grid::POINT_SPACING;
 use crate::core::ids::ItemId;
 use crate::core::items::{Inventory, ItemDef, ItemKind};
 use crate::core::messages::{
-    AbilitySlot, AttackIntent, AttackTarget, InteractIntent, MoveToIntent, ThrowItemIntent,
-    UseAbilityIntent, UseItemIntent,
+    AbilitySlot, AttackIntent, AttackTarget, InteractIntent, MoveToIntent, UseAbilityIntent,
 };
 use crate::core::motion::{MotionParams, SecondOrder};
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::states::AppState;
+use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
 use super::movement::{WalkPath, facing_direction};
 

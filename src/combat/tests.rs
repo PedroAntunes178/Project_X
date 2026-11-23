@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use bevy::time::TimeUpdateStrategy;
 
+use super::api::AbilityCast;
 use super::*;
 use crate::content::BaseContentPlugin;
 use crate::content::abilities::{ARCANE_BOLT, POWER_STRIKE};

@@ -20,6 +20,7 @@
 //! click on). When points change later (a door opened, a secret found), change the `FloorGrid`
 //! resource: the chunks around the changed points are rebuilt automatically.
 
+pub mod api;
 mod blocks;
 mod check;
 mod layout;
@@ -38,10 +39,10 @@ use bevy::light::NotShadowCaster;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
+use api::{TerrainChunk, TerrainPart};
+
 pub use check::{CheckSummary, Expected, HeightSample};
 pub use look::BiomeLook;
-// Fog of war and ground clicks use these too, so they live in `core`.
-pub use crate::core::components::{TerrainChunk, TerrainPart};
 
 use blocks::{BlockMesh, BlockSet};
 use layout::Layout;

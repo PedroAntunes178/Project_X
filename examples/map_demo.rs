@@ -37,16 +37,18 @@ use project_x::core::grid::{
     FloorGenerator, FloorGrid, PointId, Spawn, SpawnKind, StationKind, StationQuality, Terrain, npc,
 };
 use project_x::core::items::KeyKind;
-use project_x::core::messages::{MoveToIntent, RevealFloorRequested, TravelRequested};
+use project_x::core::messages::MoveToIntent;
 use project_x::core::rng::RunRng;
 use project_x::core::settings::Settings;
 use project_x::core::states::{AppState, RunState};
 use project_x::core::tower::TowerPlan;
 use project_x::enemies::EnemiesPlugin;
 use project_x::map::MapPlugin;
+use project_x::map::api::RevealFloorRequested;
 use project_x::player::PlayerPlugin;
 use project_x::terrain::TerrainPlugin;
 use project_x::world_gen::WorldGenPlugin;
+use project_x::world_gen::api::TravelRequested;
 
 /// The floor with the secret room. Other depths get the small meadow.
 const DEMO_DEPTH: u32 = 1;

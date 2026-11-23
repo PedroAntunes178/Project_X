@@ -42,7 +42,7 @@ use project_x::core::messages::FloorGenerated;
 use project_x::core::registry::Registry;
 use project_x::core::rng::RunRng;
 use project_x::core::states::{AppState, RunState};
-use project_x::terrain::{TerrainChunk, TerrainDebug, TerrainPlugin};
+use project_x::terrain::{TerrainDebug, TerrainPlugin, api::TerrainChunk};
 
 /// The demo floor's depth (floor 1).
 const DEPTH: u32 = 1;

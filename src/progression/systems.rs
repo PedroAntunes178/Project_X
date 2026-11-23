@@ -19,12 +19,11 @@ use crate::core::components::{Level, Player};
 use crate::core::difficulty::xp_scale;
 use crate::core::ids::SkillId;
 use crate::core::items::{Equipment, ItemDef, ItemKind};
-use crate::core::messages::{
-    DamageDealt, DamageKind, EntityDied, SkillLeveledUp, SkillXpGained, StatXpGained,
-};
+use crate::core::messages::{DamageDealt, DamageKind, EntityDied, SkillXpGained, StatXpGained};
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::stats::{Stat, Stats};
+use crate::progression::api::SkillLeveledUp;
 
 use super::xp::{XpFatigue, apply_stat_xp as add_stat_xp, apply_xp, character_level};
 

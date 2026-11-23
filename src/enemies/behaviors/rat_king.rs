@@ -18,7 +18,7 @@ use crate::enemies::brain::{
 };
 use crate::enemies::senses::{PlayerQuery, living_players, nearest_visible, position_of};
 use crate::enemies::spawn::{MonsterSpawn, spawn_monster};
-use crate::enemies::{BossPhase, BossSlot, EnemyRng, Home, Monster, Summoned};
+use crate::enemies::{BossSlot, EnemyRng, Home, Monster, Summoned, api::BossPhase};
 
 /// The Rat King's state.
 #[derive(Component, Debug, Clone, Copy, Default, PartialEq)]

@@ -11,9 +11,7 @@
 
 use bevy::prelude::*;
 
-use super::equipment::EquipSlot;
-use super::grid::Terrain;
-use super::ids::{AbilityId, ItemId, SkillId, SoundId, StatusId};
+use super::ids::{ItemId, SkillId, StatusId};
 use super::items::ItemInstance;
 use super::stats::Stat;
 
@@ -59,38 +57,12 @@ pub struct AttackStarted {
     pub windup_secs: f32,
 }
 
-/// A boss entered a new phase (a roar, new moves, faster). Sent by `enemies`; the UI (boss bar)
-/// and audio (music change) react to it. Not sent for the starting phase.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct BossPhaseChanged {
-    pub boss: Entity,
-    pub phase: u8,
-    pub total: u8,
-}
-
 /// `entity` was moved discontinuously (spawned, changed floor, Returning Feather...).
 /// Smoothed visuals (animation springs, the camera) snap instead of swinging across the map.
 /// Whoever teleports an entity sends this.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct Teleported {
     pub entity: Entity,
-}
-
-/// Play a one-off sound (when no other message already describes what happened).
-/// `at` = world position for spatial sounds; `None` = play it flat (UI, notifications).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct PlaySound {
-    pub sound: SoundId,
-    pub at: Option<Vec3>,
-}
-
-/// A foot touched the ground (sent by `animation` when IK plants a foot). The `audio` module
-/// plays a footstep for the terrain under it; others may use it for dust or splashes.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct FootPlanted {
-    pub entity: Entity,
-    pub position: Vec3,
-    pub terrain: Terrain,
 }
 
 /// Cast the spell inscribed in `slot`, aimed at `target`.
@@ -120,80 +92,11 @@ pub struct DamageRequested {
     pub trains: Option<Stat>,
 }
 
-/// A cast finished: the spell behaviour named `behavior` should happen now.
-///
-/// Behaviour systems read this and skip casts that aren't theirs:
-/// ```ignore
-/// fn my_spell(mut casts: MessageReader<AbilityCast>, ...) {
-///     for cast in casts.read().filter(|c| c.behavior == "my_spell") { ... }
-/// }
-/// ```
-#[derive(Message, Debug, Clone, Copy)]
-pub struct AbilityCast {
-    pub caster: Entity,
-    pub ability: AbilityId,
-    /// `AbilityDef::behavior`: the name of the code that implements it.
-    pub behavior: &'static str,
-    pub slot: AbilitySlot,
-    /// Where it was aimed (world position).
-    pub target: Vec3,
-    /// Spell power multiplier: Magic (`progression::spell_power_multiplier`) times the caster's
-    /// damage-dealt statuses. Multiply the spell's damage, healing or potency by it.
-    pub power: f32,
-}
-
 /// Interact with `target` (clicked) or, if `None`, the nearest `Interactable` in range.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct InteractIntent {
     pub actor: Entity,
     pub target: Option<Entity>,
-}
-
-/// Drink/eat/use an item from the inventory (quick slots 1-4, inventory window).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct UseItemIntent {
-    pub user: Entity,
-    pub item: ItemId,
-}
-
-/// Throw an item (F, then click) at a world position.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct ThrowItemIntent {
-    pub thrower: Entity,
-    pub item: ItemId,
-    pub target: Vec3,
-}
-
-/// Coat the equipped weapon with a potion (e.g. a Spoiled Brew -> Poisoned Blade).
-/// Only potions with a non-empty `PotionInfo::coating` can be used this way.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct CoatWeaponIntent {
-    pub user: Entity,
-    pub item: ItemId,
-}
-
-/// Equip the item in bag slot `inventory_slot` (index into `Inventory::slots`). Sent by the
-/// inventory window. Equipping is always allowed, even if the item's requirements aren't met
-/// (it is then equipped but inactive).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct EquipIntent {
-    pub entity: Entity,
-    pub inventory_slot: usize,
-}
-
-/// Put the item in an equipment slot back into the bag.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct UnequipIntent {
-    pub entity: Entity,
-    pub slot: EquipSlot,
-}
-
-/// Bind quick slot `quick_slot` (0-3) to `item`, or clear it with `None`.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct AssignQuickSlotIntent {
-    pub entity: Entity,
-    pub quick_slot: usize,
-    pub item: Option<ItemId>,
 }
 
 /// Pause or resume. Any player can pause; in co-op it pauses everyone.
@@ -277,12 +180,6 @@ pub struct GoldGained {
     pub amount: u32,
 }
 
-/// A potion type became identified for this run (drunk, thrown, brewed or paid for).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct PotionIdentified {
-    pub potion: ItemId,
-}
-
 /// `entity` earned XP in `skill`. Senders should already apply `difficulty::xp_scale` if relevant.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct SkillXpGained {
@@ -307,32 +204,6 @@ pub struct StatXpGained {
     pub source: Option<Entity>,
 }
 
-/// `entity` learned an ability this run (read a rune, rune teacher, NPC...).
-/// The `runes` module adds it to `RunState::known_abilities`.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct AbilityLearned {
-    pub entity: Entity,
-    pub ability: AbilityId,
-}
-
-/// `entity` reached `new_level` in `skill`.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct SkillLeveledUp {
-    pub entity: Entity,
-    pub skill: SkillId,
-    pub new_level: u32,
-}
-
-/// A player used the stairs: go one floor down.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct DescendRequested;
-
-/// Go to a specific floor (Returning Feather -> last city, resuming a save...).
-#[derive(Message, Debug, Clone, Copy)]
-pub struct TravelRequested {
-    pub depth: u32,
-}
-
 /// Floor `depth` finished building and its `FloorGrid` resource is in place.
 /// Modules that populate the floor (foraging, enemies, chests, NPCs) react to this.
 #[derive(Message, Debug, Clone, Copy)]
@@ -353,62 +224,9 @@ pub struct RunEnded {
 
 // ---------------------------------------------------------------- item use (effects module)
 
-/// Why the Returning Feather can't take you anywhere right now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReturnBlocked {
-    /// Boss floors can't be left with a feather.
-    BossFloor,
-    /// No city on this floor or above (e.g. before the first city, or on the hub).
-    NoCity,
-    /// You are standing in the city it would take you to.
-    AlreadyThere,
-}
-
-/// Reveal the whole current floor on the map, secret entrances included (Cartographer's Scroll).
-/// The `map` module handles it.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct RevealFloorRequested {
-    /// Who read the scroll.
-    pub requester: Entity,
-}
-
 /// Recover part of the past life's XP (Past Knowledge Orb). Handled in Phase 2
 /// (see `docs/design/past-life.md`).
 #[derive(Message, Debug, Clone, Copy)]
 pub struct RecallPastLifeRequested {
     pub entity: Entity,
-}
-
-/// Why an item couldn't be used, thrown or used as a coating.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UseRefusal {
-    /// Not in the user's inventory (or all of them are already being used this tick).
-    NotCarried,
-    /// No such item in the registry.
-    UnknownItem,
-    /// This kind of item can't be used this way (e.g. drinking a sword, throwing food).
-    WrongKind,
-    /// The potion has no `coating` effects.
-    NoCoating,
-    /// Frozen or stunned: can't act.
-    Immobilized,
-    /// Already channeling a tool.
-    Busy,
-    /// Returning Feather: no city to go to, or on a boss floor.
-    CantReturn(ReturnBlocked),
-}
-
-/// An intent was refused. The UI can show a short message ("You can't use that here").
-#[derive(Message, Debug, Clone, Copy)]
-pub struct ItemUseRefused {
-    pub user: Entity,
-    pub item: ItemId,
-    pub reason: UseRefusal,
-}
-
-/// A tool's channel was interrupted (damage, frozen). The item was *not* used up.
-#[derive(Message, Debug, Clone, Copy)]
-pub struct ChannelInterrupted {
-    pub user: Entity,
-    pub item: ItemId,
 }

@@ -20,6 +20,7 @@
 //! All randomness comes from `RunRng::for_floor(depth, "...")` streams, so the same seed always
 //! gives the same floor, whatever the player did before.
 
+pub mod api;
 mod boss;
 mod canvas;
 mod city;
@@ -54,6 +55,7 @@ pub struct WorldGenPlugin;
 
 impl Plugin for WorldGenPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         // `core` uses this to check every floor of a new seed before the run starts.
         app.insert_resource(FloorGenerator(generate_floor))
             .init_resource::<systems::PendingFloor>()
