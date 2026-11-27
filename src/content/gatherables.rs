@@ -21,7 +21,7 @@ use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::{ItemDef, ItemKind};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
-use crate::core::rigs::RigTemplate;
+use crate::core::rigs::{GatherMotion, GatherMotionDef, RigTemplate};
 
 // --- Verdant Ruins ---
 /// A soft green herb growing on old stones. The most common plant of the ruins.
@@ -190,6 +190,16 @@ const PLANTS: &[Plant] = &[
 ];
 
 pub fn register(app: &mut App) {
+    // How gatherers move (the animation clip): everything is picked up, except the herb
+    // pulled out of the stones and the lichen chipped off the rock.
+    app.register_content(GatherMotionDef {
+        item: MOSS_HERB,
+        motion: GatherMotion::Dig,
+    })
+    .register_content(GatherMotionDef {
+        item: GLIMMER_LICHEN,
+        motion: GatherMotion::Chop,
+    });
     for plant in PLANTS {
         let item_model = ModelId(plant.item.0);
         app.register_content(ModelDef {

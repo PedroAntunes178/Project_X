@@ -1,4 +1,5 @@
-//! Procedural animation: every creature and object moves from maths, with no animation clips.
+//! Animation: KayKit's hand-made clips for humanoids, with procedural motion on top; everything
+//! else (rats, slimes, objects) moves from maths alone.
 //!
 //! Purely visual: gameplay moves entities at a fixed 60 Hz in `FixedUpdate`; this module runs
 //! every frame in `Update` and only moves the entities' *visual children* and the model parts
@@ -21,8 +22,9 @@
 //!   inscribed ability.
 //! - `objects.rs`: chest lids, loot popping out, the cauldron's potion surface.
 //! - `safety.rs`: the last line of defence (offset, tilt and NaN clamps).
-//! - `clips.rs`: skinned characters (`RigTemplate::Skinned`) play KayKit's animation clips as
-//!   their base layer; the procedural motion above stays on top (task 37 prototype).
+//! - `clips.rs`: skinned characters (`RigTemplate::Skinned`: every humanoid) play KayKit's
+//!   animation clips as their base layer (chosen per model in content, `ClipSetDef`); the
+//!   procedural motion above stays on top, plus a head look and a chest flinch on the bones.
 //!
 //! Every smoothed value goes through `core::motion::SecondOrder` (f, ζ, r), whose parameters
 //! come from the creature's `MotionProfile`: the same code makes a rat snappy and the Stone
@@ -58,6 +60,8 @@ impl Plugin for AnimationPlugin {
     fn build(&self, app: &mut App) {
         api::register(app);
         crate::enemies::api::register(app); // messages we send or read
+        crate::effects::api::register(app);
+        app.add_message::<crate::core::messages::InteractIntent>();
         app.add_systems(FixedPostUpdate, systems::record_ticks)
             .add_systems(
                 Update,
@@ -75,6 +79,7 @@ impl Plugin for AnimationPlugin {
                     (objects::start_pops, objects::animate_pops).chain(),
                     (objects::find_surfaces, objects::wobble_surfaces).chain(),
                     (
+                        clips::add_clips,
                         clips::load_clip_files,
                         clips::setup_clip_players,
                         clips::drive_clips,

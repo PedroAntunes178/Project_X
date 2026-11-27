@@ -34,7 +34,7 @@ use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::monsters::{MonsterDef, MonsterRank};
 use crate::core::motion::MotionParams;
 use crate::core::registry::RegisterContent;
-use crate::core::rigs::{MotionProfile, RigTemplate};
+use crate::core::rigs::{ClipSet, ClipSetDef, MotionProfile, RigTemplate};
 
 pub const RUIN_RAT: MonsterId = MonsterId("ruin_rat");
 pub const SKELETON: MonsterId = MonsterId("skeleton");
@@ -60,16 +60,105 @@ pub const DANGER_ZONE_MODEL: ModelId = ModelId("danger_zone");
 pub const BOULDER_MODEL: ModelId = ModelId("warden_boulder");
 pub const RUBBLE_MODEL: ModelId = ModelId("warden_rubble");
 
+// Clips of the humanoid monsters (task 37). Speeds were measured in Blender on each converted
+// model (the feet's speed while planted, so walking doesn't slide), hit times on the attack
+// clip (the moment the blow lands). The clips must be in the model's .glb: the skeleton's
+// come from `kaykit_to_rig.py`, the others' from `repose_biped.py --bind` (`BIND_CLIPS`).
+
+/// The skeleton shambles (`Skeletons_Walking`), punches, and awakens when a player comes near.
+pub const SKELETON_CLIPS: ClipSet = ClipSet {
+    idle: "Skeletons_Idle",
+    walk: "Skeletons_Walking",
+    run: "Running_A",
+    attack: "Melee_Unarmed_Attack_Punch_A",
+    hit: "Hit_B",
+    death: "Skeletons_Death",
+    notice: Some("Skeletons_Awaken_Standing"),
+    gather: None,
+    use_item: None,
+    throw: None,
+    interact: None,
+    walk_speed: 0.32,
+    run_speed: 1.87,
+    attack_hit_secs: 0.5,
+    tempo: 1.0,
+};
+
+/// The golem: a slow, heavy walk and a punch.
+pub const GOLEM_CLIPS: ClipSet = ClipSet {
+    idle: "Idle_A",
+    walk: "Walking_C",
+    run: "Running_A",
+    attack: "Melee_Unarmed_Attack_Punch_A",
+    hit: "Hit_A",
+    death: "Death_A",
+    notice: None,
+    gather: None,
+    use_item: None,
+    throw: None,
+    interact: None,
+    walk_speed: 0.29,
+    run_speed: 1.75,
+    attack_hit_secs: 0.5,
+    tempo: 0.85,
+};
+
+/// The Rat King: a jaunty walk, a sceptre chop, a little quicker than everyone.
+pub const RAT_KING_CLIPS: ClipSet = ClipSet {
+    idle: "Idle_B",
+    walk: "Walking_B",
+    run: "Running_B",
+    attack: "Melee_1H_Attack_Chop",
+    hit: "Hit_B",
+    death: "Death_B",
+    notice: None,
+    gather: None,
+    use_item: None,
+    throw: None,
+    interact: None,
+    walk_speed: 0.74,
+    run_speed: 3.9,
+    attack_hit_secs: 0.58,
+    tempo: 1.1,
+};
+
+/// The Stone Warden: heavy and slow, slams with both fists.
+pub const STONE_WARDEN_CLIPS: ClipSet = ClipSet {
+    idle: "Idle_A",
+    walk: "Walking_C",
+    run: "Running_A",
+    attack: "Melee_2H_Attack_Chop",
+    hit: "Hit_A",
+    death: "Death_A",
+    notice: None,
+    gather: None,
+    use_item: None,
+    throw: None,
+    interact: None,
+    walk_speed: 0.67,
+    run_speed: 3.7,
+    attack_hit_secs: 0.75,
+    tempo: 0.75,
+};
+
 /// How a monster looks: its Blender model (if any) and rig, plus the placeholder fallback.
 struct Look {
     gltf: Option<&'static str>,
     rig: RigTemplate,
+    /// The clips of a skinned model (`RigTemplate::Skinned`), `None` for procedural ones.
+    clips: Option<ClipSet>,
     shape: PlaceholderShape,
     color: Color,
 }
 
 /// Registers a monster together with its model (same name as the monster).
 fn add(app: &mut App, look: Look, def: MonsterDef) {
+    if let Some(clips) = look.clips {
+        app.register_content(ClipSetDef {
+            model: def.model,
+            clips,
+        });
+    }
     app.register_content(ModelDef {
         id: def.model,
         shape: look.shape,
@@ -126,6 +215,7 @@ pub fn register(app: &mut App) {
         Look {
             gltf: Some("models/rat.glb"),
             rig: RigTemplate::Quadruped,
+            clips: None,
             shape: PlaceholderShape::Capsule {
                 radius: 0.15,
                 height: 0.3,
@@ -173,9 +263,11 @@ pub fn register(app: &mut App) {
     add(
         app,
         Look {
-            // KayKit Skeleton Minion (`tools/blender/kaykit_to_rig.py --recipe skeleton_minion`).
+            // KayKit Skeleton Minion (`tools/blender/kaykit_to_rig.py --recipe skeleton_minion`),
+            // skinned, with KayKit's skeleton clips.
             gltf: Some("models/kaykit/skeleton_minion.glb"),
-            rig: RigTemplate::Biped,
+            rig: RigTemplate::Skinned,
+            clips: Some(SKELETON_CLIPS),
             shape: PlaceholderShape::Capsule {
                 radius: 0.3,
                 height: 1.1,
@@ -212,6 +304,7 @@ pub fn register(app: &mut App) {
         Look {
             gltf: Some("models/slime.glb"),
             rig: RigTemplate::Single,
+            clips: None,
             shape: PlaceholderShape::Sphere { radius: 0.4 },
             color: Color::srgb(0.35, 0.6, 0.3),
         },
@@ -246,6 +339,7 @@ pub fn register(app: &mut App) {
         Look {
             gltf: Some("models/rat_skeleton.glb"),
             rig: RigTemplate::Quadruped,
+            clips: None,
             shape: PlaceholderShape::Capsule {
                 radius: 0.2,
                 height: 0.4,
@@ -290,6 +384,7 @@ pub fn register(app: &mut App) {
         Look {
             gltf: Some("models/floating_slime.glb"),
             rig: RigTemplate::Floating,
+            clips: None,
             shape: PlaceholderShape::Sphere { radius: 0.35 },
             color: Color::srgb(0.7, 0.9, 1.0),
         },
@@ -326,7 +421,8 @@ pub fn register(app: &mut App) {
         app,
         Look {
             gltf: Some("models/golem.glb"),
-            rig: RigTemplate::Biped,
+            rig: RigTemplate::Skinned,
+            clips: Some(GOLEM_CLIPS),
             shape: PlaceholderShape::Cuboid {
                 size: Vec3::new(1.0, 1.6, 0.8),
             },
@@ -371,7 +467,8 @@ pub fn register(app: &mut App) {
         app,
         Look {
             gltf: Some("models/rat_king.glb"),
-            rig: RigTemplate::Biped,
+            rig: RigTemplate::Skinned,
+            clips: Some(RAT_KING_CLIPS),
             shape: PlaceholderShape::Capsule {
                 radius: 0.5,
                 height: 0.6,
@@ -416,7 +513,8 @@ pub fn register(app: &mut App) {
         app,
         Look {
             gltf: Some("models/stone_warden.glb"),
-            rig: RigTemplate::Biped,
+            rig: RigTemplate::Skinned,
+            clips: Some(STONE_WARDEN_CLIPS),
             shape: PlaceholderShape::Cuboid {
                 size: Vec3::new(1.6, 2.4, 1.6),
             },

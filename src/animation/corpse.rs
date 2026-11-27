@@ -14,6 +14,11 @@
 //!   squashes, droops the head and arms) and despawns it after `CORPSE_SECS`.
 //!
 //! Dead *players* aren't despawned (they get `Dead`); their `Animator` collapses them in place.
+//!
+//! Skinned creatures (animated by clips, `clips.rs`) keep playing: their visual's animation
+//! player moves to the corpse with the bones and plays the death clip. Their corpse doesn't
+//! collapse procedurally; it only stays a little longer ([`SKINNED_CORPSE_SECS`]) and shrinks
+//! away at the end.
 
 use bevy::prelude::*;
 
@@ -22,10 +27,13 @@ use super::api::Remains;
 use super::safety::{clamp_tilt, finite_transform, max_tilt, tilt_rotation};
 use crate::core::components::{Health, Model};
 use crate::core::motion::{MotionParams, SecondOrder};
+use crate::core::rigs::RigTemplate;
 use crate::core::states::AppState;
 
 /// How long a corpse stays before it disappears (seconds).
 pub const CORPSE_SECS: f32 = 1.6;
+/// How long the corpse of a skinned creature stays: long enough for its death clip.
+pub const SKINNED_CORPSE_SECS: f32 = 2.6;
 /// The corpse shrinks away during the last part of its life (seconds).
 const FADE_SECS: f32 = 0.4;
 
@@ -41,6 +49,8 @@ pub struct Corpse {
     collapse: SecondOrder<f32>,
     /// Parts that go limp: (entity, local transform at death, how it droops).
     limp: Vec<(Entity, Transform, Quat)>,
+    /// Skinned: its death clip plays; no procedural collapse.
+    skinned: bool,
 }
 
 impl Corpse {
@@ -58,17 +68,29 @@ impl Corpse {
             },
             collapse: SecondOrder::new(body, 0.0),
             limp: Vec::new(),
+            skinned: false,
         }
     }
 
     /// The corpse's world transform after `dt` more seconds, or `None` when it should go.
     pub fn update(&mut self, dt: f32) -> Option<Transform> {
         self.elapsed += dt.max(0.0);
-        if self.elapsed >= CORPSE_SECS {
+        let lifetime = if self.skinned {
+            SKINNED_CORPSE_SECS
+        } else {
+            CORPSE_SECS
+        };
+        if self.elapsed >= lifetime {
             return None;
         }
+        let fade = ((lifetime - self.elapsed) / FADE_SECS).clamp(0.0, 1.0);
+        if self.skinned {
+            return Some(finite_transform(Transform {
+                scale: Vec3::splat(fade.max(0.01)),
+                ..self.start
+            }));
+        }
         let c = self.collapse.update(dt, 1.0).clamp(0.0, 1.2);
-        let fade = ((CORPSE_SECS - self.elapsed) / FADE_SECS).clamp(0.0, 1.0);
         let tilt = clamp_tilt(
             tilt_rotation(Vec2::new(self.fall.x, self.fall.z) * max_tilt() * c),
             max_tilt(),
@@ -120,9 +142,10 @@ pub(super) fn leave_corpse(
         animator.height(),
         animator.profile().body,
     );
+    corpse.skinned = animator.template == RigTemplate::Skinned;
     // Head and arms go limp; arms fall outwards (each to its own side), starting from where
     // they hang (a biped's arms are modelled in a T-pose, see `arm_hang`).
-    if let Some(rig) = animator.rig() {
+    if let Some(rig) = animator.rig().filter(|_| !corpse.skinned) {
         let droops = [
             (rig.head, Quat::IDENTITY, Quat::from_rotation_x(0.6)),
             (

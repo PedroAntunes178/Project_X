@@ -262,6 +262,10 @@ pub struct Animator {
     shake: Option<Shake>,
     /// Direction the last hit came from (dead creatures fall away from it).
     last_hit_away: Vec3,
+    /// This frame's ground velocity and what the creature looks at (world), for the clip layer
+    /// of skinned models (`clips.rs`).
+    last_velocity: Vec3,
+    last_look: Option<Vec3>,
     /// Grows with distance walked; drives hops, tail sway and orbiting.
     gait_phase: f32,
     orbit_angle: f32,
@@ -299,6 +303,8 @@ impl Animator {
             hit: None,
             shake: None,
             last_hit_away: Vec3::NEG_Z,
+            last_velocity: Vec3::ZERO,
+            last_look: None,
             gait_phase: 0.0,
             orbit_angle: 0.0,
             last_base: None,
@@ -336,6 +342,18 @@ impl Animator {
     /// The visual child's animated offset (without its rest transform) from last frame.
     pub fn last_offset(&self) -> Transform {
         self.last_offset
+    }
+
+    /// The horizontal velocity used this frame (gameplay's `Velocity`, or measured between
+    /// gameplay ticks for creatures without one).
+    pub fn ground_velocity(&self) -> Vec3 {
+        self.last_velocity
+    }
+
+    /// Where the creature looks this frame (an attack's aim, else the nearest point of
+    /// interest), if anywhere.
+    pub fn look_target(&self) -> Option<Vec3> {
+        self.last_look
     }
 
     pub fn last_hit_away(&self) -> Vec3 {
@@ -465,6 +483,14 @@ impl Animator {
         let acceleration =
             finite_vec_or(self.springs.velocity.velocity(), Vec3::ZERO).clamp_length_max(50.0);
         let speed = flat_velocity.length();
+        self.last_velocity = flat_velocity;
+        self.last_look = self
+            .attack
+            .as_ref()
+            .filter(|a| !a.in_place)
+            .map(|a| a.aim)
+            .or(input.look_at)
+            .filter(|p| p.is_finite());
         let step_length = profile.step_length.max(0.05);
         self.gait_phase = (self.gait_phase + speed * dt / step_length * PI) % (TAU * 64.0);
 
@@ -585,8 +611,10 @@ impl Animator {
             planted: gait.planted,
         };
 
-        // --- Parts.
-        if let RigBinding::Bound(rig) = &self.rig {
+        // --- Parts (a skinned model's bones are posed by its clips instead).
+        if let RigBinding::Bound(rig) = &self.rig
+            && style != Style::Skinned
+        {
             let model_to_world = Transform {
                 translation: entity_position,
                 rotation: entity_rotation,

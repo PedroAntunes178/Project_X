@@ -7,27 +7,9 @@ use crate::core::ids::{CharacterId, ModelId};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::monsters::CharacterDef;
 use crate::core::registry::RegisterContent;
-use crate::core::rigs::{ClipSet, MotionProfile, RigTemplate};
+use crate::core::rigs::{ClipSet, ClipSetDef, MotionProfile, RigTemplate};
 
 pub const WANDERER: CharacterId = CharacterId("wanderer");
-/// Task 37 prototype: the Wanderer with KayKit's skeleton and animation clips (shown next to
-/// the rigid one in `animation_demo`; not used by the game yet).
-pub const WANDERER_SKINNED: ModelId = ModelId("wanderer_skinned");
-
-/// The Wanderer's clips (prototype). Speeds and the hit time were measured in Blender on the
-/// converted model (feet speed while planted; the moment the sword hand moves down fastest).
-pub const WANDERER_CLIPS: ClipSet = ClipSet {
-    idle: "Idle_A",
-    walk: "Walking_A",
-    run: "Running_A",
-    attack: "Melee_1H_Attack_Chop",
-    hit: "Hit_A",
-    death: "Death_A",
-    walk_speed: 0.52,
-    run_speed: 1.87,
-    attack_hit_secs: 0.58,
-};
-
 /// Shown where the player clicks to walk.
 pub const CLICK_MARKER: ModelId = ModelId("click_marker");
 
@@ -39,20 +21,15 @@ pub fn register(app: &mut App) {
             height: 1.1,
         },
         color: Color::srgb(0.2, 0.45, 0.8),
-        // KayKit Barbarian without armor (`tools/blender/kaykit_to_rig.py --recipe wanderer`).
+        // KayKit Barbarian without armor (`tools/blender/kaykit_to_rig.py --recipe wanderer`),
+        // skinned: KayKit's animation clips move it, with procedural motion on top.
         gltf: Some("models/kaykit/wanderer.glb"),
-        rig: RigTemplate::Biped,
-    })
-    .register_content(ModelDef {
-        id: WANDERER_SKINNED,
-        shape: PlaceholderShape::Capsule {
-            radius: 0.3,
-            height: 1.1,
-        },
-        color: Color::srgb(0.2, 0.45, 0.8),
-        // `tools/blender/kaykit_to_rig.py --recipe wanderer_skinned` (clips built in).
-        gltf: Some("models/kaykit/wanderer_skinned.glb"),
         rig: RigTemplate::Skinned,
+    })
+    // Its clips: KayKit's standard humanoid set (idle, walk, run, a one-handed chop, gathering).
+    .register_content(ClipSetDef {
+        model: ModelId("wanderer"),
+        clips: ClipSet::KAYKIT,
     })
     // The marker shown where the player clicks to walk (see `player::input`).
     .register_content(ModelDef {
