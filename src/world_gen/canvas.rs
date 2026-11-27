@@ -1,19 +1,20 @@
 //! The drawing surface the generators paint on before the floor becomes a `FloorGrid`.
 //!
-//! While a floor is being *built*, it's much easier to think in lattice coordinates: "the point
-//! at column `x`, row `z`", "the point to its right". That's exactly what gameplay code must
-//! never do (the final grid is distorted and may become more irregular one day), so this
-//! convenience stays inside `world_gen`: generators paint terrain, heights and spawns on a
-//! `Canvas`, and `into_grid` turns it into the real `FloorGrid` at the very end.
+//! While a floor is being *built*, it's much easier to think in raster coordinates: "the cell
+//! at column `x`, row `z`", "the cell to its right". That's exactly what gameplay code must
+//! never do (the final grid is irregular), so this convenience stays inside `world_gen`:
+//! generators paint terrain, heights and spawns on a `Canvas`, and `sample.rs` turns it into
+//! the real hex-derived `FloorGrid` at the very end.
 //!
-//! Point `i` of the canvas is the same point as `PointId(i)` of the grid it becomes (both use
-//! `FloorGrid::lattice` numbering: `i = z * cols + x`).
+//! The canvas lies in world space: cell `(x, z)` is centred at `(x, z) · POINT_SPACING`, with
+//! the whole canvas centred on the origin. Canvas spawns use the cell index `z * cols + x` as
+//! their `PointId`; sampling moves them to real grid points.
 
 use std::collections::VecDeque;
 
-use crate::core::grid::{FloorGrid, PointId, Spawn, SpawnKind, Terrain};
+use crate::core::grid::{PointId, Spawn, SpawnKind, Terrain};
 
-/// The four lattice directions, as `(dx, dz)`.
+/// The four raster directions, as `(dx, dz)`.
 pub const DIRECTIONS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 #[derive(Debug, Clone)]
@@ -68,7 +69,7 @@ impl Canvas {
     }
 
     /// True for the outermost ring of points. Generators keep it `Void`, so every island has
-    /// abyss around it and distortion can keep the border straight.
+    /// abyss around it.
     pub fn on_border(&self, i: usize) -> bool {
         let (x, z) = self.xz(i);
         x == 0 || z == 0 || x + 1 == self.cols || z + 1 == self.rows
@@ -83,7 +84,7 @@ impl Canvas {
         self.height[i] = height;
     }
 
-    /// Distance between two points in lattice steps (straight line, before distortion).
+    /// Distance between two cells in cells (straight line).
     pub fn distance(&self, a: usize, b: usize) -> f32 {
         let (ax, az) = self.xz(a);
         let (bx, bz) = self.xz(b);
@@ -182,18 +183,6 @@ impl Canvas {
         self.spawns
             .retain(|s| self.terrain[s.point.index()].is_walkable());
         removed
-    }
-
-    /// Builds the real `FloorGrid`: same points, terrain, heights and spawns, laid out on a
-    /// lattice. The caller distorts it and calls `finish` (see `distort::distort`).
-    pub fn into_grid(self, depth: u32) -> FloorGrid {
-        let mut grid = FloorGrid::lattice(depth, self.cols, self.rows);
-        for (i, point) in grid.points.iter_mut().enumerate() {
-            point.terrain = self.terrain[i];
-            point.height = self.height[i];
-        }
-        grid.spawns = self.spawns;
-        grid
     }
 }
 

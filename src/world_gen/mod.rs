@@ -9,10 +9,12 @@
 //!
 //! ## How a floor is generated (`generate_floor`)
 //! 1. Read what's needed from the plan and the content registries (`content.rs`).
-//! 2. Paint the layout on a `Canvas`, in lattice coordinates (`canvas.rs`), by floor kind:
-//!    `hub.rs`, `city.rs` (hand-made templates, `stamp.rs`), `normal.rs` and `boss.rs`
+//! 2. Paint the layout on a `Canvas`, a square raster in world space (`canvas.rs`), by floor
+//!    kind: `hub.rs`, `city.rs` (hand-made templates, `stamp.rs`), `normal.rs` and `boss.rs`
 //!    (zoned islands, `island.rs`, populated by `spawns.rs`).
-//! 3. Turn it into a `FloorGrid` and distort the grid so nothing looks square (`distort.rs`).
+//! 3. Build the floor's hex-derived grid (`FloorGrid::hex_quads`, Townscaper-style irregular
+//!    quads) and give every grid point the terrain of the canvas cell under it, repairing thin
+//!    walls, crossings and doors that sampling would break (`sample.rs`).
 //! 4. Check it with `validate_floor`. If it fails (it shouldn't: the tests try thousands of
 //!    seeds), try again with fresh random streams, and as a last resort build a tiny plain
 //!    floor that always passes.
@@ -25,12 +27,12 @@ mod boss;
 mod canvas;
 mod city;
 mod content;
-mod distort;
 mod features;
 mod hub;
 mod island;
 mod noise;
 mod normal;
+mod sample;
 mod spawns;
 mod stamp;
 mod styles;
@@ -94,32 +96,32 @@ pub fn generate_floor(world: &World, rng: &RunRng, plan: &TowerPlan, depth: u32)
 /// One generation attempt (not validated). `attempt` picks fresh random streams for the
 /// layout and spawns; attempt 0 is what a seed normally produces.
 pub fn build_floor(content: &FloorContent, rng: &RunRng, attempt: u32) -> FloorGrid {
-    let depth = content.depth;
+    let (canvas, mut grid_rng) = build_canvas(content, rng, attempt);
+    finish_grid(canvas, content.depth, &mut grid_rng)
+}
+
+/// The layout painted on a canvas, plus the random stream that shapes the floor's grid.
+fn build_canvas(
+    content: &FloorContent,
+    rng: &RunRng,
+    attempt: u32,
+) -> (Canvas, chacha20::ChaCha8Rng) {
     let canvas = match content.kind {
         FloorKind::Hub => hub::build(content),
         FloorKind::City => city::build(content, rng),
         FloorKind::Normal => normal::build(content, rng, attempt),
         FloorKind::Boss => boss::build(content, rng, attempt),
     };
-    let mut grid_rng = match content.kind {
+    let grid_rng = match content.kind {
         FloorKind::Hub => hub::hub_rng(),
-        _ => rng.for_floor(depth, &stream_label("grid", attempt)),
+        _ => rng.for_floor(content.depth, &stream_label("grid", attempt)),
     };
-    finish_grid(canvas, depth, &mut grid_rng)
+    (canvas, grid_rng)
 }
 
-/// Canvas → distorted `FloorGrid`.
-fn finish_grid(mut canvas: Canvas, depth: u32, rng: &mut chacha20::ChaCha8Rng) -> FloorGrid {
-    // Points without ground have no height (tidier for the terrain mesher and the map).
-    for p in 0..canvas.len() {
-        if canvas.terrain[p] == Terrain::Void {
-            canvas.height[p] = 0;
-        }
-    }
-    let (cols, rows) = (canvas.cols, canvas.rows);
-    let mut grid = canvas.into_grid(depth);
-    distort::distort(&mut grid, cols, rows, rng);
-    grid
+/// Canvas → hex-derived `FloorGrid` (see `sample.rs`). `rng` shapes the grid.
+fn finish_grid(canvas: Canvas, depth: u32, rng: &mut chacha20::ChaCha8Rng) -> FloorGrid {
+    sample::canvas_to_grid(&canvas, depth, rng).0
 }
 
 /// The name of a random stream for a generation attempt: `"layout"`, `"layout#1"`...

@@ -54,10 +54,14 @@ potion appearances.
 ## Floor shape and look
 - **Floating islands:** each floor is an island hanging in the tower's dark central shaft; its
   edges and chasms drop into the abyss, which fades into fog.
-- **Irregular grid ("dual grid", as in Townscaper / Bad North):** the floor is a grid of points
-  pushed around by smooth noise and relaxed, so no cell is square. Points carry the gameplay
-  data (height level, terrain); the four-sided cells between them carry the visuals.
-- **Height levels:** points have height levels (one level = a 1.6 m cliff). Walking between
+- **Irregular grid ("dual grid", Townscaper's hex-derived quads):** a big hexagon of
+  triangles, random pairs merged into quads, every shape subdivided into small quads and then
+  relaxed, so cells are irregular four-sided shapes about 2 m across and 3 to 6 of them meet at
+  a point. No cell is square and the floor never looks like a warped chessboard. Points carry
+  the gameplay data (height level, terrain); the four-sided cells between them carry the
+  visuals. The hexagon is only the canvas: the island inside it is shaped by the generator.
+- **Height levels:** points have height levels (one level = a 1.6 m cliff). Floors are mostly
+  flat for now (each biome decides how many levels it uses); heights keep working everywhere. Walking between
   levels needs a ramp/stairs point; otherwise a level change is a cliff that blocks movement.
   Higher ground blocks line of sight; standing on it lets you see over lower ground.
 - **Terrain kinds:** ground, ramp, bridge, shallow liquid (a ford, slow), deep liquid and
@@ -91,8 +95,9 @@ potion appearances.
   props, WFC rules), so it looks distinct too. New biomes can reuse a style with new numbers.
 - **Layout comes from gameplay, looks from blocks:** a seeded generator decides heights, terrain
   and spawns (and must pass the fairness check); blocks and WFC only decide how it looks.
-- Currently the grid keeps 4 neighbours per point (a distorted square grid). Gameplay code only
-  uses the point graph, so a more irregular Townscaper-style grid can replace it later.
+- Generators still paint the layout on a square raster; the last step samples it onto the
+  hex-derived grid, keeping thin walls closed and thin crossings (bridges, fords, staircases,
+  doors) open. Gameplay code only uses the point graph (neighbours, paths, nearest point).
 
 ## Player and controls
 - 1 character (Wanderer). Weapons: **Sword** and basic **Staff**. Later, weapons branch into

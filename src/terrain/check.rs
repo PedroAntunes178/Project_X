@@ -286,6 +286,32 @@ pub(crate) mod tests {
         g
     }
 
+    /// The showcase floor's art painted onto a hex-derived grid (`FloorGrid::hex_quads`): each
+    /// point takes the art cell under it (cells 2 m apart, like the lattice). Points with 3, 5
+    /// and 6 neighbours and quads of every shape, with cliffs, ramps, liquids and bridges.
+    pub(crate) fn hex_showcase_floor(seed: u64) -> FloorGrid {
+        let lattice = showcase_floor();
+        let (columns, rows) = (12, 11);
+        let mut g = FloorGrid::hex_quads(
+            1,
+            FloorGrid::hex_rings_for_radius(13.0),
+            &mut ChaCha8Rng::seed_from_u64(seed),
+        );
+        let half = Vec2::new(columns as f32 - 1.0, rows as f32 - 1.0);
+        for p in &mut g.points {
+            let cell = ((p.pos + half) / 2.0).round();
+            let inside =
+                cell.x >= 0.0 && cell.y >= 0.0 && cell.x < columns as f32 && cell.y < rows as f32;
+            if inside {
+                let source =
+                    lattice.point(FloorGrid::lattice_id(columns, cell.x as u32, cell.y as u32));
+                p.terrain = source.terrain;
+                p.height = source.height;
+            }
+        }
+        g
+    }
+
     /// Builds the whole floor in a terrain style and runs the comparison.
     pub(crate) fn check(
         grid: &FloorGrid,
@@ -337,6 +363,28 @@ pub(crate) mod tests {
     fn procedural_blocks_match_ground_height() {
         let samples = check(&showcase_floor(), &BlockSet::procedural(), &PLAIN);
         assert_matches(&samples);
+    }
+
+    /// Quads of any shape (the hex-derived grid) mesh without gaps, and the drawn ground
+    /// matches `ground_height` there too, heights included.
+    #[test]
+    fn hex_grid_floors_match_ground_height() {
+        for seed in 0..4 {
+            let grid = hex_showcase_floor(seed);
+            let degree = |n: usize| grid.neighbors.iter().filter(|a| a.len() == n).count();
+            assert!(
+                degree(3) > 0 && degree(5) + degree(6) > 0,
+                "an irregular grid"
+            );
+            let heights: std::collections::HashSet<u8> = grid
+                .points
+                .iter()
+                .filter(|p| p.terrain != Terrain::Void)
+                .map(|p| p.height)
+                .collect();
+            assert!(heights.len() >= 3, "several height levels: {heights:?}");
+            assert_matches(&check(&grid, &BlockSet::procedural(), &PLAIN));
+        }
     }
 
     /// The check really catches blocks that break the ground rule: here every cliff edge is
@@ -392,6 +440,7 @@ pub(crate) mod tests {
         // Every style (they use different variants), and the plain style (all variants).
         for style in STYLES.iter().chain([&PLAIN]) {
             assert_matches(&check(&showcase_floor(), &blocks, style));
+            assert_matches(&check(&hex_showcase_floor(1), &blocks, style));
         }
     }
 
