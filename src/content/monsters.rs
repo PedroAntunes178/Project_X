@@ -173,7 +173,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         Look {
-            gltf: Some("models/skeleton.glb"),
+            // KayKit Skeleton Minion (`tools/blender/kaykit_to_rig.py --recipe skeleton_minion`).
+            gltf: Some("models/kaykit/skeleton_minion.glb"),
             rig: RigTemplate::Biped,
             shape: PlaceholderShape::Capsule {
                 radius: 0.3,

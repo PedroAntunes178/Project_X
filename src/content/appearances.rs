@@ -38,14 +38,15 @@ fn add(
 }
 
 pub fn register(app: &mut App) {
-    // A thin shell around the Wanderer's body (its torso is roughly 0.4 m wide).
+    // A thin shell around the Wanderer's body (KayKit Barbarian: from the hips up, the torso is
+    // about 0.5 m wide at the belt, 0.42 m deep and 0.4 m tall up to the shoulders).
     add(
         app,
         TRAVELER_GARB,
         HUMAN,
         ModelId("traveler_garb_human"),
         PlaceholderShape::Cuboid {
-            size: Vec3::new(0.44, 0.36, 0.3),
+            size: Vec3::new(0.56, 0.4, 0.44),
         },
         Color::srgb(0.55, 0.45, 0.3),
     );
@@ -55,7 +56,7 @@ pub fn register(app: &mut App) {
         HUMAN,
         ModelId("iron_mail_human"),
         PlaceholderShape::Cuboid {
-            size: Vec3::new(0.48, 0.4, 0.34),
+            size: Vec3::new(0.6, 0.44, 0.48),
         },
         Color::srgb(0.45, 0.45, 0.5),
     );
@@ -77,7 +78,7 @@ pub fn register(app: &mut App) {
         HUMAN,
         ModelId("ranger_leathers_human"),
         PlaceholderShape::Cuboid {
-            size: Vec3::new(0.46, 0.38, 0.32),
+            size: Vec3::new(0.58, 0.42, 0.46),
         },
         Color::srgb(0.35, 0.45, 0.25),
     );
@@ -87,7 +88,7 @@ pub fn register(app: &mut App) {
         HUMAN,
         ModelId("steel_plate_human"),
         PlaceholderShape::Cuboid {
-            size: Vec3::new(0.52, 0.42, 0.36),
+            size: Vec3::new(0.64, 0.46, 0.5),
         },
         Color::srgb(0.6, 0.62, 0.68),
     );

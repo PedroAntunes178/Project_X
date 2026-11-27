@@ -116,6 +116,11 @@ RECIPES = {
         "input": f"{SOURCE}/Lorekeeper.glb",
         "output": f"{OUT}/lorekeeper.glb",
     },
+    # NPCs (chosen with the owner, 27 Nov 2026), as they come.
+    "greeter": {"input": f"{SOURCE}/Ranger.glb", "output": f"{OUT}/greeter.glb"},
+    "merchant": {"input": f"{SOURCE}/Hoarder.glb", "output": f"{OUT}/merchant.glb"},
+    "healer": {"input": f"{SOURCE}/Cleric.glb", "output": f"{OUT}/healer.glb"},
+    "tavern_keeper": {"input": f"{SOURCE}/Farmer_A.glb", "output": f"{OUT}/tavern_keeper.glb"},
     # The skeleton monster: the Skeleton Minion (its cloak follows the body, its jaw the head).
     "skeleton_minion": {
         "input": f"{SOURCE}/Skeleton_Minion.glb",
@@ -415,11 +420,17 @@ def convert(job):
         obj.matrix_world = Matrix.Identity(4)
         meshes.append(obj)
 
-    # 2. Strip the character prefix: `Barbarian_ArmLeft` -> `ArmLeft`.
+    # 2. Name the parts: a mesh whose name ends with a rig part is that part
+    # (`Farmer_A_Head` -> `Head`); the others lose the prefix all meshes share
+    # (`Hoarder_HipPouch_Left` -> `HipPouch_Left`).
+    names = [obj.name.split(".")[0] for obj in meshes]
+    prefix = os.path.commonprefix(names)
+    prefix = prefix[: prefix.rfind("_") + 1]
     parts = {}
-    for obj in meshes:
-        short = obj.name.split("_")[-1] if "_" in obj.name else obj.name
-        short = short.split(".")[0]
+    for obj, full in zip(meshes, names):
+        short = next((p for p in PARTS if full.endswith(p)), full[len(prefix) :])
+        if short in parts:
+            sys.exit(f"two meshes named {short}")
         obj.name = f"kk_{short}"  # temporary, so real part names stay free
         parts[short] = obj
 
