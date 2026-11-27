@@ -45,6 +45,21 @@ const ARM_PITCH_LIMIT: f32 = 2.6;
 const ARM_SPREAD_LIMIT: (f32, f32) = (-0.3, 2.0);
 /// Tail limit (radians to each side).
 const TAIL_LIMIT: f32 = 0.9;
+/// The standard pose (`docs/design/rigs.md`): biped arms are modelled sticking straight out to
+/// the sides (KayKit's T-pose). Standing relaxed, they hang this far down from there (radians;
+/// 90° would be straight down, a bit less keeps chunky hands clear of the belly).
+pub const ARM_HANG: f32 = 72.0 * PI / 180.0;
+
+/// The rotation that takes an arm from its modelled rest pose to hanging relaxed: for bipeds
+/// (T-pose) a turn of `ARM_HANG` around the forward axis (Z), downwards on each side; other
+/// templates' arms are modelled as they should hang. `side` is +1 for the left arm (+X),
+/// -1 for the right.
+pub fn arm_hang(template: RigTemplate, side: f32) -> Quat {
+    match template {
+        RigTemplate::Biped => Quat::from_rotation_z(-side * ARM_HANG),
+        _ => Quat::IDENTITY,
+    }
+}
 
 /// The visual child the `art` module attached to the entity.
 #[derive(Debug, Clone, Copy)]
@@ -649,11 +664,13 @@ impl Animator {
                     value.x.clamp(-ARM_PITCH_LIMIT, ARM_PITCH_LIMIT),
                     value.y.clamp(ARM_SPREAD_LIMIT.0, ARM_SPREAD_LIMIT.1),
                 );
-                // Arms hang down (-Y): turning by -pitch around X swings the hand forward (+Z),
-                // turning by `side`·spread around Z lifts it outwards.
+                // First the arm hangs (`arm_hang`: down from the T-pose), then, in the body's
+                // frame, turning by -pitch around X swings the hand forward (+Z) and turning by
+                // `side`·spread around Z lifts it outwards.
                 let local = Transform {
                     rotation: Quat::from_rotation_z(side * value.y)
                         * Quat::from_rotation_x(-value.x)
+                        * arm_hang(rig.template, side)
                         * arm.rest.rotation,
                     ..arm.rest
                 };

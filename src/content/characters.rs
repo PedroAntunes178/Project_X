@@ -21,7 +21,8 @@ pub fn register(app: &mut App) {
             height: 1.1,
         },
         color: Color::srgb(0.2, 0.45, 0.8),
-        gltf: Some("models/human.glb"),
+        // KayKit Barbarian without armor (`tools/blender/kaykit_to_rig.py --recipe wanderer`).
+        gltf: Some("models/kaykit/wanderer.glb"),
         rig: RigTemplate::Biped,
     })
     // The marker shown where the player clicks to walk (see `player::input`).

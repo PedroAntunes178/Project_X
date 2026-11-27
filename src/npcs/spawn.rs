@@ -1,8 +1,9 @@
 //! Spawning the floor's NPCs from `SpawnKind::Npc(name)` on `FloorGenerated`, and how they look.
 //!
-//! NPCs are humans (the same rigged model as the player, so the animation module makes them
-//! breathe and look around) with a small coloured gem floating above their heads, so you can
-//! tell the healer from the merchant at a glance.
+//! NPCs are KayKit characters converted to the standard `Biped` rig (like the player, so the
+//! animation module makes them breathe and look around; see `docs/design/rigs.md`), with a small
+//! coloured gem floating above their heads, so you can tell the healer from the merchant at a
+//! glance.
 
 use bevy::prelude::*;
 
@@ -31,6 +32,8 @@ const GEM_HEIGHT: f32 = 2.3;
 struct Look {
     npc: &'static str,
     body: ModelId,
+    /// The converted KayKit model (`tools/blender/kaykit_to_rig.py`).
+    gltf: &'static str,
     gem: ModelId,
     color: Color,
 }
@@ -39,30 +42,35 @@ const LOOKS: [Look; 5] = [
     Look {
         npc: npc::GREETER,
         body: ModelId("npc_greeter"),
+        gltf: "models/kaykit/greeter.glb",
         gem: ModelId("npc_greeter_gem"),
         color: Color::srgb(0.95, 0.78, 0.35),
     },
     Look {
         npc: npc::MERCHANT,
         body: ModelId("npc_merchant"),
+        gltf: "models/kaykit/merchant.glb",
         gem: ModelId("npc_merchant_gem"),
         color: Color::srgb(0.35, 0.8, 0.4),
     },
     Look {
         npc: npc::HEALER,
         body: ModelId("npc_healer"),
+        gltf: "models/kaykit/healer.glb",
         gem: ModelId("npc_healer_gem"),
         color: Color::srgb(0.95, 0.35, 0.4),
     },
     Look {
         npc: npc::RUNE_TEACHER,
         body: ModelId("npc_rune_teacher"),
+        gltf: "models/kaykit/lorekeeper.glb",
         gem: ModelId("npc_rune_teacher_gem"),
         color: Color::srgb(0.7, 0.5, 1.0),
     },
     Look {
         npc: npc::TAVERN_KEEPER,
         body: ModelId("npc_tavern_keeper"),
+        gltf: "models/kaykit/tavern_keeper.glb",
         gem: ModelId("npc_tavern_keeper_gem"),
         color: Color::srgb(0.85, 0.55, 0.25),
     },
@@ -72,7 +80,7 @@ fn look(name: &str) -> Option<&'static Look> {
     LOOKS.iter().find(|l| l.npc == name)
 }
 
-/// Registers the NPCs' models (a human body each, a placeholder gem each). This module has no
+/// Registers the NPCs' models (a KayKit body each, a placeholder gem each). This module has no
 /// content file, so its plugin registers them.
 pub(super) fn register_models(app: &mut App) {
     for look in &LOOKS {
@@ -83,7 +91,7 @@ pub(super) fn register_models(app: &mut App) {
                 height: 1.1,
             },
             color: look.color,
-            gltf: Some("models/human.glb"),
+            gltf: Some(look.gltf),
             rig: RigTemplate::Biped,
         })
         .register_content(ModelDef {
