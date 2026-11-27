@@ -15,10 +15,24 @@ Three new playable characters from KayKit, each with its own race: the **Avian S
 
 ## Decided
 - **Races differ in stats:** each race has its own **starting stats** and an **inherent
-  talent**: one or two stats gain XP slightly faster (e.g. ×1.15; tune it). Keep the differences
-  small so no race is the "right" choice. Propose the numbers to the owner (a table: race,
-  starting stats, talent, why), then put them in content (`RaceDef`) and the multiplier rule in
-  `progression` (where stat XP is granted).
+  talent**: one or two stats gain XP slightly faster. Keep the differences small so no race is
+  the "right" choice. Put them in content (`RaceDef`) and the multiplier rule in `progression`
+  (where stat XP is granted).
+- **The numbers** (proposed at the owner's request; tune them after playing). Every race starts
+  with the same total (50, like today's Wanderer with 10 in each stat) and the same total talent
+  bonus (+30% spread over its stats), so races differ in shape, not in power:
+
+  | Race (character) | Str | Tou | Agi | Dex | Mag | Talent (XP gain) | Feel |
+  |---|---|---|---|---|---|---|---|
+  | Human (Wanderer) | 10 | 10 | 10 | 10 | 10 | every stat ×1.06 | the all-rounder: no weak spot, grows evenly |
+  | Avian (Avian Swordsman) | 8 | 6 | 16 | 12 | 8 | Agility ×1.15, Dexterity ×1.15 | fast and precise, fragile; dashes |
+  | Tiefling | 8 | 8 | 10 | 8 | 16 | Magic ×1.15, Dexterity ×1.15 | the natural caster, good with thrown potions |
+  | Orc (Orc Raider) | 16 | 14 | 6 | 7 | 7 | Strength ×1.15, Toughness ×1.15 | hits hard, takes hits, carries more, slow |
+
+  Check in play: the move-speed gap between the avian (Agility 16) and the orc (6) should be
+  noticeable but small; the orc's low Agility must not lock it out of early items with Agility
+  requirements (e.g. the one asking for 15) for long. Stats go to 999, so a few points at the
+  start fade as the run goes on; the talents are what keeps each race's character.
 - **Armor looks per body type, not per race:** `AppearanceDef` is keyed by a body type that
   several races share (`RaceDef::body`). Every character body has similar dimensions (all
   KayKit `Rig_Medium`), so one look should fit all four. The owner may revisit it if something

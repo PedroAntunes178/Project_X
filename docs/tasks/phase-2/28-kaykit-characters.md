@@ -3,7 +3,8 @@
 **Touches:** `tools/blender/` (a new conversion script), `assets/models/kaykit/` (new),
 `assets/models/LICENSES.md` (new), `src/content/characters.rs`, `src/content/races.rs`,
 `src/content/monsters.rs` (models only), `src/npcs/spawn.rs` (NPC body models only),
-`src/content/appearances.rs` (if armor looks must move), `docs/design/rigs.md`.
+`src/content/appearances.rs` (if armor looks must move), `src/animation/` (the idle from the
+standard pose), `assets/models/{golem,rat_king,stone_warden}.*` (re-posed), `docs/design/rigs.md`.
 **Round:** 1. Read `CLAUDE.md`, `docs/tasks/phase-2/README.md`, `docs/design/rigs.md` and the
 Phase 1 brief for task 19 first.
 
@@ -28,6 +29,26 @@ They are **skinned** (one armature, 23 bones: `hips`, `spine`, `chest`, `head`,
 `Barbarian_ArmLeft`, `Barbarian_ArmRight`, `Barbarian_LegLeft`, `Barbarian_LegRight`, plus
 extras like `Barbarian_BearHat`. That is almost exactly our `Biped` template; they only need to
 become rigid parts.
+
+## The standard pose (decided)
+Every character model, and every monster with a humanoid body, follows **KayKit's rest pose and
+joint layout**, so one set of procedural animation rules moves them all:
+- **Rest pose:** KayKit's (check the source: arms out to the sides, legs straight, facing +Z
+  after conversion). The animation module turns that into a relaxed idle (arms down), the same
+  way for every model.
+- **Joints:** the part pivots sit where KayKit's bones are (shoulder, hip, neck, hand slot), at
+  the same *relative* places. Proportions can differ: a golem can be twice as big and broad,
+  but its shoulders are still where a shoulder is and its arms still point sideways at rest.
+- **What it doesn't cover:** quadrupeds (rat), floating and single-mesh monsters (slimes) keep
+  their own templates.
+- Write this down in `docs/design/rigs.md` (with a picture or a diagram of the pose) as the
+  rule for every future model.
+- Add a check that catches a model breaking the rule (for example in `model_viewer` or a test
+  that loads each biped and looks at its part pivots and directions).
+- **Re-pose the existing humanoid models** (`golem`, `rat_king`, `stone_warden`; the human and
+  the skeleton are replaced by KayKit models) to the standard pose in copies of their `.blend`
+  files, and check that they still animate well. If one can't be re-posed cleanly, say which
+  and why.
 
 ## Requirements
 - **Conversion script** `tools/blender/kaykit_to_rig.py` (run with Blender in background mode,

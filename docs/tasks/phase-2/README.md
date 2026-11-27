@@ -19,11 +19,11 @@ Unlike Phase 1, most Phase 2 tasks cross module borders. Each brief lists the fi
 | Gold chests | A floor with a Gold-Key chest **always holds a Gold Key** too. |
 | Structures | **Players can go inside** (if it isn't too complicated). Nice, kept buildings only in safe zones (hub, cities); everywhere else structures are **abandoned** (monsters don't keep houses up). |
 | Dash or roll | Avian dashes, orc does a heavy roll, human and tiefling roll. **0.2 s immunity** mid-motion, aimed **towards the cursor**, **not possible over the carry limit**. |
+| Standard pose | Every character model, and every monster with a humanoid body, uses **KayKit's rest pose and joint layout** (`Rig_Medium`), so they all animate the same way. The converted Wanderer is checked with the owner before it replaces the human. |
+| Race numbers | Starting stats and talents as proposed in task 29. |
 
-## Open questions (decide before the task starts)
-- **Wanderer look** (task 28): the Barbarian's head under the bear hat; check the converted model
-  together before replacing the human.
-- **Race numbers** (task 29): the starting stats and talents per race (the task proposes them).
+## Open questions
+None right now. Briefs still ask the owner to check looks (screenshots) before finishing.
 
 ## Tasks
 | # | Task | Touches (main) | After |
