@@ -3,8 +3,8 @@
 //! stairs down stand on a walled terrace reached by a ramp (the chests module locks them until
 //! the player has the Tower Key).
 //!
-//! The hub is the same in every run: even its grid distortion uses a fixed seed
-//! (`HUB_DISTORTION_SEED`), so it feels like home.
+//! The hub is the same in every run: even its grid (`FloorGrid::hex_quads`) uses a fixed seed
+//! (`HUB_GRID_SEED`), so it feels like home.
 
 use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
@@ -13,8 +13,8 @@ use super::canvas::Canvas;
 use super::content::FloorContent;
 use super::stamp::Stamp;
 
-/// Seed for the hub's distortion and critter picks (any constant works).
-pub const HUB_DISTORTION_SEED: u64 = 0x0048_5542;
+/// Seed for the hub's grid and critter picks (any constant works).
+pub const HUB_GRID_SEED: u64 = 0x0048_5542;
 /// Abyss around the template, in points.
 const MARGIN: u32 = 2;
 
@@ -51,7 +51,7 @@ heights:
 "#;
 
 pub fn hub_rng() -> ChaCha8Rng {
-    ChaCha8Rng::seed_from_u64(HUB_DISTORTION_SEED)
+    ChaCha8Rng::seed_from_u64(HUB_GRID_SEED)
 }
 
 pub fn build(content: &FloorContent) -> Canvas {

@@ -2,8 +2,9 @@
 //!
 //! Boss floors are procedural *except* the arena around the boss: a layout drawn by hand in a
 //! small text file (see `assets/arenas/`). `world_gen` stamps it onto the boss floor and
-//! generates the approach leading up to its entrances. The arena still goes through the grid
-//! distortion and the biome's Blender blocks, so it looks like the rest of the tower.
+//! generates the approach leading up to its entrances. Like the rest of the floor, the arena is
+//! then sampled by position onto the floor's irregular grid and drawn with the biome's Blender
+//! blocks, so it looks like the rest of the tower.
 //!
 //! ## Layout format
 //! Two sections, `terrain:` and `heights:`, each a block of rows of the same size (rows may be

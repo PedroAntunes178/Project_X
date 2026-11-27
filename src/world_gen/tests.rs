@@ -475,7 +475,9 @@ fn every_quad_stays_convex() {
         for depth in 0..=plan.total_floors {
             let grid = generate_floor(world, &RunRng::new(seed), &plan, depth);
             for quad in &grid.quads {
-                assert!(super::distort::is_convex(quad.map(|c| grid.point(c).pos)));
+                assert!(crate::core::grid::quad_is_convex(
+                    quad.map(|c| grid.point(c).pos)
+                ));
             }
         }
     }
@@ -965,4 +967,34 @@ mod ecs {
             Terrain::Ground
         );
     }
+}
+
+#[test]
+fn sampling_onto_the_hex_grid_needs_few_repairs() {
+    // Totals over many floors: how much the canvas → grid step had to seal, reconnect, drop.
+    let app = content_world(true);
+    let world = app.world();
+    let mut total = super::sample::SampleReport::default();
+    let mut floors = 0;
+    for seed in 0..60 {
+        let plan = plan_for(world, seed);
+        for depth in 0..=plan.total_floors {
+            let content = FloorContent::read(world, &plan, depth);
+            let (canvas, mut grid_rng) = super::build_canvas(&content, &RunRng::new(seed), 0);
+            let (_, report) = super::sample::canvas_to_grid(&canvas, depth, &mut grid_rng);
+            floors += 1;
+            total.sealed += report.sealed;
+            total.joined += report.joined;
+            total.joined_points += report.joined_points;
+            total.dropped += report.dropped;
+            total.dropped_points += report.dropped_points;
+            total.doors_missed += report.doors_missed;
+            total.spawns_missed += report.spawns_missed;
+        }
+    }
+    println!("{floors} floors: {total:?}");
+    assert_eq!(total.doors_missed, 0, "{total:?}");
+    assert_eq!(total.spawns_missed, 0, "{total:?}");
+    // Dropped slivers stay rare: on average under one point a floor.
+    assert!(total.dropped_points < floors, "{total:?}");
 }

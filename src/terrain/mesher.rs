@@ -32,7 +32,7 @@ use super::look::{BiomeLook, Palette};
 use super::variety::{Choices, Decor, WallProp};
 use crate::core::grid::{FloorGrid, LAYER_HEIGHT, POINT_SPACING, PointId, Terrain};
 
-/// Chunk side, in quads (roughly: the grid is distorted, chunks are cut by position).
+/// Chunk side, in quads (roughly: the grid is irregular, chunks are cut by position).
 pub const CHUNK_QUADS: f32 = 8.0;
 /// Chunk side in meters.
 pub const CHUNK_SIZE: f32 = CHUNK_QUADS * POINT_SPACING;

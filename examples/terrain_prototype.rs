@@ -1,4 +1,4 @@
-//! Terrain prototype: a floating island built from Blender blocks on a distorted grid.
+//! Terrain prototype: a floating island built from Blender blocks on the hex-derived grid.
 //!
 //! `cargo run --example terrain_prototype`
 //!
@@ -8,8 +8,9 @@
 //!
 //! How it works (the "dual grid" technique from Townscaper / Bad North):
 //!
-//! 1. **Distorted grid.** A square grid of corner points, each pushed around by smooth noise and
-//!    then lightly relaxed. Every cell is still a quad with 4 neighbours, but none is square.
+//! 1. **Irregular grid.** Townscaper's grid (`FloorGrid::hex_quads`): a hexagon of triangles,
+//!    merged in random pairs into quads, everything subdivided into small quads and relaxed.
+//!    Every cell is still a quad, but 3 to 6 of them meet at a corner and none is square.
 //! 2. **Data on the corners.** Each corner stores a height level (0 = no ground / abyss).
 //! 3. **Blocks on the cells.** For each cell and each height layer, the 4 corners say which are
 //!    "solid" at that layer. That 4-bit mask picks one of 5 Blender blocks (+ a 90° rotation),
@@ -18,8 +19,8 @@
 //!    cell's real (irregular) quad with bilinear interpolation, so the square blocks become
 //!    organic shapes that still line up perfectly with their neighbours (they share corners).
 //!
-//! This is a throwaway experiment: once the look is right, the real version goes into `core`
-//! (the floor as a graph of cells) and `world_gen`.
+//! The real version lives in `core::grid` (the grid), `world_gen` (the layout) and `terrain`
+//! (meshing); this example stays as a small playground for the look.
 
 use std::collections::HashMap;
 
@@ -35,11 +36,12 @@ use bevy::{
     },
 };
 use chacha20::ChaCha8Rng;
-use rand::{RngExt, SeedableRng};
+use project_x::core::grid::FloorGrid;
+use rand::SeedableRng;
 
-/// Cells per side. The grid has `CELLS + 1` corner points per side.
+/// About how many cells across the island is.
 const CELLS: usize = 28;
-/// Size of an undistorted cell in meters.
+/// Average cell size in meters (`core::grid::POINT_SPACING`).
 const CELL_SIZE: f32 = 2.0;
 /// Height of one terrain layer in meters.
 const LAYER_HEIGHT: f32 = 1.6;
@@ -47,12 +49,6 @@ const LAYER_HEIGHT: f32 = 1.6;
 const MAX_LEVEL: u8 = 4;
 /// How far the island's bottom cliffs reach down into the abyss.
 const ISLAND_DEPTH: f32 = 5.0;
-/// Smooth, large-scale distortion of the corners (fraction of a cell).
-const WARP: f32 = 0.45;
-/// Small random jitter of each corner (fraction of a cell).
-const JITTER: f32 = 0.15;
-/// Relaxation passes that even out skinny cells after distorting.
-const RELAX_STEPS: usize = 2;
 
 const ABYSS: Color = Color::srgb(0.05, 0.05, 0.09);
 
@@ -119,8 +115,10 @@ struct Blocks(HashMap<u8, Block>);
 #[derive(Resource)]
 struct Terrain {
     seed: u64,
-    /// Corner positions on the ground plane (x, z), `(CELLS + 1)²` of them.
+    /// Corner positions on the ground plane (x, z).
     corners: Vec<Vec2>,
+    /// The cells: four corner indices each, counter-clockwise (the block corner order).
+    quads: Vec<[usize; 4]>,
     /// Height level per corner.
     heights: Vec<u8>,
 }
@@ -143,83 +141,52 @@ struct TerrainMesh;
 #[derive(Component)]
 struct HelpText;
 
-fn corner_index(x: usize, z: usize) -> usize {
-    z * (CELLS + 1) + x
-}
-
 // ---------------------------------------------------------------------------------------------
 // Generation (pure functions, no ECS)
 // ---------------------------------------------------------------------------------------------
 
-/// Builds the distorted grid and the corner heights for `seed`.
+/// Builds the hex-derived grid and the corner heights for `seed`.
 fn generate(seed: u64) -> Terrain {
-    let mut rng = ChaCha8Rng::seed_from_u64(seed);
-    let side = CELLS + 1;
-    let half = CELLS as f32 * CELL_SIZE / 2.0;
+    // 1. The grid (see `core::grid::hex`): big enough for the island, a ring of abyss around.
+    let radius = CELLS as f32 * CELL_SIZE / 2.0;
+    let grid = FloorGrid::hex_quads(
+        0,
+        FloorGrid::hex_rings_for_radius(radius),
+        &mut ChaCha8Rng::seed_from_u64(seed),
+    );
+    let corners: Vec<Vec2> = grid.points.iter().map(|p| p.pos).collect();
+    let quads = grid.quads.iter().map(|q| q.map(|id| id.index())).collect();
 
-    // 1. Distorted grid: regular points + smooth warp + a little jitter (border stays straight).
-    let mut corners = Vec::with_capacity(side * side);
-    for z in 0..side {
-        for x in 0..side {
-            let base = Vec2::new(x as f32, z as f32) * CELL_SIZE - Vec2::splat(half);
-            let on_border = x == 0 || z == 0 || x == CELLS || z == CELLS;
-            if on_border {
-                corners.push(base);
-                continue;
-            }
-            let warp = Vec2::new(
-                value_noise(seed, 1, x as f32 / 5.0, z as f32 / 5.0) * 2.0 - 1.0,
-                value_noise(seed, 2, x as f32 / 5.0, z as f32 / 5.0) * 2.0 - 1.0,
-            ) * WARP;
-            let jitter = Vec2::new(
-                rng.random_range(-JITTER..JITTER),
-                rng.random_range(-JITTER..JITTER),
-            );
-            corners.push(base + (warp + jitter) * CELL_SIZE);
-        }
-    }
-
-    // 2. Relaxation: move each inner corner part of the way towards the average of its four
-    //    neighbours. This evens out very thin or skewed cells without undoing the warp.
-    for _ in 0..RELAX_STEPS {
-        let previous = corners.clone();
-        for z in 1..CELLS {
-            for x in 1..CELLS {
-                let average = (previous[corner_index(x - 1, z)]
-                    + previous[corner_index(x + 1, z)]
-                    + previous[corner_index(x, z - 1)]
-                    + previous[corner_index(x, z + 1)])
-                    / 4.0;
-                let i = corner_index(x, z);
-                corners[i] = previous[i].lerp(average, 0.3);
-            }
-        }
-    }
-
-    // 3. Heights: rolling noise, pulled down towards the edges so the floor is an island.
-    let mut heights = Vec::with_capacity(side * side);
-    for z in 0..side {
-        for x in 0..side {
-            let (fx, fz) = (x as f32, z as f32);
+    // 2. Heights: rolling noise, pulled down towards the edges so the floor is an island.
+    //    The noise is sampled by position, in cells.
+    let heights = corners
+        .iter()
+        .map(|&pos| {
+            let cell = pos / CELL_SIZE;
+            let (fx, fz) = (cell.x + 100.0, cell.y + 100.0); // noise wants positive inputs
             let noise = 0.55 * value_noise(seed, 3, fx / 6.0, fz / 6.0)
                 + 0.3 * value_noise(seed, 4, fx / 3.0, fz / 3.0)
                 + 0.15 * value_noise(seed, 5, fx / 1.5, fz / 1.5);
             // The island's outline also wobbles, so it isn't a circle.
-            let centre = CELLS as f32 / 2.0;
             let wobble = 0.75 + 0.5 * value_noise(seed, 6, fx / 4.0, fz / 4.0);
-            let distance = Vec2::new(fx - centre, fz - centre).length() / centre / wobble;
+            let distance = cell.length() / (CELLS as f32 / 2.0) / wobble;
             let height = 0.2 + 1.1 * noise - 0.9 * distance * distance;
             let level = (height * MAX_LEVEL as f32)
                 .round()
                 .clamp(0.0, MAX_LEVEL as f32) as u8;
-            let on_border = x == 0 || z == 0 || x == CELLS || z == CELLS;
-            heights.push(if on_border { 0 } else { level });
-        }
-    }
+            // Nothing beyond the island's radius (keeps the grid's outline in the abyss).
+            if cell.length() > CELLS as f32 / 2.0 {
+                0
+            } else {
+                level
+            }
+        })
+        .collect();
 
     Terrain {
         seed,
         corners,
+        quads,
         heights,
     }
 }
@@ -283,43 +250,35 @@ fn build_mesh(terrain: &Terrain, blocks: &Blocks) -> Mesh {
     let mut colors: Vec<[f32; 4]> = Vec::new();
     let mut indices: Vec<u32> = Vec::new();
 
-    for z in 0..CELLS {
-        for x in 0..CELLS {
-            let ids = [
-                corner_index(x, z),
-                corner_index(x + 1, z),
-                corner_index(x + 1, z + 1),
-                corner_index(x, z + 1),
-            ];
-            let quad = ids.map(|i| terrain.corners[i]);
+    for ids in &terrain.quads {
+        let quad = ids.map(|i| terrain.corners[i]);
 
-            for level in 1..=MAX_LEVEL {
-                let mask = ids
-                    .iter()
-                    .enumerate()
-                    .filter(|&(_, &i)| terrain.heights[i] >= level)
-                    .fold(0u8, |mask, (bit, _)| mask | 1 << bit);
-                if mask == 0 {
-                    continue;
-                }
-                let (shape, turns) = block_for_mask(mask);
-                let block = &blocks.0[&shape];
-
-                let start = positions.len() as u32;
-                for (p, color) in block.positions.iter().zip(&block.colors) {
-                    let p = (0..turns).fold(*p, |p, _| turn(p));
-                    let ground = bilinear(quad, p.x, p.z);
-                    // The bottom layer's cliffs reach down into the abyss (floating island).
-                    let y = if level == 1 {
-                        -ISLAND_DEPTH + p.y * (ISLAND_DEPTH + LAYER_HEIGHT)
-                    } else {
-                        (level as f32 - 1.0 + p.y) * LAYER_HEIGHT
-                    };
-                    positions.push([ground.x, y, ground.y]);
-                    colors.push(*color);
-                }
-                indices.extend(block.indices.iter().map(|i| start + i));
+        for level in 1..=MAX_LEVEL {
+            let mask = ids
+                .iter()
+                .enumerate()
+                .filter(|&(_, &i)| terrain.heights[i] >= level)
+                .fold(0u8, |mask, (bit, _)| mask | 1 << bit);
+            if mask == 0 {
+                continue;
             }
+            let (shape, turns) = block_for_mask(mask);
+            let block = &blocks.0[&shape];
+
+            let start = positions.len() as u32;
+            for (p, color) in block.positions.iter().zip(&block.colors) {
+                let p = (0..turns).fold(*p, |p, _| turn(p));
+                let ground = bilinear(quad, p.x, p.z);
+                // The bottom layer's cliffs reach down into the abyss (floating island).
+                let y = if level == 1 {
+                    -ISLAND_DEPTH + p.y * (ISLAND_DEPTH + LAYER_HEIGHT)
+                } else {
+                    (level as f32 - 1.0 + p.y) * LAYER_HEIGHT
+                };
+                positions.push([ground.x, y, ground.y]);
+                colors.push(*color);
+            }
+            indices.extend(block.indices.iter().map(|i| start + i));
         }
     }
 
@@ -505,32 +464,19 @@ fn update_camera(orbit: Res<Orbit>, mut camera: Query<&mut Transform, With<Camer
     }
 }
 
-/// Draws the distorted grid (lines between corners) slightly above the ground.
+/// Draws the grid (the edges of every quad) slightly above the ground.
 fn draw_grid(show: Res<ShowGrid>, terrain: Res<Terrain>, mut gizmos: Gizmos) {
     if !show.0 {
         return;
     }
-    let point = |x: usize, z: usize| {
-        let i = corner_index(x, z);
+    let point = |i: usize| {
         let p = terrain.corners[i];
         Vec3::new(p.x, terrain.heights[i] as f32 * LAYER_HEIGHT + 0.05, p.y)
     };
-    for z in 0..=CELLS {
-        for x in 0..=CELLS {
-            if x < CELLS {
-                gizmos.line(
-                    point(x, z),
-                    point(x + 1, z),
-                    Color::srgba(1.0, 1.0, 1.0, 0.6),
-                );
-            }
-            if z < CELLS {
-                gizmos.line(
-                    point(x, z),
-                    point(x, z + 1),
-                    Color::srgba(1.0, 1.0, 1.0, 0.6),
-                );
-            }
+    for quad in &terrain.quads {
+        for k in 0..4 {
+            let (a, b) = (quad[k], quad[(k + 1) % 4]);
+            gizmos.line(point(a), point(b), Color::srgba(1.0, 1.0, 1.0, 0.6));
         }
     }
 }
@@ -586,7 +532,8 @@ mod tests {
     #[test]
     fn island_edges_are_abyss() {
         let terrain = generate(7);
-        assert!(terrain.heights[corner_index(0, 0)] == 0);
+        // The grid's first point is a corner of the outer hexagon: abyss.
+        assert!(terrain.heights[0] == 0);
         assert!(
             terrain.heights.iter().any(|&h| h > 0),
             "there is some ground"

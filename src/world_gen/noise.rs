@@ -1,5 +1,5 @@
 //! Smooth "value noise": random numbers on an integer lattice, blended smoothly in between.
-//! Used for organic shapes: grid distortion, island outlines, zone borders, plateaus.
+//! Used for organic shapes: island outlines, zone borders, plateaus.
 //!
 //! It's a pure function of `(seed, channel, x, z)`, so it's deterministic and needs no RNG
 //! state: generators draw one `seed` from their `RunRng` stream and sample freely.
