@@ -3,16 +3,20 @@
 //!
 //! ## Points and quads (the "dual grid")
 //! A floor is a mesh of **points** connected into **quads** (four-sided cells). The quads are
-//! irregular: the grid is distorted so nothing looks blocky (see `examples/terrain_prototype.rs`).
+//! irregular (see `grid/hex.rs` and `examples/terrain_prototype.rs`).
 //!
 //! - **Points carry the gameplay data**: height level and terrain kind. Players, monsters, chests
 //!   and plants stand on points; paths go from point to point.
 //! - **Quads carry the visuals**: `world_gen` picks a Blender block for each quad from its four
 //!   corner points and bends it into the quad's shape.
 //!
+//! Real floors use the **hex-derived grid** (`FloorGrid::hex_quads`, see `grid/hex.rs`):
+//! Townscaper's irregular quads, where 3 to 6 quads meet at a point. `FloorGrid::lattice` (a
+//! plain square grid) is still there for tests and demos.
+//!
 //! Code outside `world_gen` should never assume a regular layout: use `neighbors`, `steps`,
-//! `nearest_point` and the positions stored on each point, never `(x, y)` arithmetic. That keeps
-//! the door open to more irregular grids (Townscaper-style) without touching gameplay code.
+//! `nearest_point` and the positions stored on each point, never `(x, y)` arithmetic, and never
+//! assume a point has four neighbours.
 //!
 //! `world_gen` builds a `FloorGrid` for each floor and inserts it as a resource.
 //! Player movement, monster AI, the map and fog of war all read it.
@@ -26,7 +30,10 @@ use serde::{Deserialize, Serialize};
 use super::ids::{ItemId, MonsterId};
 use super::items::KeyKind;
 
-/// Distance between neighbouring points before distortion, in meters.
+mod hex;
+pub use hex::{HEX_TRIANGLE_SIDE, quad_is_convex};
+
+/// Distance between neighbouring points, in meters (on average: the grid is irregular).
 pub const POINT_SPACING: f32 = 2.0;
 /// Height of one terrain level in meters (a cliff between two neighbouring levels).
 pub const LAYER_HEIGHT: f32 = 1.6;
