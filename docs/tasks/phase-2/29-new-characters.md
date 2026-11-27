@@ -1,8 +1,9 @@
 # Task 29: New characters and races
 
 **Touches:** `src/content/races.rs`, `src/content/characters.rs`, `src/content/appearances.rs`,
-`assets/models/kaykit/` (converted models), `src/ui/` (character choice), `src/core/races.rs`
-and `src/core/monsters.rs` only if the definitions need a new field, `src/persistence/` (the
+`src/core/races.rs` (stats, talent, body type), `src/progression/` (the talent multiplier),
+`assets/models/kaykit/` (converted models), `src/ui/` (character choice), `src/core/monsters.rs`
+only if character definitions need a new field, `src/persistence/` (the
 chosen character in run saves and the leaderboard, if not already stored),
 `docs/design/game-design.md` ("Player and controls", "Art").
 **Round:** 3, after task 28 (uses its conversion script). Read `CLAUDE.md`,
@@ -12,18 +13,21 @@ chosen character in run saves and the leaderboard, if not already stored),
 Three new playable characters from KayKit, each with its own race: the **Avian Swordsman**, the
 **Tiefling** and the **Orc Raider**, next to the Wanderer.
 
-## Open questions (ask the owner before starting)
-- **Races:** only a different look, or small racial traits too (e.g. a stat leaning, a starting
-  item, one racial ability)? The design doc so far has one character; any trait must stay small
-  so no race is the "right" choice.
+## Decided
+- **Races differ in stats:** each race has its own **starting stats** and an **inherent
+  talent**: one or two stats gain XP slightly faster (e.g. ×1.15; tune it). Keep the differences
+  small so no race is the "right" choice. Propose the numbers to the owner (a table: race,
+  starting stats, talent, why), then put them in content (`RaceDef`) and the multiplier rule in
+  `progression` (where stat XP is granted).
+- **Armor looks per body type, not per race:** `AppearanceDef` is keyed by a body type that
+  several races share (`RaceDef::body`). Every character body has similar dimensions (all
+  KayKit `Rig_Medium`), so one look should fit all four. The owner may revisit it if something
+  looks weird, so keep the change small and easy to split again.
 - **Choosing:** the game already has a character select screen (`AppState::CharacterSelect`,
-  `ui/menu.rs`) with only the Wanderer. Recommended: keep it and show each character's turning
-  model, race and a short description.
-- **Armor on four races:** every armor needs one look per race (`AppearanceDef`). KayKit
-  characters share the same skeleton proportions (`Rig_Medium`), so one look may fit several
-  races. Consider keying looks by **body type** instead of race (a `RaceDef::body` that several
-  races share), so new races don't multiply the armor work. Propose it; it touches `core` and
-  `content/appearances.rs`.
+  `ui/menu.rs`) with only the Wanderer. Keep it and show each character's turning model, race,
+  starting stats, talent and a short description.
+- **Dash or roll** per race is task 36 (avian dash, orc heavy roll, human and tiefling roll);
+  leave room for it in `RaceDef`.
 
 ## Assets
 In `/Users/pantunes/Documents/Hobby/project_x/assets/The Complete KayKit Collection v8/`:
@@ -36,9 +40,12 @@ In `/Users/pantunes/Documents/Hobby/project_x/assets/The Complete KayKit Collect
   **without armor**: remove helmets, plates and pads, keep clothes and what belongs to the body
   (horns, tail, wings, feathers). Extra body parts animate: `Tail` is in the `Biped` template;
   propose names for wings or similar if needed. Check the results with the owner.
-- A `RaceDef` per race (rig, body type) and a `CharacterDef` per character (model, starting
-  stats/items, motion profile).
-- Armor looks for the new races, or the body-type change above.
+- A `RaceDef` per race (rig, body type, starting stats, talent) and a `CharacterDef` per
+  character (model, starting items, motion profile). The Wanderer's human race gets stats and a
+  talent too.
+- Move the existing armor and backpack looks from race to body type, and check every armor on
+  all four characters in `model_viewer`.
+- Tests: starting stats per race, the talent multiplier, looks found by body type.
 - The chosen character is stored in the run save and shown on the leaderboard.
 - `model_viewer` shows all four; the procedural animation moves each well (tune motion profiles:
   the avian could be snappier, the orc heavier).

@@ -46,7 +46,8 @@ polishing.
   floating rock without items).
 - **Spawns** as today (player start, stairs far from it, monsters per room from habitats,
   gatherables, chests, keys, stations, the mini-boss in a room away from the start), now chosen
-  per room.
+  per room. Keep task 21's rule: a floor with a Gold-Key chest always holds a reachable Gold
+  Key.
 - **Hub, cities, boss floors:** keep their rules (hand-made hub, calm city with NPC spots, the
   boss arena stamped and reached through a procedural approach). Leave room for task 30 to put
   buildings on city and hub floors (reserved footprints).

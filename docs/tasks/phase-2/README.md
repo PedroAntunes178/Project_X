@@ -14,14 +14,16 @@ Unlike Phase 1, most Phase 2 tasks cross module borders. Each brief lists the fi
 | Heights | **Flat floors for now, height support kept** (a biome can switch it on to compare). The known height bugs still get fixed. |
 | Co-op networking | **Local co-op only**; decide about client-server when online co-op is planned. Keep following the intent rules so the option stays open. |
 | Co-op camera | **Shared camera that splits when players are far apart** (dynamic split-screen). |
+| Races | Each race has its **own starting stats** and an **inherent talent**: one or two stats train slightly faster. |
+| Armor looks | **Per body type**, not per race; every character body has similar dimensions. Revisit if it looks weird. |
+| Gold chests | A floor with a Gold-Key chest **always holds a Gold Key** too. |
+| Structures | **Players can go inside** (if it isn't too complicated). Nice, kept buildings only in safe zones (hub, cities); everywhere else structures are **abandoned** (monsters don't keep houses up). |
+| Dash or roll | Avian dashes, orc does a heavy roll, human and tiefling roll. **0.2 s immunity** mid-motion, aimed **towards the cursor**, **not possible over the carry limit**. |
 
 ## Open questions (decide before the task starts)
-- **New races** (task 29): only looks, or small racial bonuses too? Should armor looks be per
-  body type instead of per race?
-- **Gold chests** (task 21): should a floor with a Gold-Key chest always also hold a Gold Key?
-- **Structures** (task 30): decoration only, or can players enter some buildings?
 - **Wanderer look** (task 28): the Barbarian's head under the bear hat; check the converted model
   together before replacing the human.
+- **Race numbers** (task 29): the starting stats and talents per race (the task proposes them).
 
 ## Tasks
 | # | Task | Touches (main) | After |
@@ -35,19 +37,21 @@ Unlike Phase 1, most Phase 2 tasks cross module borders. Each brief lists the fi
 | 27 | [Controller support](27-controller.md) | player, camera, ui (navigation), core/settings | 26 |
 | 28 | [KayKit characters](28-kaykit-characters.md) | tools/blender, assets/models, content (characters, monsters, npcs models) | — |
 | 29 | [New characters and races](29-new-characters.md) | content (races, characters, appearances), ui (character select) | 28 |
-| 30 | [Structures](30-structures.md) | world_gen (footprints), content (structures), art | 23 |
+| 30 | [Structures you can walk into](30-structures.md) | world_gen (footprints), content (structures), art, npcs (spawn spots) | 23 |
 | 31 | [Credits](31-credits.md) | ui (menu), docs | — |
 | 32 | [Past life, completed](32-past-life.md) | progression, chests, ui | — |
 | 33 | [Local co-op: players and input](33-local-coop.md) | player, core (player slots), ui (HUD per player), persistence | 27 |
 | 34 | [Co-op camera: shared, split when apart](34-coop-camera.md) | camera, ui (layout), map (mini-maps) | 33 |
 | 35 | [KayKit props and items](35-kaykit-props.md) | assets/models, content (models of items, chests, stations, props) | 28 |
+| 36 | [Dash or roll](36-dash.md) | core (races, settings), player, combat, animation, ui (cooldown) | 26, 27, 29 |
 
 ## Suggested rounds
 Two or three tasks at a time (disk space), never two that touch the same files.
 1. **21** bug fixes, **22** hex grid, **28** KayKit characters
 2. **23** floor generator, **24** terrain look, **26** controls
 3. **25** cloud fog, **27** controller, **29** new characters
-4. **30** structures, **32** past life, **35** KayKit props, **31** credits
+4. **30** structures, **32** past life, **35** KayKit props, **36** dash or roll, **31** credits
+   (31 is small)
 5. **33** local co-op, then **34** co-op camera
 
 ## Rules for Phase 2 tasks

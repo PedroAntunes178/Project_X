@@ -2,7 +2,8 @@
 
 **Touches:** `src/chests/`, `src/combat/`, `src/enemies/`, `src/player/`, `src/bug_report/`,
 `src/inventory/`, `src/ui/` (toasts only), `src/core/difficulty.rs`, `content/loot.rs` and the
-loot models in `content/` if needed.
+loot models in `content/` if needed, `src/world_gen/spawns.rs` and `core::grid::validate_floor`
+(Gold Key placement only).
 **Round:** 1. Read `CLAUDE.md` and `docs/tasks/phase-2/README.md` first.
 
 ## Goal
@@ -35,8 +36,10 @@ For each: find the cause, fix it, and add a test that fails without the fix wher
    to them, and walking never ends inside one.
 5. **Gold chests without a Gold Key** (`19-28-28`). Gold Keys only come from chest loot (70%
    chance in one table) and city shops, so a player meets locked gold chests with no way to open
-   them and no explanation. At least: the refusal toast says where Gold Keys come from. Open
-   question for the owner: should a floor with a gold chest also spawn a Gold Key?
+   them and no explanation. **Decided:** a floor with a Gold-Key chest always holds a Gold Key
+   too, reachable without opening that chest (on the floor, in another chest, or carried by a
+   monster). Add it to the fairness check. The refusal toast also says where Gold Keys come
+   from. This touches `src/world_gen/` spawns: keep the change small (task 22 runs alongside).
 6. **"Is that a rock or an item?"** (`19-32-39`). A loot drop (`iron_mail`) looked like a grey
    cube, and picking it up failed silently because it was too heavy (only a `WARN` log line).
    Show a toast when a pickup is refused (too heavy / no room), and make dropped loot readable:
