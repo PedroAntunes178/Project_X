@@ -190,7 +190,7 @@ pub(super) fn react_to_messages(
 }
 
 /// Is any active status one that immobilizes (frozen, stunned)?
-fn is_immobilized(statuses: Option<&StatusEffects>, defs: Option<&Registry<StatusDef>>) -> bool {
+pub(super) fn is_immobilized(statuses: Option<&StatusEffects>, defs: Option<&Registry<StatusDef>>) -> bool {
     let (Some(statuses), Some(defs)) = (statuses, defs) else {
         return false;
     };

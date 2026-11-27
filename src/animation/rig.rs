@@ -13,6 +13,10 @@
 //!   (origin at the feet, +Z forward). The visual child's own rest transform is included.
 //!   IK targets are converted into this space, then into the leg's parent space.
 //!
+//! Skinned models (`RigTemplate::Skinned`) are bound the same way, but each part name stands for
+//! a bone (`core::rigs::part_bone`): equipment and the procedural layer then use the bones,
+//! which the animation clips move.
+//!
 //! Everything in this file is plain data and pure functions except `bind_rig`, which takes
 //! closures to read the hierarchy, so tests can bind fake rigs without a Bevy `World`.
 
@@ -21,7 +25,7 @@ use std::collections::HashMap;
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 
-use crate::core::rigs::{KNEE_BEND_DEGREES, RigTemplate, part};
+use crate::core::rigs::{KNEE_BEND_DEGREES, RigTemplate, part, part_bone};
 
 /// One rigid part of a model.
 #[derive(Debug, Clone, Copy)]
@@ -206,7 +210,15 @@ pub fn bind_rig(
 
     let mut by_name = HashMap::new();
     for &name in ALL_PARTS {
-        if let Some(entity) = find(name) {
+        // A skinned model has bones, not parts: `Body` is the `spine` bone and so on
+        // (`core::rigs::part_bone`). Its meshes are also named `Body`, `Head`..., but skinned
+        // meshes never move themselves (their bones bend them), so they are not what we want.
+        let node = if template == RigTemplate::Skinned {
+            part_bone(name)
+        } else {
+            name
+        };
+        if let Some(entity) = find(node) {
             let rest = local(entity).unwrap_or_default();
             let parent_rest = parent_model(entity);
             by_name.insert(

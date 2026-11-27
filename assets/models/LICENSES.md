@@ -23,7 +23,22 @@ converted models in `assets/models/kaykit/`, made from those copies by
 | `Hoarder.glb` | KayKit Mystery Monthly Series 6 (1.1) | `8 - February 2026 - Hoarder/characters/Hoarder.glb` |
 | `Farmer_A.glb` | KayKit Mystery Monthly Series 6 (1.1) | `12 - June 2026 - Farmers/characters/Farmer_A.glb` |
 
+## Copied animation clips (`assets/models/kaykit/animations/`)
+Unchanged copies, read by `kaykit_to_rig.py` and `repose_biped.py --bind` (the clips each model
+needs are copied into it).
+
+| File | Pack | Original file |
+|---|---|---|
+| `Rig_Medium_General.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_General.glb` |
+| `Rig_Medium_MovementBasic.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb` |
+| `Rig_Medium_CombatMelee.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_CombatMelee.glb` |
+| `Rig_Medium_Simulation.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_Simulation.glb` |
+| `Rig_Medium_Tools.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_Tools.glb` |
+| `Rig_Medium_Special.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_Special.glb` |
+
 ## Converted models (`assets/models/kaykit/`)
+All skinned (KayKit's skeleton kept), each with the KayKit animation clips it uses copied in.
+
 | File | Made from | Used for |
 |---|---|---|
 | `wanderer.glb` | `Barbarian.glb` (hat, fur mantle and studs removed, bracers recoloured) | the Wanderer (player) |
@@ -34,4 +49,9 @@ converted models in `assets/models/kaykit/`, made from those copies by
 | `tavern_keeper.glb` | `Farmer_A.glb` | the tavern keeper |
 | `skeleton_minion.glb` | `Skeleton_Minion.glb` | the skeleton monster |
 
-`docs/design/images/standard_pose.png` is a render of `wanderer.glb`.
+`docs/design/images/standard_pose.png` is a render of the rigid `wanderer.glb` (before task 37).
+
+## Our models with KayKit parts
+`assets/models/golem.glb`, `rat_king.glb` and `stone_warden.glb` are our own models (their
+`.blend` files), bound by `repose_biped.py --bind` to KayKit's `Rig_Medium` skeleton (taken from
+`Barbarian.glb`) and carrying KayKit animation clips from the files above.

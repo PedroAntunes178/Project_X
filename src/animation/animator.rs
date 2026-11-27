@@ -91,6 +91,10 @@ enum Style {
     Legged,
     /// Parts not found yet: only leans and faces.
     Rigid,
+    /// Skinned, animated by clips (`clips.rs`): the clips move the limbs, breathe and fall
+    /// over; here the whole body only follows the entity smoothly, turns, leans, lunges into
+    /// attacks and jolts when hit.
+    Skinned,
 }
 
 /// Gameplay positions of the last two fixed ticks, to show the body smoothly in between.
@@ -258,6 +262,10 @@ pub struct Animator {
     shake: Option<Shake>,
     /// Direction the last hit came from (dead creatures fall away from it).
     last_hit_away: Vec3,
+    /// This frame's ground velocity and what the creature looks at (world), for the clip layer
+    /// of skinned models (`clips.rs`).
+    last_velocity: Vec3,
+    last_look: Option<Vec3>,
     /// Grows with distance walked; drives hops, tail sway and orbiting.
     gait_phase: f32,
     orbit_angle: f32,
@@ -295,6 +303,8 @@ impl Animator {
             hit: None,
             shake: None,
             last_hit_away: Vec3::NEG_Z,
+            last_velocity: Vec3::ZERO,
+            last_look: None,
             gait_phase: 0.0,
             orbit_angle: 0.0,
             last_base: None,
@@ -334,6 +344,18 @@ impl Animator {
         self.last_offset
     }
 
+    /// The horizontal velocity used this frame (gameplay's `Velocity`, or measured between
+    /// gameplay ticks for creatures without one).
+    pub fn ground_velocity(&self) -> Vec3 {
+        self.last_velocity
+    }
+
+    /// Where the creature looks this frame (an attack's aim, else the nearest point of
+    /// interest), if anywhere.
+    pub fn look_target(&self) -> Option<Vec3> {
+        self.last_look
+    }
+
     pub fn last_hit_away(&self) -> Vec3 {
         self.last_hit_away
     }
@@ -370,6 +392,7 @@ impl Animator {
 
     fn style(&self) -> Style {
         match (&self.rig, self.template) {
+            (_, RigTemplate::Skinned) => Style::Skinned,
             (RigBinding::Bound(rig), _) if !rig.legs.is_empty() => Style::Legged,
             (RigBinding::Bound(_), RigTemplate::Floating) => Style::Floating,
             (RigBinding::Bound(_), _) => Style::Rigid,
@@ -460,6 +483,14 @@ impl Animator {
         let acceleration =
             finite_vec_or(self.springs.velocity.velocity(), Vec3::ZERO).clamp_length_max(50.0);
         let speed = flat_velocity.length();
+        self.last_velocity = flat_velocity;
+        self.last_look = self
+            .attack
+            .as_ref()
+            .filter(|a| !a.in_place)
+            .map(|a| a.aim)
+            .or(input.look_at)
+            .filter(|p| p.is_finite());
         let step_length = profile.step_length.max(0.05);
         self.gait_phase = (self.gait_phase + speed * dt / step_length * PI) % (TAU * 64.0);
 
@@ -497,12 +528,14 @@ impl Animator {
         };
         let height = self.springs.height.update(dt, height_target);
         let breathing = (time * 2.1 + self.seed).sin() * 0.008;
-        let bob = breathing
-            + match style {
+        let bob = match style {
+            Style::Skinned => 0.0, // the clips breathe and bob
+            _ => breathing,
+        } + match style {
                 Style::Legged => gait.lift * profile.step_height * 0.35,
                 Style::Floating => (time * 1.7 + self.seed).sin() * 0.05,
                 Style::Blob => self.gait_phase.sin().abs() * (speed * 0.06).min(0.12),
-                Style::Rigid => 0.0,
+                Style::Rigid | Style::Skinned => 0.0,
             };
 
         // --- Lean into speed and acceleration, the attack, a hit; dead bodies fall over.
@@ -516,7 +549,10 @@ impl Animator {
         if let Some(hit) = &self.hit {
             lean += flat(hit.push()) * 2.0;
         }
-        lean += flat(self.last_hit_away) * collapse * max_tilt() * 0.6;
+        if style != Style::Skinned {
+            // (Skinned bodies fall over in their death clip.)
+            lean += flat(self.last_hit_away) * collapse * max_tilt() * 0.6;
+        }
         let lean = self
             .springs
             .lean
@@ -527,6 +563,7 @@ impl Animator {
             Style::Blob => 1.0,
             Style::Floating => 0.4,
             Style::Legged | Style::Rigid => 0.15,
+            Style::Skinned => 0.0,
         };
         let mut squash = 0.0;
         if style == Style::Blob {
@@ -535,6 +572,9 @@ impl Animator {
         squash += (strike * 0.25 - windup * 0.4) * squashiness;
         squash += envelope * 0.06;
         squash -= 0.25 * collapse;
+        if style == Style::Skinned {
+            squash = 0.0; // a skinned body keeps its shape; the clips show the effort
+        }
         let squash = self.springs.squash.update(dt, squash).clamp(-0.45, 0.45);
         let wide = 1.0 / (1.0 + squash).max(0.1).sqrt();
         let scale = Vec3::new(wide, 1.0 + squash, wide);
@@ -549,7 +589,9 @@ impl Animator {
 
         // --- Assemble the visual child's offset from the entity, within the safety limits.
         // Dead: legged bodies sit down (by about a leg length), others sink a little.
-        let sink = if style == Style::Legged {
+        let sink = if style == Style::Skinned {
+            0.0
+        } else if style == Style::Legged {
             leg_length * 0.8
         } else {
             rig_height * 0.2
@@ -569,8 +611,10 @@ impl Animator {
             planted: gait.planted,
         };
 
-        // --- Parts.
-        if let RigBinding::Bound(rig) = &self.rig {
+        // --- Parts (a skinned model's bones are posed by its clips instead).
+        if let RigBinding::Bound(rig) = &self.rig
+            && style != Style::Skinned
+        {
             let model_to_world = Transform {
                 translation: entity_position,
                 rotation: entity_rotation,

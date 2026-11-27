@@ -3,10 +3,15 @@
 //! `cargo run --example animation_demo`
 //!
 //! The Wanderer (with a sword, armor and a backpack), the Rat King and the Stone Warden walk in
-//! circles that go up and down a ramp onto a plateau; a Ruin Rat, a Moss Slime and a Frost
-//! Slime circle on flat ground. A chest and a cauldron stand nearby. The demo moves the
-//! creatures itself (in `FixedUpdate`, like gameplay does) and sends the same messages combat
-//! sends; everything you see moving beyond that is the animation module.
+//! circles that go up and down a ramp onto a plateau; a Skeleton, a Golem, a Ruin Rat, a Moss
+//! Slime and a Frost Slime circle on flat ground. A chest, a plant and a cauldron stand nearby.
+//! The demo moves the creatures itself (in `FixedUpdate`, like gameplay does) and sends the same
+//! messages gameplay sends; everything you see moving beyond that is the animation module.
+//!
+//! The humanoids (Wanderer, Rat King, Stone Warden, Skeleton, Golem) are skinned and play
+//! KayKit's animation clips, with procedural motion on top (`animation::clips`); the rat and
+//! the slimes are fully procedural. The skeleton awakens when the Wanderer (a `Player`) comes
+//! near.
 //!
 //! Controls:
 //! - `A`: everyone attacks (windup, then the swing lands when combat's hit would).
@@ -20,9 +25,11 @@
 //! - `Space`: stop / resume walking (feet settle under the body).
 //! - `E`: cycle the Wanderer's armor; `B`: its backpack; `G`: toggle inscribed-ability glow.
 //! - `O`: open the chest (loot pops out); `C`: close it again.
+//! - `U`: the Wanderer drinks a potion; `I`: it interacts with the chest; `J`: it gathers the
+//!   plant (a Moss Herb: dug up). (Clips only: nothing is used up.)
 //! - `D`: show the feet IK plants (green) and the gameplay positions (white).
 //! - `Tab`: camera focus (overview, Wanderer, Wanderer from the side, Rat King, Stone Warden,
-//!   chest). Scroll: zoom.
+//!   chest, Skeleton, Golem). Scroll: zoom.
 //!
 //! `SCREENSHOT=/some/dir/prefix cargo run --example animation_demo` takes a scripted series of
 //! screenshots (`prefix_1_overview.png`, ...) and quits.
@@ -40,23 +47,28 @@ use project_x::combat::CombatPlugin;
 use project_x::content::BaseContentPlugin;
 use project_x::content::abilities::{POWER_STRIKE, STONESKIN};
 use project_x::content::biomes::VERDANT_RUINS;
+use project_x::content::gatherables::MOSS_HERB;
 use project_x::content::characters::WANDERER;
 use project_x::content::items::{
     BASIC_BACKPACK, HEALING_POTION, IRON_MAIL, MAGIC_POCKET, RANGER_LEATHERS, STEEL_PLATE,
     SWORD_ITEM, TRAVELER_GARB, WARRIORS_PACK,
 };
-use project_x::content::monsters::{FROST_SLIME, MOSS_SLIME, RAT_KING, RUIN_RAT, STONE_WARDEN};
+use project_x::content::monsters::{
+    FROST_SLIME, GOLEM, MOSS_SLIME, RAT_KING, RUIN_RAT, SKELETON, STONE_WARDEN,
+};
 use project_x::content::races::HUMAN;
 use project_x::content::stations::CAULDRON;
 use project_x::content::statuses::FROZEN;
 use project_x::core::CorePlugin;
 use project_x::core::abilities::Inscription;
-use project_x::core::components::{Dead, Faction, Health, Model, Motion, Race, Station, Velocity};
+use project_x::core::components::{
+    Dead, Faction, Gatherable, Health, Interactable, Model, Motion, Player, Race, Station, Velocity,
+};
 use project_x::core::grid::{FloorGrid, StationKind, StationQuality, Terrain};
 use project_x::core::ids::{ItemId, ModelId, MonsterId};
 use project_x::core::items::{Equipment, ItemInstance};
 use project_x::core::messages::{
-    AttackStarted, DamageKind, DamageRequested, FloorGenerated, Teleported,
+    AttackStarted, DamageKind, DamageRequested, FloorGenerated, InteractIntent, Teleported,
 };
 use project_x::core::models::{ModelDef, PlaceholderShape};
 use project_x::core::monsters::{CharacterDef, MonsterDef};
@@ -65,6 +77,7 @@ use project_x::core::registry::Registry;
 use project_x::core::rigs::{MotionProfile, RigTemplate};
 use project_x::core::states::{AppState, RunState};
 use project_x::core::status::{ActiveStatus, StatusEffects};
+use project_x::effects::api::UseItemIntent;
 use project_x::enemies::api::BossPhaseChanged;
 use project_x::terrain::TerrainPlugin;
 
@@ -82,11 +95,13 @@ const RAMP_CENTER: Vec3 = Vec3::new(5.0, 0.0, 0.0);
 const CHEST_MODEL: ModelId = ModelId("demo_chest");
 const CHEST_POSITION: Vec3 = Vec3::new(-3.0, 0.0, -9.0);
 const CAULDRON_POSITION: Vec3 = Vec3::new(-3.0, 0.0, 9.0);
+/// A plant the Wanderer can gather (`J`), on its circle.
+const PLANT_POSITION: Vec3 = Vec3::new(-1.6, 0.0, 1.0);
 
 const HELP: &str = "\
 A attack  R roar/shake  H hit  K kill  N revive  T teleport  F freeze  Space stop/walk
 P motion preset  E armor  B backpack  G glow  O open chest  C close chest  D show feet
-Tab camera  Scroll zoom";
+U use item  I interact  J gather  Tab camera  Scroll zoom";
 
 /// Who's who in the demo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,6 +130,8 @@ struct Hud;
 struct DemoChest;
 #[derive(Component)]
 struct DemoLoot;
+#[derive(Component)]
+struct DemoPlant;
 
 #[derive(Resource, Default)]
 struct DemoState {
@@ -149,13 +166,15 @@ const BACKPACKS: [Option<ItemId>; 4] = [
     Some(MAGIC_POCKET),
     None,
 ];
-const FOCUS: [&str; 6] = [
+const FOCUS: [&str; 8] = [
     "overview",
     "Wanderer",
     "Wanderer side",
     "Rat King",
     "Stone Warden",
     "chest",
+    "Skeleton",
+    "Golem",
 ];
 
 fn main() {
@@ -258,6 +277,18 @@ fn spawn_everything(
     );
     spawn_chest(&mut commands, &grid);
     commands.spawn((
+        Name::new("Moss Herb"),
+        DemoPlant,
+        Model(ModelId("moss_herb_plant")),
+        Gatherable {
+            item: MOSS_HERB,
+            amount: 1,
+        },
+        Interactable { radius: 1.5 },
+        Transform::from_translation(ground_at(&grid, PLANT_POSITION)),
+        DespawnOnExit(AppState::InRun),
+    ));
+    commands.spawn((
         Name::new("Cauldron"),
         Model(CAULDRON),
         Station {
@@ -289,6 +320,24 @@ fn spawn_creatures(
             1.3,
             FRAC_PI_2 + 2.0,
             0.9,
+        ),
+        // The skeleton circles close to the Wanderer's path, so it notices (awakens) now and
+        // then; the golem a bit further away.
+        (
+            Who::Monster(SKELETON),
+            Vec3::new(-5.0, 0.0, 4.0),
+            1.5,
+            1.2,
+            0.0,
+            0.4,
+        ),
+        (
+            Who::Monster(GOLEM),
+            Vec3::new(-9.0, 0.0, -11.0),
+            2.0,
+            1.0,
+            0.0,
+            0.6,
         ),
         (
             Who::Monster(RUIN_RAT),
@@ -348,6 +397,8 @@ fn spawn_creatures(
                         Motion(def.motion),
                         Health::new(def.max_health),
                         Faction::Player,
+                        // (So monsters and NPCs with a `notice` clip notice it.)
+                        Player,
                         Race(HUMAN),
                         Equipment {
                             weapon: Some(ItemInstance::new(SWORD_ITEM)),
@@ -390,6 +441,7 @@ fn spawn_chest(commands: &mut Commands, grid: &FloorGrid) {
         Name::new("Chest"),
         DemoChest,
         Model(CHEST_MODEL),
+        Interactable { radius: 1.5 },
         Transform::from_translation(ground_at(grid, CHEST_POSITION))
             .with_rotation(Quat::from_rotation_y(0.4)),
         DespawnOnExit(AppState::InRun),
@@ -492,6 +544,15 @@ fn keys(
     if pressed(KeyCode::KeyD) {
         state.show_feet = !state.show_feet;
     }
+    if pressed(KeyCode::KeyU) {
+        actions.use_item();
+    }
+    if pressed(KeyCode::KeyI) {
+        actions.interact(false);
+    }
+    if pressed(KeyCode::KeyJ) {
+        actions.interact(true);
+    }
     if pressed(KeyCode::Tab) {
         state.focus = (state.focus + 1) % FOCUS.len();
     }
@@ -506,6 +567,7 @@ struct DemoActions<'w, 's> {
     animators: Query<'w, 's, (&'static mut Animator, &'static Walker)>,
     statuses: Query<'w, 's, &'static mut StatusEffects>,
     chests: Query<'w, 's, Entity, With<DemoChest>>,
+    plants: Query<'w, 's, Entity, With<DemoPlant>>,
     loot: Query<'w, 's, Entity, With<DemoLoot>>,
     monsters: Res<'w, Registry<MonsterDef>>,
     characters: Res<'w, Registry<CharacterDef>>,
@@ -513,9 +575,38 @@ struct DemoActions<'w, 's> {
     phases: MessageWriter<'w, BossPhaseChanged>,
     damage: MessageWriter<'w, DamageRequested>,
     teleports: MessageWriter<'w, Teleported>,
+    interacts: MessageWriter<'w, InteractIntent>,
+    uses: MessageWriter<'w, UseItemIntent>,
 }
 
 impl DemoActions<'_, '_> {
+    /// The Wanderer drinks a potion (the clip only: the demo has no inventory).
+    fn use_item(&mut self) {
+        if let Some((wanderer, _)) = find(&self.walkers, Who::Wanderer) {
+            self.uses.write(UseItemIntent {
+                user: wanderer,
+                item: HEALING_POTION,
+            });
+        }
+    }
+
+    /// The Wanderer interacts with the chest, or gathers the plant (gameplay would wait until
+    /// it stands next to them; the demo sends the intent straight away).
+    fn interact(&mut self, plant: bool) {
+        let target = if plant {
+            self.plants.iter().next()
+        } else {
+            self.chests.iter().next()
+        };
+        if let (Some((wanderer, _)), Some(target)) = (find(&self.walkers, Who::Wanderer), target)
+        {
+            self.interacts.write(InteractIntent {
+                actor: wanderer,
+                target: Some(target),
+            });
+        }
+    }
+
     fn attack(&mut self) {
         for (entity, walker, transform) in &self.walkers {
             let aim = transform.translation + transform.rotation * Vec3::Z * 2.0;
@@ -770,6 +861,8 @@ fn camera_follow(
             chests.iter().next().map(|t| t.translation),
             Vec3::new(-2.5, 2.4, 3.5),
         ),
+        "Skeleton" => (creature(Who::Monster(SKELETON)), Vec3::new(-2.6, 2.2, 3.2)),
+        "Golem" => (creature(Who::Monster(GOLEM)), Vec3::new(-2.6, 2.2, 3.2)),
         _ => (Some(Vec3::new(1.0, 0.0, 0.0)), overview_offset()),
     };
     let dt = time.delta_secs();
@@ -882,7 +975,23 @@ fn scripted_screenshots(
         (13.6, "revive"),
         (13.7, "gear"),
     ];
-    let late = [(15.5, "shot equipment"), (16.0, "quit")];
+    let late = [
+        (15.5, "shot equipment"),
+        (15.6, "focus Skeleton"),
+        (17.0, "shot skeleton"),
+        (17.1, "focus Golem"),
+        (18.3, "attack"),
+        (18.75, "shot golem_attack"),
+        (18.8, "focus Wanderer"),
+        (19.6, "use"),
+        (20.1, "shot use_item"),
+        (21.2, "gather"),
+        (21.7, "shot gather"),
+        (23.0, "kill"),
+        (24.0, "focus Stone Warden"),
+        (24.4, "shot warden_death"),
+        (24.5, "quit"),
+    ];
     let all: Vec<(f32, &str)> = SCRIPT.iter().copied().chain(late).collect();
     let Some(&(at, action)) = all.get(*step) else {
         return;
@@ -914,6 +1023,8 @@ fn scripted_screenshots(
             "kill" => actions.kill(),
             "feet" => state.show_feet = !state.show_feet,
             "revive" => actions.revive(),
+            "use" => actions.use_item(),
+            "gather" => actions.interact(true),
             "gear" => {
                 // Tier 2 armor and a different backpack, with inscribed abilities (glow).
                 state.armor = 3;

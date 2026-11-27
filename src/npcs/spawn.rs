@@ -1,7 +1,8 @@
 //! Spawning the floor's NPCs from `SpawnKind::Npc(name)` on `FloorGenerated`, and how they look.
 //!
-//! NPCs are KayKit characters converted to the standard `Biped` rig (like the player, so the
-//! animation module makes them breathe and look around; see `docs/design/rigs.md`), with a small
+//! NPCs are skinned KayKit characters (like the player), animated by KayKit's clips: each has
+//! its own idle (the tavern keeper works) and the greeter waves when a player comes near (see
+//! `docs/design/rigs.md`). They carry a small
 //! coloured gem floating above their heads, so you can tell the healer from the merchant at a
 //! glance.
 
@@ -17,7 +18,7 @@ use crate::core::messages::{FloorGenerated, Teleported};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::motion::facing_rotation;
 use crate::core::registry::RegisterContent;
-use crate::core::rigs::RigTemplate;
+use crate::core::rigs::{ClipSet, ClipSetDef, RigTemplate};
 use crate::core::states::AppState;
 
 /// How close (meters) the player walks to an NPC before talking.
@@ -36,6 +37,9 @@ struct Look {
     gltf: &'static str,
     gem: ModelId,
     color: Color,
+    /// What it does (`core::rigs::ClipSet`): the clips must be in its .glb (the recipe in
+    /// `kaykit_to_rig.py` lists them).
+    clips: ClipSet,
 }
 
 const LOOKS: [Look; 5] = [
@@ -45,6 +49,10 @@ const LOOKS: [Look; 5] = [
         gltf: "models/kaykit/greeter.glb",
         gem: ModelId("npc_greeter_gem"),
         color: Color::srgb(0.95, 0.78, 0.35),
+        clips: ClipSet {
+            notice: Some("Waving"),
+            ..ClipSet::KAYKIT
+        },
     },
     Look {
         npc: npc::MERCHANT,
@@ -52,6 +60,10 @@ const LOOKS: [Look; 5] = [
         gltf: "models/kaykit/merchant.glb",
         gem: ModelId("npc_merchant_gem"),
         color: Color::srgb(0.35, 0.8, 0.4),
+        clips: ClipSet {
+            idle: "Idle_B",
+            ..ClipSet::KAYKIT
+        },
     },
     Look {
         npc: npc::HEALER,
@@ -59,6 +71,10 @@ const LOOKS: [Look; 5] = [
         gltf: "models/kaykit/healer.glb",
         gem: ModelId("npc_healer_gem"),
         color: Color::srgb(0.95, 0.35, 0.4),
+        clips: ClipSet {
+            idle: "Idle_B",
+            ..ClipSet::KAYKIT
+        },
     },
     Look {
         npc: npc::RUNE_TEACHER,
@@ -66,6 +82,10 @@ const LOOKS: [Look; 5] = [
         gltf: "models/kaykit/lorekeeper.glb",
         gem: ModelId("npc_rune_teacher_gem"),
         color: Color::srgb(0.7, 0.5, 1.0),
+        clips: ClipSet {
+            idle: "Idle_B",
+            ..ClipSet::KAYKIT
+        },
     },
     Look {
         npc: npc::TAVERN_KEEPER,
@@ -73,6 +93,10 @@ const LOOKS: [Look; 5] = [
         gltf: "models/kaykit/tavern_keeper.glb",
         gem: ModelId("npc_tavern_keeper_gem"),
         color: Color::srgb(0.85, 0.55, 0.25),
+        clips: ClipSet {
+            idle: "Working_A",
+            ..ClipSet::KAYKIT
+        },
     },
 ];
 
@@ -80,7 +104,7 @@ fn look(name: &str) -> Option<&'static Look> {
     LOOKS.iter().find(|l| l.npc == name)
 }
 
-/// Registers the NPCs' models (a KayKit body each, a placeholder gem each). This module has no
+/// Registers the NPCs' models (a KayKit body and its clips each, a placeholder gem each). This module has no
 /// content file, so its plugin registers them.
 pub(super) fn register_models(app: &mut App) {
     for look in &LOOKS {
@@ -92,7 +116,11 @@ pub(super) fn register_models(app: &mut App) {
             },
             color: look.color,
             gltf: Some(look.gltf),
-            rig: RigTemplate::Biped,
+            rig: RigTemplate::Skinned,
+        })
+        .register_content(ClipSetDef {
+            model: look.body,
+            clips: look.clips,
         })
         .register_content(ModelDef {
             id: look.gem,

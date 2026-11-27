@@ -7,7 +7,7 @@ use crate::core::ids::{CharacterId, ModelId};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::monsters::CharacterDef;
 use crate::core::registry::RegisterContent;
-use crate::core::rigs::{MotionProfile, RigTemplate};
+use crate::core::rigs::{ClipSet, ClipSetDef, MotionProfile, RigTemplate};
 
 pub const WANDERER: CharacterId = CharacterId("wanderer");
 /// Shown where the player clicks to walk.
@@ -21,9 +21,15 @@ pub fn register(app: &mut App) {
             height: 1.1,
         },
         color: Color::srgb(0.2, 0.45, 0.8),
-        // KayKit Barbarian without armor (`tools/blender/kaykit_to_rig.py --recipe wanderer`).
+        // KayKit Barbarian without armor (`tools/blender/kaykit_to_rig.py --recipe wanderer`),
+        // skinned: KayKit's animation clips move it, with procedural motion on top.
         gltf: Some("models/kaykit/wanderer.glb"),
-        rig: RigTemplate::Biped,
+        rig: RigTemplate::Skinned,
+    })
+    // Its clips: KayKit's standard humanoid set (idle, walk, run, a one-handed chop, gathering).
+    .register_content(ClipSetDef {
+        model: ModelId("wanderer"),
+        clips: ClipSet::KAYKIT,
     })
     // The marker shown where the player clicks to walk (see `player::input`).
     .register_content(ModelDef {

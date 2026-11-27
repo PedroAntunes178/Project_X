@@ -1,4 +1,8 @@
-"""Converts a KayKit character (skinned, `Rig_Medium` armature) into our rigid-part `Biped` rig.
+"""Converts a KayKit character (skinned, `Rig_Medium` armature) into a model for the game.
+
+Two modes: `--keep-skin` (what every recipe uses: the skeleton and skinning stay, KayKit's
+animation clips are copied in; see "Skinned mode" below) and the older rigid mode (the
+character is cut into our rigid-part `Biped` rig, steps 1-7 below), kept as a fallback.
 
 Run from the project root (Blender 4.2 or newer, in background mode):
 
@@ -25,6 +29,10 @@ Options:
                           row R of the texture atlas, so they take that colour (see below).
     --name NAME           name of the root node (default: the output file's stem, CamelCase).
     --blend PATH          also save the converted scene as a .blend (to look at or hand-edit).
+    --keep-skin           keep KayKit's armature and skinning instead of cutting the character
+                          into rigid parts (see "Skinned mode" below).
+    --clips FILE          (with --keep-skin) a KayKit Rig_Medium animation file whose clips are
+                          copied into the output. Repeatable.
 
 ------------------------------------------------------------------------------------------------
 What KayKit characters look like
@@ -67,6 +75,23 @@ What this script does (the standard pose, docs/design/rigs.md)
 7. Exports a .glb (+Y up, texture embedded). Faces +Z in game: no rotation needed, because
    Blender's -Y becomes glTF's +Z.
 
+------------------------------------------------------------------------------------------------
+Skinned mode (--keep-skin): characters animated with KayKit's clips (task 37); every recipe
+------------------------------------------------------------------------------------------------
+KayKit's animation clips bend elbows and knees, so they need the armature and the skinning.
+In this mode steps 1 (removing the stray meshes), 2 (names, removals, reswatches) and the scale
+are the same, and the rest changes:
+- the armature and the skin weights stay; every mesh stays its own skinned object (`Body`,
+  `ArmLeft`..., extras keep their names), nothing is merged or moved;
+- the scale goes on the armature *object* (not applied), so the clips, which move bones in
+  KayKit units, are scaled with it and still fit;
+- the sockets are empties parented to bones: `HandLeftSocket` / `HandRightSocket` on the
+  `handslot` bones (rotated like step 5's), `BackSocket` on `chest`, behind the back;
+- the clips of every `--clips` file (a recipe's `clip_names` only) are copied in and exported
+  with the model, so Bevy finds them as `Animation` assets of the same file, with bone paths
+  that match the model's (Bevy links a model's bones only to its own file's clips).
+The output's scene root is the `Rig_Medium` armature node, and the bones keep KayKit's names.
+
 The KayKit source files are never edited: copies live in `assets/models/kaykit/source/`
 (listed in `assets/models/LICENSES.md`), and the recipes read those copies, so the conversion
 can be re-run from the repository alone.
@@ -87,6 +112,29 @@ from mathutils import Matrix, Vector
 # ---------------------------------------------------------------------------------------------
 SOURCE = "assets/models/kaykit/source"
 OUT = "assets/models/kaykit"
+# Copies of KayKit's `Rig_Medium` animation files (clips for skinned characters).
+ANIMATIONS = "assets/models/kaykit/animations"
+
+# KayKit's animation files (copies), and the clips every KayKit humanoid gets: the ones
+# `core::rigs::ClipSet::KAYKIT` names. Recipes add what their character needs on top.
+CLIP_FILES = [
+    f"{ANIMATIONS}/Rig_Medium_{name}.glb"
+    for name in ("General", "MovementBasic", "CombatMelee", "Simulation", "Tools", "Special")
+]
+KAYKIT_CLIPS = [
+    "Idle_A",
+    "Walking_A",
+    "Running_A",
+    "Melee_1H_Attack_Chop",
+    "Hit_A",
+    "Death_A",
+    "PickUp",
+    "Digging",
+    "Chopping",
+    "Use_Item",
+    "Throw",
+    "Interact",
+]
 
 RECIPES = {
     # The Wanderer: KayKit's Barbarian without anything that reads as armor. The bear hat goes;
@@ -115,18 +163,51 @@ RECIPES = {
     "lorekeeper": {
         "input": f"{SOURCE}/Lorekeeper.glb",
         "output": f"{OUT}/lorekeeper.glb",
+        "clip_names": KAYKIT_CLIPS + ["Idle_B"],
     },
-    # NPCs (chosen with the owner, 27 Nov 2026), as they come.
-    "greeter": {"input": f"{SOURCE}/Ranger.glb", "output": f"{OUT}/greeter.glb"},
-    "merchant": {"input": f"{SOURCE}/Hoarder.glb", "output": f"{OUT}/merchant.glb"},
-    "healer": {"input": f"{SOURCE}/Cleric.glb", "output": f"{OUT}/healer.glb"},
-    "tavern_keeper": {"input": f"{SOURCE}/Farmer_A.glb", "output": f"{OUT}/tavern_keeper.glb"},
-    # The skeleton monster: the Skeleton Minion (its cloak follows the body, its jaw the head).
+    # NPCs (chosen with the owner, 27 Nov 2026), as they come. Their extra clips are their
+    # life (content/`npcs::spawn` choose them): the greeter waves, the tavern keeper works.
+    "greeter": {
+        "input": f"{SOURCE}/Ranger.glb",
+        "output": f"{OUT}/greeter.glb",
+        "clip_names": KAYKIT_CLIPS + ["Waving"],
+    },
+    "merchant": {
+        "input": f"{SOURCE}/Hoarder.glb",
+        "output": f"{OUT}/merchant.glb",
+        "clip_names": KAYKIT_CLIPS + ["Idle_B"],
+    },
+    "healer": {
+        "input": f"{SOURCE}/Cleric.glb",
+        "output": f"{OUT}/healer.glb",
+        "clip_names": KAYKIT_CLIPS + ["Idle_B"],
+    },
+    "tavern_keeper": {
+        "input": f"{SOURCE}/Farmer_A.glb",
+        "output": f"{OUT}/tavern_keeper.glb",
+        "clip_names": KAYKIT_CLIPS + ["Working_A"],
+    },
+    # The skeleton monster: the Skeleton Minion, with KayKit's skeleton clips.
     "skeleton_minion": {
         "input": f"{SOURCE}/Skeleton_Minion.glb",
         "output": f"{OUT}/skeleton_minion.glb",
+        "clip_names": [
+            "Skeletons_Idle",
+            "Skeletons_Walking",
+            "Running_A",
+            "Melee_Unarmed_Attack_Punch_A",
+            "Hit_B",
+            "Skeletons_Death",
+            "Skeletons_Awaken_Standing",
+        ],
     },
 }
+
+# Every recipe keeps the skeleton and reads its clips from these files.
+for _recipe in RECIPES.values():
+    _recipe.setdefault("keep_skin", True)
+    _recipe.setdefault("clips", CLIP_FILES)
+    _recipe.setdefault("clip_names", KAYKIT_CLIPS)
 
 # One scale for every KayKit character: the Barbarian without his hat (2.186 m in KayKit units)
 # becomes 1.32 m, the height of the human it replaces. Hats and horns then add to the height
@@ -182,13 +263,21 @@ PARTS = list(PART_PIVOT_BONE)
 def parse_args(argv):
     """Returns a list of job dicts (one per conversion)."""
     args = argv[argv.index("--") + 1 :] if "--" in argv else []
-    job = {"remove_mesh": [], "remove": [], "reswatch": [], "height": None, "scale": KAYKIT_SCALE}
+    job = {
+        "remove_mesh": [],
+        "remove": [],
+        "reswatch": [],
+        "clips": [],
+        "height": None,
+        "scale": KAYKIT_SCALE,
+        "keep_skin": False,
+    }
     positional = []
     recipe = None
     i = 0
     while i < len(args):
         a = args[i]
-        if a in ("--remove-mesh", "--remove", "--reswatch"):
+        if a in ("--remove-mesh", "--remove", "--reswatch", "--clips"):
             job[a[2:].replace("-", "_")].append(args[i + 1])
             i += 2
         elif a in ("--height", "--scale"):
@@ -197,6 +286,9 @@ def parse_args(argv):
         elif a in ("--name", "--blend"):
             job[a[2:]] = args[i + 1]
             i += 2
+        elif a == "--keep-skin":
+            job["keep_skin"] = True
+            i += 1
         elif a == "--recipe":
             recipe = args[i + 1]
             i += 2
@@ -220,6 +312,9 @@ def parse_args(argv):
                     "remove_mesh": r.get("remove_mesh", []) + job["remove_mesh"],
                     "remove": r.get("remove", []) + job["remove"],
                     "reswatch": r.get("reswatch", []) + job["reswatch"],
+                    "clips": r.get("clips", []) + job["clips"],
+                    "clip_names": r.get("clip_names"),
+                    "keep_skin": r.get("keep_skin", job["keep_skin"]),
                     "height": r.get("height", job["height"]),
                     "scale": r.get("scale", job["scale"]),
                     "name": r.get("name"),
@@ -411,6 +506,12 @@ def convert(job):
             if obj != armature:
                 bpy.data.objects.remove(obj)
             continue
+        if job["keep_skin"]:
+            # Skinned mode: the mesh stays on the armature. KayKit meshes sit at the
+            # armature's origin with no transform of their own, so selector boxes (in source
+            # coordinates) still match the vertex coordinates.
+            meshes.append(obj)
+            continue
         for m in list(obj.modifiers):
             if m.type == "ARMATURE":
                 obj.modifiers.remove(m)
@@ -445,6 +546,10 @@ def convert(job):
         remove_pieces(parts, text)
     for text in job["reswatch"]:
         reswatch_pieces(parts, text)
+
+    if job["keep_skin"]:
+        finish_skinned(job, armature, parts)
+        return
 
     # 3. Extras join the part they're skinned to.
     for part in PARTS:
@@ -545,9 +650,125 @@ def convert(job):
     print(f"  wrote {os.path.relpath(output)}")
 
 
+def finish_skinned(job, armature, parts):
+    """`--keep-skin`: scale the armature, copy the clips in and export with the skin kept."""
+    for name, obj in parts.items():
+        obj.name = name
+        obj.data.name = name
+
+    # Scale on the armature object, not baked into the bones: the clips store bone motion in
+    # KayKit units, so scaling the parent keeps them matching. KayKit's feet are already at 0.
+    if job["height"]:
+        bpy.context.view_layer.update()
+        zs = [(o.matrix_world @ v.co).z for o in parts.values() for v in o.data.vertices]
+        scale = job["height"] / (max(zs) - min(zs))
+    else:
+        scale = job["scale"]
+    armature.scale = (scale, scale, scale)
+    print(f"  armature scale {scale:.4f}")
+
+    # Sockets: empties parented to bones, where the rigid models had theirs (step 5), so
+    # equipment finds `HandRightSocket`... on skinned models too and follows the bones.
+    bpy.context.view_layer.update()
+    joints = {b.name: armature.matrix_world @ b.head_local for b in armature.data.bones}
+    hand = Matrix.Rotation(math.pi / 2, 4, "X").to_quaternion()
+    add_bone_socket(armature, "HandLeftSocket", "handslot.l", joints["handslot.l"], hand)
+    add_bone_socket(armature, "HandRightSocket", "handslot.r", joints["handslot.r"], hand)
+    # Back: behind the chest, on the body's surface (the back is +Y in Blender).
+    chest = joints["chest"]
+    body = parts.get("Body")
+    band = [
+        armature.matrix_world @ v.co
+        for v in (body.data.vertices if body else [])
+        if abs((armature.matrix_world @ v.co).z - chest.z) < 0.1
+        and abs((armature.matrix_world @ v.co).x) < 0.13
+    ]
+    back_y = max((p.y for p in band), default=chest.y + 0.1)
+    add_bone_socket(armature, "BackSocket", "chest", Vector((0.0, back_y, chest.z)))
+
+    add_clips(armature, job["clips"], job.get("clip_names"))
+    if job.get("blend"):
+        bpy.ops.wm.save_as_mainfile(filepath=str(Path(job["blend"]).resolve()))
+    export_skinned(job["output"])
+
+
+# ---------------------------------------------------------------------------------------------
+# Skinned models: helpers (also used by `repose_biped.py --bind`)
+# ---------------------------------------------------------------------------------------------
+def add_bone_socket(armature, name, bone, position, rotation=None):
+    """An empty named `name`, parented to `bone`, at world `position` (and world rotation)."""
+    empty = bpy.data.objects.new(name, None)
+    empty.empty_display_size = 0.05
+    bpy.context.scene.collection.objects.link(empty)
+    empty.parent = armature
+    empty.parent_type = "BONE"
+    empty.parent_bone = bone
+    bpy.context.view_layer.update()
+    rotation = rotation if rotation is not None else Matrix.Identity(3).to_quaternion()
+    empty.matrix_world = Matrix.LocRotScale(position, rotation, None)
+    bpy.context.view_layer.update()
+    return empty
+
+
+def add_clips(armature, files, names=None):
+    """Copies the clips of KayKit animation `files` onto `armature` (only `names`, if given).
+
+    Each file is imported, its actions are kept and everything else it brought (its own
+    armature and mannequin meshes) is deleted. The actions animate bones by name, and every
+    Rig_Medium file uses the same bone names, so they play on our armature as they are. Each
+    kept action goes on its own (muted) NLA track: the exporter then writes one glTF animation
+    per track, named after the action (`Idle_A`, `Walking_A`...)."""
+    keep = set(bpy.data.objects)
+    for path in files:
+        bpy.ops.import_scene.gltf(filepath=str(Path(path).resolve()))
+        for obj in [o for o in bpy.data.objects if o not in keep]:
+            bpy.data.objects.remove(obj)
+    wanted = set(names) if names else None
+    armature.animation_data_create()
+    armature.animation_data.action = None
+    kept = []
+    for action in sorted(bpy.data.actions, key=lambda a: a.name):
+        # (`T-Pose.001`: the same clip from another file.)
+        if "." in action.name or (wanted is not None and action.name not in wanted):
+            bpy.data.actions.remove(action)
+            continue
+        track = armature.animation_data.nla_tracks.new()
+        track.name = action.name
+        strip = track.strips.new(action.name, 0, action)
+        if hasattr(strip, "action_slot") and action.slots:
+            strip.action_slot = action.slots[0]
+        track.mute = True  # tracks only list the clips; none plays by default
+        kept.append(action.name)
+    missing = sorted((wanted or set()) - set(kept))
+    if missing:
+        sys.exit(f"clips not found in the animation files: {missing}")
+    print(f"  {len(kept)} clips: {', '.join(kept)}")
+
+
+def export_skinned(path):
+    """Exports the scene as a .glb with skins and the NLA-track clips."""
+    output = Path(path).resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=str(output),
+        export_format="GLB",
+        export_yup=True,
+        export_apply=False,
+        export_skins=True,
+        export_animations=True,
+        export_animation_mode="NLA_TRACKS",
+        export_def_bones=False,
+        export_morph=False,
+        use_selection=False,
+    )
+    print(f"  wrote {os.path.relpath(output)}")
+
+
 def main():
     for job in parse_args(sys.argv):
         convert(job)
 
 
-main()
+# Blender runs a `-P` script as `__main__`; `repose_biped.py` imports this file for its helpers.
+if __name__ == "__main__":
+    main()
