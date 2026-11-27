@@ -268,7 +268,9 @@ fn problems(path: &Path) -> Vec<String> {
     problems
 }
 
-/// The files to check: registered `Biped` models, and everything converted from KayKit.
+/// The files to check: registered `Biped` models, and everything converted from KayKit
+/// except skinned models (`RigTemplate::Skinned`, animated by clips: they keep KayKit's
+/// skeleton instead of rigid parts).
 fn biped_files() -> BTreeSet<String> {
     let mut app = App::new();
     app.add_plugins((
@@ -282,14 +284,20 @@ fn biped_files() -> BTreeSet<String> {
         .filter(|m| m.rig == RigTemplate::Biped)
         .filter_map(|m| m.gltf.map(str::to_string))
         .collect();
+    let skinned: BTreeSet<String> = models
+        .iter()
+        .filter(|m| m.rig == RigTemplate::Skinned)
+        .filter_map(|m| m.gltf.map(str::to_string))
+        .collect();
     let kaykit = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/kaykit");
     for entry in std::fs::read_dir(kaykit)
         .expect("assets/models/kaykit exists")
         .flatten()
     {
         let name = entry.file_name().into_string().unwrap();
-        if name.ends_with(".glb") {
-            files.insert(format!("models/kaykit/{name}"));
+        let file = format!("models/kaykit/{name}");
+        if name.ends_with(".glb") && !skinned.contains(&file) {
+            files.insert(file);
         }
     }
     files

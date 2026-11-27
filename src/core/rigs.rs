@@ -51,6 +51,9 @@ pub enum RigTemplate {
     Quadruped,
     /// Hovers above the ground, no legs (wisps, floating slimes); optional arms/orbiting parts.
     Floating,
+    /// KayKit's skinned `Rig_Medium` skeleton (bones named in [`bone`]), animated by KayKit's
+    /// clips (a [`ClipSet`]) with procedural motion on top. No rigid parts.
+    Skinned,
 }
 
 impl RigTemplate {
@@ -69,6 +72,7 @@ impl RigTemplate {
                 LEG_BACK_RIGHT,
             ],
             RigTemplate::Floating => &[BODY],
+            RigTemplate::Skinned => &[],
         }
     }
 
@@ -93,6 +97,7 @@ impl RigTemplate {
                 TAIL,
             ],
             RigTemplate::Floating => &[HEAD, ARM_LEFT, ARM_RIGHT, ORBIT_STONES, TAIL],
+            RigTemplate::Skinned => &[],
         }
     }
 
@@ -107,9 +112,64 @@ impl RigTemplate {
                 LEG_BACK_LEFT,
                 LEG_BACK_RIGHT,
             ],
-            RigTemplate::Single | RigTemplate::Floating => &[],
+            // Skinned legs are moved by their clips, not by IK.
+            RigTemplate::Single | RigTemplate::Floating | RigTemplate::Skinned => &[],
         }
     }
+}
+
+/// Bone names of KayKit's `Rig_Medium` skeleton (skinned models keep them as they are).
+pub mod bone {
+    pub const ROOT: &str = "root";
+    pub const HIPS: &str = "hips";
+    pub const SPINE: &str = "spine";
+    pub const CHEST: &str = "chest";
+    pub const HEAD: &str = "head";
+    /// Where a weapon is held (right hand) and the off hand.
+    pub const HANDSLOT_RIGHT: &str = "handslot.r";
+    pub const HANDSLOT_LEFT: &str = "handslot.l";
+
+    /// The upper body: an attack can play on these bones while the legs (every other bone:
+    /// `root`, `hips`, the legs) keep walking.
+    pub const UPPER_BODY: &[&str] = &[
+        SPINE,
+        CHEST,
+        HEAD,
+        "upperarm.l",
+        "lowerarm.l",
+        "wrist.l",
+        "hand.l",
+        HANDSLOT_LEFT,
+        "upperarm.r",
+        "lowerarm.r",
+        "wrist.r",
+        "hand.r",
+        HANDSLOT_RIGHT,
+    ];
+}
+
+/// The animation clips a skinned character plays (names of animations in its glTF file), and
+/// the numbers that keep them in step with gameplay. Clips are only ever visual: gameplay
+/// decides speeds and timings, and the clips are sped up or slowed down to follow.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ClipSet {
+    /// Standing still.
+    pub idle: &'static str,
+    /// Moving slowly / quickly (the one closer to the real speed plays).
+    pub walk: &'static str,
+    pub run: &'static str,
+    /// The attack swing, timed so its blow lands when combat's windup ends.
+    pub attack: &'static str,
+    /// Flinching when hit.
+    pub hit: &'static str,
+    /// Falling over (plays once and holds its last frame).
+    pub death: &'static str,
+    /// Ground speed (m/s) at which `walk`, played at normal speed, has no foot sliding.
+    pub walk_speed: f32,
+    /// The same for `run`.
+    pub run_speed: f32,
+    /// Seconds into `attack` (at normal speed) when the blow lands.
+    pub attack_hit_secs: f32,
 }
 
 /// How a creature moves: its "personality". Each group of parts follows its target with

@@ -23,6 +23,16 @@ converted models in `assets/models/kaykit/`, made from those copies by
 | `Hoarder.glb` | KayKit Mystery Monthly Series 6 (1.1) | `8 - February 2026 - Hoarder/characters/Hoarder.glb` |
 | `Farmer_A.glb` | KayKit Mystery Monthly Series 6 (1.1) | `12 - June 2026 - Farmers/characters/Farmer_A.glb` |
 
+## Copied animation clips (`assets/models/kaykit/animations/`)
+Unchanged copies, read by `kaykit_to_rig.py --keep-skin` (their clips are copied into skinned
+models).
+
+| File | Pack | Original file |
+|---|---|---|
+| `Rig_Medium_General.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_General.glb` |
+| `Rig_Medium_MovementBasic.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_MovementBasic.glb` |
+| `Rig_Medium_CombatMelee.glb` | KayKit Character Animations 1.1 | `Animations/gltf/Rig_Medium/Rig_Medium_CombatMelee.glb` |
+
 ## Converted models (`assets/models/kaykit/`)
 | File | Made from | Used for |
 |---|---|---|
@@ -33,5 +43,6 @@ converted models in `assets/models/kaykit/`, made from those copies by
 | `healer.glb` | `Cleric.glb` | the healer |
 | `tavern_keeper.glb` | `Farmer_A.glb` | the tavern keeper |
 | `skeleton_minion.glb` | `Skeleton_Minion.glb` | the skeleton monster |
+| `wanderer_skinned.glb` | `Barbarian.glb` like `wanderer.glb`, but skinned (`--keep-skin`), with the clips of the three animation files above | task 37 prototype (`animation_demo`) |
 
 `docs/design/images/standard_pose.png` is a render of `wanderer.glb`.

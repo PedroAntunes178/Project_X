@@ -74,6 +74,12 @@ puts origins at the joints, adds the sockets, scales by one factor for every Kay
     -P tools/blender/kaykit_to_rig.py -- in.glb assets/models/kaykit/out.glb \
     --remove-mesh Hat --remove "Arm*:cell=3,0" --reswatch "ArmLeft:box=...=0,0" --blend out.blend
 ```
+`--keep-skin` (task 37 prototype, recipe `wanderer_skinned`) keeps KayKit's armature and
+skinning instead, puts the scale on the armature and copies the animation clips of the
+`--clips` files (copies of KayKit's `Rig_Medium` animation files in
+`assets/models/kaykit/animations/`) into the .glb, for characters animated by clips
+(`RigTemplate::Skinned`, `animation::Clips`).
+
 Options select pieces by texture swatch (KayKit textures are 8 x 4 grids of colour swatches) and
 by box; see the script's header. Copy the KayKit file into `assets/models/kaykit/source/` first
 (never edit the KayKit collection itself) and list it in `assets/models/LICENSES.md`.

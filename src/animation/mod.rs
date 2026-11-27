@@ -21,6 +21,8 @@
 //!   inscribed ability.
 //! - `objects.rs`: chest lids, loot popping out, the cauldron's potion surface.
 //! - `safety.rs`: the last line of defence (offset, tilt and NaN clamps).
+//! - `clips.rs`: skinned characters (`RigTemplate::Skinned`) play KayKit's animation clips as
+//!   their base layer; the procedural motion above stays on top (task 37 prototype).
 //!
 //! Every smoothed value goes through `core::motion::SecondOrder` (f, ζ, r), whose parameters
 //! come from the creature's `MotionProfile`: the same code makes a rat snappy and the Stone
@@ -29,6 +31,7 @@
 mod actions;
 mod animator;
 pub mod api;
+mod clips;
 mod corpse;
 mod equipment;
 mod legs;
@@ -44,6 +47,7 @@ use bevy::prelude::*;
 use api::AnimationSystems;
 
 pub use animator::{Animator, Pose, TELEPORT_DISTANCE};
+pub use clips::Clips;
 pub use corpse::{CORPSE_SECS, Corpse};
 pub use equipment::{EquipmentPiece, WornVisuals};
 pub use rig::{LegRig, Part, Rig};
@@ -70,9 +74,24 @@ impl Plugin for AnimationPlugin {
                     (objects::start_lids, objects::animate_lids).chain(),
                     (objects::start_pops, objects::animate_pops).chain(),
                     (objects::find_surfaces, objects::wobble_surfaces).chain(),
+                    (
+                        clips::load_clip_files,
+                        clips::setup_clip_players,
+                        clips::drive_clips,
+                    )
+                        .chain(),
                 )
                     .chain()
                     .in_set(AnimationSystems),
+            )
+            // The procedural layer on skinned bones: after Bevy's own animation systems
+            // (`bevy::app::AnimationSystems`, which apply the clips in `PostUpdate`) and
+            // before transforms propagate, so it is drawn this frame.
+            .add_systems(
+                PostUpdate,
+                clips::procedural_bones
+                    .after(bevy::app::AnimationSystems)
+                    .before(TransformSystems::Propagate),
             )
             .add_observer(corpse::leave_corpse);
     }

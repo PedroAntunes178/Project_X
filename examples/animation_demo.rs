@@ -24,23 +24,35 @@
 //! - `Tab`: camera focus (overview, Wanderer, Wanderer from the side, Rat King, Stone Warden,
 //!   chest). Scroll: zoom.
 //!
+//! **Clips vs procedural (task 37 prototype):** in the north-west corner two Wanderers walk side
+//! by side: on the left the skinned one, animated by KayKit's clips (`animation::Clips`) with
+//! procedural motion on top; on the right today's rigid one, fully procedural. Every key above
+//! applies to both. `V` cycles their speed (0.5 and 0.9 m/s walk, 4 m/s is the game's run),
+//! `Tab` to "clips" looks at them. Attacking while they walk plays the attack clip on the upper
+//! body only (a mask); stopped (`Space`), it plays on the whole body.
+//!
 //! `SCREENSHOT=/some/dir/prefix cargo run --example animation_demo` takes a scripted series of
-//! screenshots (`prefix_1_overview.png`, ...) and quits.
+//! screenshots (`prefix_1_overview.png`, ...) and quits. `SCREENSHOT_CLIPS=/dir/prefix` does
+//! the same for the clips comparison (and `FRAMES=1` with it saves a frame every 1/15 s, for a
+//! recording). `NO_SKINNED=1` leaves the skinned Wanderer out and `NO_VSYNC=1` turns vsync off
+//! (to compare frame times).
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::window::PresentMode;
 use project_x::animation::api::LootPop;
-use project_x::animation::{AnimationPlugin, Animator};
+use project_x::animation::{AnimationPlugin, Animator, Clips};
 use project_x::art::ArtPlugin;
 use project_x::chests::api::Opened;
 use project_x::combat::CombatPlugin;
 use project_x::content::BaseContentPlugin;
 use project_x::content::abilities::{POWER_STRIKE, STONESKIN};
 use project_x::content::biomes::VERDANT_RUINS;
-use project_x::content::characters::WANDERER;
+use project_x::content::characters::{WANDERER, WANDERER_CLIPS, WANDERER_SKINNED};
 use project_x::content::items::{
     BASIC_BACKPACK, HEALING_POTION, IRON_MAIL, MAGIC_POCKET, RANGER_LEATHERS, STEEL_PLATE,
     SWORD_ITEM, TRAVELER_GARB, WARRIORS_PACK,
@@ -54,7 +66,7 @@ use project_x::core::abilities::Inscription;
 use project_x::core::components::{Dead, Faction, Health, Model, Motion, Race, Station, Velocity};
 use project_x::core::grid::{FloorGrid, StationKind, StationQuality, Terrain};
 use project_x::core::ids::{ItemId, ModelId, MonsterId};
-use project_x::core::items::{Equipment, ItemInstance};
+use project_x::core::items::{Equipment, ItemDef, ItemInstance};
 use project_x::core::messages::{
     AttackStarted, DamageKind, DamageRequested, FloorGenerated, Teleported,
 };
@@ -62,7 +74,7 @@ use project_x::core::models::{ModelDef, PlaceholderShape};
 use project_x::core::monsters::{CharacterDef, MonsterDef};
 use project_x::core::motion::{MotionParams, SecondOrder, facing_rotation};
 use project_x::core::registry::Registry;
-use project_x::core::rigs::{MotionProfile, RigTemplate};
+use project_x::core::rigs::{MotionProfile, RigTemplate, bone};
 use project_x::core::states::{AppState, RunState};
 use project_x::core::status::{ActiveStatus, StatusEffects};
 use project_x::enemies::api::BossPhaseChanged;
@@ -83,16 +95,29 @@ const CHEST_MODEL: ModelId = ModelId("demo_chest");
 const CHEST_POSITION: Vec3 = Vec3::new(-3.0, 0.0, -9.0);
 const CAULDRON_POSITION: Vec3 = Vec3::new(-3.0, 0.0, 9.0);
 
+/// The clips comparison: two Wanderers on side-by-side circles (same speed, same heading).
+const TWIN_CENTER: Vec3 = Vec3::new(-14.0, 0.0, -12.0);
+const TWIN_RADIUS: f32 = 3.0;
+/// Half the distance between the two circles' centres (sideways, along x).
+const TWIN_GAP: f32 = 0.8;
+/// Their speeds (m/s): two walking speeds, then the game's running speed.
+const TWIN_SPEEDS: [f32; 3] = [0.5, 0.9, 4.0];
+/// The Wanderer's attack windup in the comparison (the hit lands this long after the start).
+const TWIN_WINDUP: f32 = 0.35;
+
 const HELP: &str = "\
 A attack  R roar/shake  H hit  K kill  N revive  T teleport  F freeze  Space stop/walk
 P motion preset  E armor  B backpack  G glow  O open chest  C close chest  D show feet
-Tab camera  Scroll zoom";
+V clips twins' speed  Tab camera  Scroll zoom";
 
 /// Who's who in the demo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Who {
     Wanderer,
     Monster(MonsterId),
+    /// The clips comparison: the skinned Wanderer (clips) and its rigid twin (procedural).
+    Skinned,
+    RigidTwin,
 }
 
 /// A creature walking in a circle (moved by the demo in `FixedUpdate`, like gameplay would).
@@ -127,6 +152,8 @@ struct DemoState {
     focus: usize,
     zoom: f32,
     show_feet: bool,
+    /// Index into `TWIN_SPEEDS`.
+    twin_speed: usize,
 }
 
 const PRESETS: [(&str, Option<MotionParams>); 5] = [
@@ -149,18 +176,34 @@ const BACKPACKS: [Option<ItemId>; 4] = [
     Some(MAGIC_POCKET),
     None,
 ];
-const FOCUS: [&str; 6] = [
+const FOCUS: [&str; 8] = [
     "overview",
     "Wanderer",
     "Wanderer side",
     "Rat King",
     "Stone Warden",
     "chest",
+    "clips",
+    "clips side",
 ];
 
 fn main() {
     App::new()
-        .add_plugins(DefaultPlugins)
+        .add_plugins((
+            DefaultPlugins.set(WindowPlugin {
+                primary_window: Some(Window {
+                    // `NO_VSYNC=1`: draw as fast as possible, to measure frame times.
+                    present_mode: if std::env::var("NO_VSYNC").is_ok() {
+                        PresentMode::AutoNoVsync
+                    } else {
+                        PresentMode::AutoVsync
+                    },
+                    ..default()
+                }),
+                ..default()
+            }),
+            FrameTimeDiagnosticsPlugin::default(),
+        ))
         .add_plugins((CorePlugin, BaseContentPlugin, ArtPlugin, TerrainPlugin))
         .add_plugins((CombatPlugin, AnimationPlugin))
         .insert_state(AppState::InRun)
@@ -179,6 +222,8 @@ fn main() {
             (
                 keys,
                 scripted_screenshots,
+                clips_screenshots,
+                attach_skinned_sword,
                 update_equipment,
                 update_hud,
                 camera_follow,
@@ -315,7 +360,16 @@ fn spawn_creatures(
             0.6,
         ),
     ];
-    for (who, center, radius, speed, angle, windup) in walkers {
+    // The clips comparison: same circle, side by side (the skinned one on the left).
+    let twins = [
+        (Who::Skinned, TWIN_CENTER - Vec3::X * TWIN_GAP),
+        (Who::RigidTwin, TWIN_CENTER + Vec3::X * TWIN_GAP),
+    ];
+    let twins = twins
+        .into_iter()
+        .filter(|(who, _)| *who != Who::Skinned || std::env::var("NO_SKINNED").is_err())
+        .map(|(who, center)| (who, center, TWIN_RADIUS, TWIN_SPEEDS[0], 0.0, TWIN_WINDUP));
+    for (who, center, radius, speed, angle, windup) in walkers.into_iter().chain(twins) {
         let walker = Walker {
             who,
             center,
@@ -336,6 +390,42 @@ fn spawn_creatures(
             DespawnOnExit(AppState::InRun),
         );
         let entity = match who {
+            Who::Skinned | Who::RigidTwin => {
+                let Some(def) = characters.get(WANDERER) else {
+                    continue;
+                };
+                let mut twin = commands.spawn((
+                    common,
+                    Name::new(if who == Who::Skinned {
+                        "Wanderer (clips)"
+                    } else {
+                        "Wanderer (procedural)"
+                    }),
+                    Motion(def.motion),
+                    Health::new(def.max_health),
+                    Faction::Player,
+                    Race(HUMAN),
+                    Walker {
+                        own: def.motion,
+                        ..walker
+                    },
+                ));
+                if who == Who::Skinned {
+                    // Skinned model + its clips. The sword is put in its hand by
+                    // `attach_skinned_sword` (equipment doesn't know bones yet).
+                    twin.insert((Model(WANDERER_SKINNED), Clips(WANDERER_CLIPS)));
+                } else {
+                    twin.insert((
+                        Model(def.model),
+                        Equipment {
+                            weapon: Some(ItemInstance::new(SWORD_ITEM)),
+                            armor: None,
+                            backpack: None,
+                        },
+                    ));
+                }
+                twin.id()
+            }
             Who::Wanderer => {
                 let Some(def) = characters.get(WANDERER) else {
                     continue;
@@ -495,6 +585,10 @@ fn keys(
     if pressed(KeyCode::Tab) {
         state.focus = (state.focus + 1) % FOCUS.len();
     }
+    if pressed(KeyCode::KeyV) {
+        state.twin_speed = (state.twin_speed + 1) % TWIN_SPEEDS.len();
+        actions.twin_speed(TWIN_SPEEDS[state.twin_speed]);
+    }
 }
 
 /// Everything the keys (and the screenshot script) can do, bundled as one system parameter.
@@ -516,6 +610,17 @@ struct DemoActions<'w, 's> {
 }
 
 impl DemoActions<'_, '_> {
+    /// The clips twins walk at this speed (both the same, so they stay side by side).
+    fn twin_speed(&mut self, speed: f32) {
+        for (entity, walker, _) in &self.walkers {
+            if matches!(walker.who, Who::Skinned | Who::RigidTwin) {
+                let mut faster = walker.clone();
+                faster.speed = speed;
+                self.commands.entity(entity).insert(faster);
+            }
+        }
+    }
+
     fn attack(&mut self) {
         for (entity, walker, transform) in &self.walkers {
             let aim = transform.translation + transform.rotation * Vec3::Z * 2.0;
@@ -565,6 +670,9 @@ impl DemoActions<'_, '_> {
                 // Players aren't despawned: combat gives them `Dead` (done directly here so
                 // the demo doesn't end the run).
                 Who::Wanderer => {
+                    self.commands.entity(entity).insert(Dead);
+                }
+                Who::Skinned | Who::RigidTwin => {
                     self.commands.entity(entity).insert(Dead);
                 }
                 Who::Monster(_) => {
@@ -675,7 +783,7 @@ impl DemoActions<'_, '_> {
 
 /// Keeps the Wanderer's equipment in line with the demo's armor/backpack/glow choices
 /// (the animation module then swaps the visuals).
-fn update_equipment(state: Res<DemoState>, mut wanderers: Query<&mut Equipment>) {
+fn update_equipment(state: Res<DemoState>, mut wanderers: Query<(&mut Equipment, &Walker)>) {
     if !state.is_changed() {
         return;
     }
@@ -686,7 +794,10 @@ fn update_equipment(state: Res<DemoState>, mut wanderers: Query<&mut Equipment>)
         }
         instance
     };
-    for mut equipment in &mut wanderers {
+    for (mut equipment, walker) in &mut wanderers {
+        if walker.who != Who::Wanderer {
+            continue; // the clips twins keep just their sword
+        }
         let weapon = inscribe(ItemInstance::new(SWORD_ITEM), POWER_STRIKE);
         let armor = ARMORS[state.armor].map(|a| inscribe(ItemInstance::new(a), STONESKIN));
         let backpack = BACKPACKS[state.backpack].map(ItemInstance::new);
@@ -770,6 +881,21 @@ fn camera_follow(
             chests.iter().next().map(|t| t.translation),
             Vec3::new(-2.5, 2.4, 3.5),
         ),
+        // Between the twins (or wherever one of them is).
+        "clips" | "clips side" => {
+            let twins: Vec<Vec3> = [Who::Skinned, Who::RigidTwin]
+                .into_iter()
+                .filter_map(&creature)
+                .collect();
+            let middle = (!twins.is_empty())
+                .then(|| twins.iter().sum::<Vec3>() / twins.len() as f32);
+            let offset = if FOCUS[state.focus] == "clips" {
+                Vec3::new(0.0, 2.0, 4.6)
+            } else {
+                Vec3::new(-4.4, 1.4, 1.6)
+            };
+            (middle, offset)
+        }
         _ => (Some(Vec3::new(1.0, 0.0, 0.0)), overview_offset()),
     };
     let dt = time.delta_secs();
@@ -805,6 +931,7 @@ fn draw_feet(state: Res<DemoState>, animators: Query<(&Animator, &Transform)>, m
 
 fn update_hud(
     state: Res<DemoState>,
+    diagnostics: Res<DiagnosticsStore>,
     walkers: Query<(&Name, &Walker, Has<Dead>)>,
     mut hud: Query<&mut Text, With<Hud>>,
 ) {
@@ -828,6 +955,11 @@ fn update_hud(
         ARMORS[state.armor].map_or("none", |a| a.0),
         BACKPACKS[state.backpack].map_or("none", |b| b.0),
         state.glow
+    ));
+    lines.push(format!(
+        "clips twins: {:.1} m/s   frame time: {}",
+        TWIN_SPEEDS[state.twin_speed],
+        frame_ms(&diagnostics).map_or("-".to_string(), |ms| format!("{ms:.2} ms"))
     ));
     for (name, walker, dead) in &walkers {
         lines.push(format!(
@@ -920,6 +1052,169 @@ fn scripted_screenshots(
                 state.backpack = 1;
                 state.glow = true;
             }
+            "quit" => {
+                exit.write(AppExit::Success);
+            }
+            _ => {}
+        },
+    }
+}
+
+/// The average frame time (ms) over the last frames, if known yet.
+fn frame_ms(diagnostics: &DiagnosticsStore) -> Option<f64> {
+    diagnostics
+        .get(&FrameTimeDiagnosticsPlugin::FRAME_TIME)?
+        .smoothed()
+}
+
+/// The skinned Wanderer's sword. Equipment attaches weapons to the rigid models'
+/// `HandRightSocket`; for the prototype the demo puts the sword on the `handslot.r` bone
+/// itself, turned like the rigid socket (+90° around X: the blade points forward).
+///
+/// It runs on the frame the scene's `AnimationPlayer` appears: no clip has been applied yet,
+/// so the bones still have their rest transforms.
+#[allow(clippy::too_many_arguments)]
+fn attach_skinned_sword(
+    mut commands: Commands,
+    new_players: Query<Entity, Added<AnimationPlayer>>,
+    walkers: Query<&Walker>,
+    parents: Query<&ChildOf>,
+    children: Query<&Children>,
+    names: Query<&Name>,
+    transforms: Query<&Transform>,
+    items: Res<Registry<ItemDef>>,
+) {
+    for player in &new_players {
+        let skinned = parents
+            .iter_ancestors(player)
+            .any(|a| walkers.get(a).is_ok_and(|w| w.who == Who::Skinned));
+        if !skinned {
+            continue;
+        }
+        let Some(hand) = children
+            .iter_descendants(player)
+            .find(|e| names.get(*e).is_ok_and(|n| n.as_str() == bone::HANDSLOT_RIGHT))
+        else {
+            continue;
+        };
+        // The hand's transform relative to the armature's parent (the model's origin): the
+        // product of the local transforms from the armature node (with its scale) down.
+        let mut chain = bevy::math::Affine3A::IDENTITY;
+        let mut node = hand;
+        loop {
+            let local = transforms.get(node).copied().unwrap_or_default();
+            chain = local.compute_affine() * chain;
+            match parents.get(node) {
+                Ok(parent) if node != player => node = parent.parent(),
+                _ => break,
+            }
+        }
+        // Where the rigid socket sits: at the hand, turned +90° around X, unscaled.
+        let socket = bevy::math::Affine3A::from_rotation_translation(
+            Quat::from_rotation_x(FRAC_PI_2),
+            chain.translation.into(),
+        );
+        let Some(sword) = items.get(SWORD_ITEM) else {
+            continue;
+        };
+        commands.spawn((
+            Name::new("Sword (in the skinned hand)"),
+            Model(sword.model),
+            Transform::from_matrix(Mat4::from(chain.inverse() * socket)),
+            ChildOf(hand),
+        ));
+    }
+}
+
+/// `SCREENSHOT_CLIPS=prefix`: the clips comparison, scripted, with screenshots; then quit.
+/// With `FRAMES=1` it also saves a frame every 1/15 s (`prefix_frame_0001.png`...).
+#[allow(clippy::too_many_arguments)]
+fn clips_screenshots(
+    mut commands: Commands,
+    time: Res<Time>,
+    diagnostics: Res<DiagnosticsStore>,
+    mut step: Local<usize>,
+    mut frames: Local<(u32, f32)>,
+    mut state: ResMut<DemoState>,
+    mut actions: DemoActions,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Ok(prefix) = std::env::var("SCREENSHOT_CLIPS") else {
+        return;
+    };
+    let now = time.elapsed_secs();
+    if std::env::var("FRAMES").is_ok() && now > 1.5 && now - frames.1 >= 1.0 / 15.0 {
+        frames.0 += 1;
+        frames.1 = now;
+        let path = format!("{prefix}_frame_{:04}.png", frames.0);
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path));
+    }
+    // (time, action). The hit of an attack lands `TWIN_WINDUP` (0.35 s) after it starts.
+    const SCRIPT: [(f32, &str); 26] = [
+        (0.0, "focus clips"),
+        (3.0, "shot walk_0.5"),
+        (3.1, "speed 1"),
+        (5.0, "shot walk_0.9"),
+        (5.1, "speed 2"),
+        (7.0, "shot run_4.0"),
+        (7.1, "speed 1"),
+        (9.0, "attack"),
+        (9.2, "shot attack_walking_windup"),
+        (9.35, "shot attack_walking_hit"),
+        (10.0, "stop"),
+        (11.5, "attack"),
+        (11.7, "shot attack_standing_windup"),
+        (11.85, "shot attack_standing_hit"),
+        (13.0, "hit"),
+        (13.12, "shot hit"),
+        (14.0, "focus clips side"),
+        (15.5, "shot side_idle"),
+        (15.6, "walk"),
+        (17.5, "shot side_walk"),
+        (17.6, "attack"),
+        (17.95, "shot side_attack_walking_hit"),
+        (19.0, "kill"),
+        (20.2, "shot death"),
+        (21.0, "frame time"),
+        (21.2, "quit"),
+    ];
+    let Some(&(at, action)) = SCRIPT.get(*step) else {
+        return;
+    };
+    if now < at {
+        return;
+    }
+    *step += 1;
+    let shot_index = SCRIPT[..*step]
+        .iter()
+        .filter(|(_, a)| a.starts_with("shot"))
+        .count();
+    match action.split_once(' ') {
+        Some(("shot", name)) => {
+            let path = format!("{prefix}_{shot_index:02}_{name}.png");
+            info!("screenshot {path}");
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path));
+        }
+        Some(("focus", name)) => {
+            state.focus = FOCUS.iter().position(|f| *f == name).unwrap_or(0);
+        }
+        Some(("speed", index)) => {
+            state.twin_speed = index.parse().unwrap_or(0) % TWIN_SPEEDS.len();
+            actions.twin_speed(TWIN_SPEEDS[state.twin_speed]);
+        }
+        Some(("frame", _)) => {
+            info!("frame time {:?} ms", frame_ms(&diagnostics));
+        }
+        _ => match action {
+            "attack" => actions.attack(),
+            "hit" => actions.hit(),
+            "kill" => actions.kill(),
+            "stop" => state.walking_paused = true,
+            "walk" => state.walking_paused = false,
             "quit" => {
                 exit.write(AppExit::Success);
             }
