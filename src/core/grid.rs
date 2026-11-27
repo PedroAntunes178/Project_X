@@ -624,6 +624,8 @@ pub enum FloorError {
     /// A walkable point or spawn can't be reached even after finding every secret and using
     /// every key.
     Unreachable(PointId),
+    /// More chests need a Gold Key than there are Gold Keys lying on the floor.
+    MissingGoldKey,
 }
 
 /// The fairness check every generated floor must pass.
@@ -632,7 +634,9 @@ pub enum FloorError {
 /// - stairs down (unless `needs_stairs` is false, e.g. the final floor), reachable *without*
 ///   secret walls or locked doors;
 /// - every walkable point and spawn reachable after finding all secrets and using the floor's
-///   Iron Keys, where each key must be reachable without the door it opens.
+///   Iron Keys, where each key must be reachable without the door it opens;
+/// - a Gold Key on the floor for every chest that needs one (keys lie on the ground, so they
+///   never need a chest opened first).
 pub fn validate_floor(grid: &FloorGrid, needs_stairs: bool) -> Result<(), FloorError> {
     let starts: Vec<PointId> = grid
         .spawns
@@ -696,6 +700,11 @@ pub fn validate_floor(grid: &FloorGrid, needs_stairs: bool) -> Result<(), FloorE
         if !reachable.contains(&id) {
             return Err(FloorError::Unreachable(id));
         }
+    }
+
+    let count = |kind: SpawnKind| grid.spawns.iter().filter(|s| s.kind == kind).count();
+    if count(SpawnKind::Chest { locked: true }) > count(SpawnKind::Key(KeyKind::Gold)) {
+        return Err(FloorError::MissingGoldKey);
     }
     Ok(())
 }

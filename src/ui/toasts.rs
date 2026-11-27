@@ -11,6 +11,7 @@ use crate::chests::api::KeyNeeded;
 use crate::content::sounds::UI_TOAST;
 use crate::core::abilities::AbilityDef;
 use crate::core::components::Player;
+use crate::core::ids::ItemId;
 use crate::core::items::ItemDef;
 use crate::core::items::KeyKind;
 use crate::core::messages::ItemGained;
@@ -18,6 +19,8 @@ use crate::core::registry::Registry;
 use crate::core::skills::SkillDef;
 use crate::core::states::{AppState, RunState};
 use crate::effects::api::{ChannelInterrupted, ItemUseRefused, PotionIdentified};
+use crate::inventory::api::{PickupRefusal, PickupRefused};
+use crate::player::api::InteractionOutOfReach;
 use crate::progression::api::SkillLeveledUp;
 use crate::runes::api::{ReadMishap, RuneRead, RunesRefused};
 
@@ -62,6 +65,16 @@ pub fn spawn_toast_column(mut commands: Commands) {
     ));
 }
 
+/// More message readers for `spawn_toasts`, bundled into one parameter (Bevy allows at most
+/// 16 per system).
+type MoreReaders<'w, 's> = (
+    MessageReader<'w, 's, KeyNeeded>,
+    MessageReader<'w, 's, RuneRead>,
+    MessageReader<'w, 's, RunesRefused>,
+    MessageReader<'w, 's, PickupRefused>,
+    MessageReader<'w, 's, InteractionOutOfReach>,
+);
+
 /// Turns gameplay messages into toasts. Only messages about players count.
 #[allow(clippy::too_many_arguments)]
 pub fn spawn_toasts(
@@ -73,12 +86,8 @@ pub fn spawn_toasts(
     mut refused: MessageReader<ItemUseRefused>,
     mut interrupted: MessageReader<ChannelInterrupted>,
     // A tuple of readers counts as one system parameter (Bevy allows at most 16 per system).
-    (mut keys_needed, mut runes_read, mut runes_refused): (
-        MessageReader<KeyNeeded>,
-        MessageReader<RuneRead>,
-        MessageReader<RunesRefused>,
-    ),
-    abilities: Res<Registry<AbilityDef>>,
+    (mut keys_needed, mut runes_read, mut runes_refused, mut pickups_refused, mut out_of_reach): MoreReaders,
+    (abilities, names): (Res<Registry<AbilityDef>>, Query<&Name>),
     players: Query<(), With<Player>>,
     columns: Query<Entity, With<ToastColumn>>,
     toasts: Query<Entity, With<Toast>>,
@@ -107,13 +116,43 @@ pub fn spawn_toasts(
             theme::GOLD,
         ));
     }
+    // What didn't fit in the bag this frame. Read first, so the "+1 Iron Mail" toast below isn't
+    // shown for an item that actually stayed on the ground (the inventory systems run before
+    // this one, see `UiPlugin`).
+    let mut left_behind: Vec<(Entity, ItemId, u32)> = Vec::new();
+    for refusal in pickups_refused
+        .read()
+        .filter(|m| players.contains(m.entity))
+    {
+        left_behind.push((refusal.entity, refusal.item, refusal.amount));
+        let why = match refusal.reason {
+            PickupRefusal::TooHeavy => "Too heavy to carry",
+            PickupRefusal::NoRoom => "No room in your bag for",
+        };
+        new.push((
+            format!("{why}: {} (left on the ground)", item_name(refusal.item)),
+            theme::BAD,
+        ));
+    }
     for gain in gains.read().filter(|m| players.contains(m.entity)) {
+        let refused: u32 = left_behind
+            .iter()
+            .filter(|(entity, item, _)| *entity == gain.entity && *item == gain.item)
+            .map(|(.., amount)| amount)
+            .sum();
+        let amount = gain.amount.saturating_sub(refused);
+        if amount == 0 {
+            continue;
+        }
         // Read the name *now*: if the potion gets identified later, older toasts keep saying
         // what the player knew at the time.
-        new.push((
-            format!("+{} {}", gain.amount, item_name(gain.item)),
-            theme::TEXT,
-        ));
+        new.push((format!("+{amount} {}", item_name(gain.item)), theme::TEXT));
+    }
+    for unreachable in out_of_reach.read().filter(|m| players.contains(m.actor)) {
+        let what = names
+            .get(unreachable.target)
+            .map_or_else(|_| "that".to_string(), |name| name.to_string());
+        new.push((format!("Can't reach {what} from here"), theme::BAD));
     }
     for potion in identified.read() {
         new.push((
@@ -125,12 +164,7 @@ pub fn spawn_toasts(
         new.push((refusal_text(refusal.reason).to_string(), theme::BAD));
     }
     for needed in keys_needed.read().filter(|m| players.contains(m.actor)) {
-        let key = match needed.key {
-            KeyKind::Tower => "the Tower Key",
-            KeyKind::Iron => "an Iron Key from this floor",
-            KeyKind::Gold => "a Gold Key",
-        };
-        new.push((format!("You need {key}"), theme::BAD));
+        new.push((key_needed_text(needed.key).to_string(), theme::BAD));
     }
     for read in runes_read.read().filter(|m| players.contains(m.reader)) {
         let ability = abilities
@@ -189,6 +223,21 @@ pub fn spawn_toasts(
             ))
             .id();
         commands.entity(column).add_child(toast);
+    }
+}
+
+/// What the refusal toast says when a lock needs a key the player doesn't carry.
+///
+/// Gold Keys say where to find one: every floor with a gold chest also holds a Gold Key you can
+/// reach without opening that chest (`world_gen` makes sure of it), so the player knows to look.
+pub fn key_needed_text(key: KeyKind) -> &'static str {
+    match key {
+        KeyKind::Tower => "You need the Tower Key",
+        KeyKind::Iron => "You need an Iron Key from this floor",
+        KeyKind::Gold => {
+            "You need a Gold Key. This floor hides one: on the ground, in another chest \
+             or carried by a monster (city shops sell them too)"
+        }
     }
 }
 

@@ -1,4 +1,5 @@
-//! Loot tables (what chests hold) and the models of chests, padlocks and gold piles.
+//! Loot tables (what chests hold) and the models of chests, padlocks, gold piles, loot bags
+//! and the marker above loot on the ground.
 //! Owned by: chests (task 16).
 //!
 //! Three kinds of chest, from plain to rich (the chests module picks the table):
@@ -41,6 +42,11 @@ pub const GOLD_CHEST_EMPTIED_MODEL: ModelId = ModelId("gold_chest_emptied");
 pub const PADLOCK_MODEL: ModelId = ModelId("padlock");
 /// Gold coins that popped out of a chest.
 pub const GOLD_PILE_MODEL: ModelId = ModelId("gold_pile");
+/// A leather bag: what an item on the ground shows when its own model is only a placeholder
+/// (see `chests::api::ground_model`).
+pub const LOOT_BAG_MODEL: ModelId = ModelId("loot_bag");
+/// The bright marker that floats and spins above every item on the ground.
+pub const LOOT_MARKER_MODEL: ModelId = ModelId("loot_marker");
 
 const WOOD: Color = Color::srgb(0.55, 0.33, 0.15);
 const GILDED: Color = Color::srgb(0.85, 0.65, 0.15);
@@ -123,6 +129,23 @@ pub fn register(app: &mut App) {
             height: 0.1,
         },
         color: Color::srgb(1.0, 0.82, 0.2),
+        gltf: None,
+        rig: RigTemplate::Single,
+    });
+    app.register_content(ModelDef {
+        id: LOOT_BAG_MODEL,
+        shape: PlaceholderShape::Sphere { radius: 0.22 },
+        color: Color::srgb(0.6, 0.42, 0.22),
+        gltf: None,
+        rig: RigTemplate::Single,
+    });
+    app.register_content(ModelDef {
+        id: LOOT_MARKER_MODEL,
+        shape: PlaceholderShape::Cone {
+            radius: 0.1,
+            height: 0.22,
+        },
+        color: Color::srgb(1.0, 0.9, 0.35),
         gltf: None,
         rig: RigTemplate::Single,
     });

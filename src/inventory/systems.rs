@@ -9,19 +9,19 @@ use super::{
     AssignQuickSlotIntent, CarryLoad, DroppedItem, EquipIntent, QUICK_SLOT_COUNT, QuickSlots,
     UnequipIntent,
 };
+use crate::chests::api::{ground_marker, ground_model};
 use crate::core::components::{Armor, Interactable, Model, Race, Weapon};
+use crate::core::grid::FloorGrid;
 use crate::core::ids::ItemId;
 use crate::core::items::{Equipment, Gold, Inventory, ItemDef, ItemInstance};
 use crate::core::messages::{FloorGenerated, GoldGained, InteractIntent, ItemConsumed, ItemGained};
+use crate::core::models::ModelDef;
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::AppState;
 use crate::core::stats::Stats;
-use crate::inventory::api::Encumbered;
-
-/// How close (beyond the item's `Interactable::radius`) a character must be to pick up a
-/// dropped item. The player module walks there first; the slack covers stopping a bit short.
-const PICKUP_SLACK: f32 = 1.0;
+use crate::inventory::api::{Encumbered, PickupRefusal, PickupRefused};
+use crate::player::api::within_reach;
 
 /// Query filter: characters with an inventory that don't have our components yet. A `type`
 /// alias keeps the system signature readable (and clippy happy).
@@ -222,6 +222,23 @@ impl Given {
     fn overflow(&self) -> u32 {
         self.no_room + self.too_heavy
     }
+
+    /// The fact to announce when something didn't fit (`None` if everything did).
+    fn refusal(&self, entity: Entity, item: ItemId) -> Option<PickupRefused> {
+        let reason = if self.too_heavy > 0 {
+            PickupRefusal::TooHeavy
+        } else if self.no_room > 0 {
+            PickupRefusal::NoRoom
+        } else {
+            return None;
+        };
+        Some(PickupRefused {
+            entity,
+            item,
+            amount: self.overflow(),
+            reason,
+        })
+    }
 }
 
 /// Weight check, then `gear::receive` (equip into an empty slot or add to the bag), then quick
@@ -267,24 +284,33 @@ fn give(
     }
 }
 
-/// Spawns what didn't fit at the character's feet, as a clickable `DroppedItem`.
+/// Spawns what didn't fit at the character's feet, as a clickable `DroppedItem`. It looks like
+/// loot (a bag or its own model, a floating marker: `chests::api::ground_model`), and its `Name`
+/// is what the UI shows when the mouse is over it.
 fn drop_on_ground(
     commands: &mut Commands,
     registry: &Registry<ItemDef>,
+    models: &Registry<ModelDef>,
     at: Vec3,
     dropped: DroppedItem,
 ) {
     let Some(def) = registry.get(dropped.item) else {
         return;
     };
+    let name = if dropped.amount > 1 {
+        format!("{} {}", dropped.amount, def.name)
+    } else {
+        def.name.to_string()
+    };
     commands.spawn((
-        Name::new(format!("Dropped {}", def.name)),
-        Model(def.model),
+        Name::new(name),
+        Model(ground_model(def, models)),
         Transform::from_translation(at),
         Interactable { radius: 1.0 },
         // Cleaned up automatically when the run ends.
         DespawnOnExit(AppState::InRun),
         dropped,
+        children![ground_marker()],
     ));
 }
 
@@ -293,7 +319,9 @@ pub(super) fn receive_items(
     mut commands: Commands,
     mut gained: MessageReader<ItemGained>,
     registry: Res<Registry<ItemDef>>,
+    models: Res<Registry<ModelDef>>,
     mut receivers: Query<Receiver>,
+    mut refused: MessageWriter<PickupRefused>,
 ) {
     for msg in gained.read() {
         let Ok(mut r) = receivers.get_mut(msg.entity) else {
@@ -310,10 +338,11 @@ pub(super) fn receive_items(
             msg.amount,
             msg.instance.clone(),
         );
-        if given.overflow() == 0 {
+        let Some(refusal) = given.refusal(msg.entity, msg.item) else {
             continue;
-        }
-        warn!(
+        };
+        refused.write(refusal);
+        info!(
             "{} couldn't take {} x{} ({} no room, {} too heavy)",
             msg.entity,
             msg.item,
@@ -325,6 +354,7 @@ pub(super) fn receive_items(
             drop_on_ground(
                 &mut commands,
                 &registry,
+                &models,
                 transform.translation,
                 DroppedItem {
                     item: msg.item,
@@ -344,6 +374,8 @@ pub(super) fn pick_up_dropped_items(
     registry: Res<Registry<ItemDef>>,
     mut dropped: Query<(&mut DroppedItem, &Transform, &Interactable)>,
     mut receivers: Query<Receiver>,
+    grid: Option<Res<FloorGrid>>,
+    mut refused: MessageWriter<PickupRefused>,
 ) {
     for intent in intents.read() {
         // Other modules (chests, NPCs, stations) read the same intents; only react to ours.
@@ -356,13 +388,17 @@ pub(super) fn pick_up_dropped_items(
         let Ok(mut r) = receivers.get_mut(intent.actor) else {
             continue;
         };
-        if let Some(actor_transform) = r.transform {
-            let distance = actor_transform
-                .translation
-                .distance(item_transform.translation);
-            if distance > interactable.radius + PICKUP_SLACK {
-                continue;
-            }
+        // The same reach rule as every other interactable: close, and a short walk leads there
+        // (no picking things up through a wall).
+        if let Some(actor_transform) = r.transform
+            && !within_reach(
+                grid.as_deref(),
+                actor_transform.translation,
+                item_transform.translation,
+                interactable.radius,
+            )
+        {
+            continue;
         }
         let given = give(
             &mut r,
@@ -371,14 +407,16 @@ pub(super) fn pick_up_dropped_items(
             item.amount,
             item.instance.clone(),
         );
-        if given.overflow() == 0 {
-            commands.entity(target).despawn();
-        } else {
-            info!(
-                "{} can't carry all of {} right now",
-                intent.actor, item.item
-            );
-            item.amount = given.overflow();
+        match given.refusal(intent.actor, item.item) {
+            None => commands.entity(target).despawn(),
+            Some(refusal) => {
+                info!(
+                    "{} can't carry all of {} right now",
+                    intent.actor, item.item
+                );
+                refused.write(refusal);
+                item.amount = given.overflow();
+            }
         }
     }
 }
@@ -564,7 +602,16 @@ mod tests {
         assert!(app.world().get::<Encumbered>(player).is_some());
 
         // Limit is 16.5 kg: a third mail is refused and dropped at the player's feet.
-        give_item(&mut app, player, IRON_MAIL, 1);
+        app.world_mut()
+            .write_message(ItemGained::stack(player, IRON_MAIL, 1));
+        app.update();
+        let refusals: Vec<PickupRefused> = app
+            .world()
+            .resource::<Messages<PickupRefused>>()
+            .iter_current_update_messages()
+            .copied()
+            .collect();
+        tick(&mut app);
         assert_eq!(
             app.world()
                 .get::<Inventory>(player)
@@ -575,6 +622,24 @@ mod tests {
         let mut dropped = app.world_mut().query::<(Entity, &DroppedItem)>();
         let (drop_entity, item) = dropped.single(app.world()).unwrap();
         assert_eq!(item.item, IRON_MAIL);
+        // Bug 6 of the first playtest: the refusal was only a log line. Now it is a fact the UI
+        // shows ("Too heavy to carry: Iron Mail"), and the item on the ground has a name and
+        // looks like loot (a bag: Iron Mail's own model is only a placeholder box).
+        assert!(
+            refusals.iter().any(|r| r.entity == player
+                && r.item == IRON_MAIL
+                && r.amount == 1
+                && r.reason == PickupRefusal::TooHeavy),
+            "{refusals:?}"
+        );
+        assert_eq!(
+            app.world().get::<Name>(drop_entity).map(Name::as_str),
+            Some("Iron Mail")
+        );
+        assert_eq!(
+            app.world().get::<Model>(drop_entity),
+            Some(&Model(crate::content::loot::LOOT_BAG_MODEL))
+        );
 
         // Lighten the load (8 kg): no longer encumbered.
         app.world_mut().write_message(ItemConsumed {

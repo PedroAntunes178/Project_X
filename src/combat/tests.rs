@@ -280,6 +280,67 @@ fn walks_into_range_then_stops() {
     assert!(app.world().get::<AttackOrder>(player).is_some());
 }
 
+/// Bug 1 of the first playtest: the player on a ledge above a skeleton stopped (close enough on
+/// the ground) and swung forever, but melee can't hit that far down, so nothing ever landed.
+/// Melee range now includes the height rule, so the attacker keeps walking instead.
+#[test]
+fn melee_does_not_stop_to_swing_at_a_target_far_below() {
+    let mut app = test_app();
+    let player = spawn_player(&mut app, SWORD_ITEM, None, Vec3::new(0.0, 1.6, 0.0));
+    let below = Vec3::new(0.0, 0.0, 1.2);
+    let dummy = spawn_target(&mut app, Faction::Hostile, 50.0, below);
+    attack(&mut app, player, AttackTarget::Entity(dummy));
+    run_secs(&mut app, 1.0);
+    let log = app.world().resource::<Log>();
+    assert!(log.started.is_empty(), "no swings that can't land");
+    assert_eq!(log.moves.len(), 1, "it walks towards the target instead");
+    assert_eq!(log.moves[0].destination, below);
+
+    // On the same level it attacks right away.
+    app.world_mut()
+        .get_mut::<Transform>(player)
+        .unwrap()
+        .translation = Vec3::ZERO;
+    run_secs(&mut app, 0.5);
+    assert!(!damage_to(&app, dummy).is_empty());
+}
+
+/// Bug 7: "where to stand" and "close enough to attack" are one rule with hysteresis, so an
+/// attacker at the edge of its reach doesn't step in and out of range every tick.
+#[test]
+fn attack_range_has_hysteresis() {
+    let app = test_app();
+    let sword = weapon_stats(&app, SWORD_ITEM);
+    let reach = rules::attack_reach(&sword, 10.0);
+    let at = |d: f32| Vec3::new(0.0, 0.0, d);
+    let in_range =
+        |d, holding| rules::in_attack_range(Vec3::ZERO, at(d), &sword, 10.0, holding, || true);
+    // Walking in: stop only once well inside the reach...
+    assert!(!in_range(reach - 0.1, false));
+    assert!(in_range(reach - rules::APPROACH_MARGIN, false));
+    // ...then keep swinging until the target is really out of reach.
+    assert!(in_range(reach - 0.1, true));
+    assert!(!in_range(reach + 0.1, true));
+    // The swing itself reaches as far as "keep swinging" says.
+    assert!(rules::in_melee_arc(
+        Vec3::ZERO,
+        at(1.0),
+        sword.range,
+        100.0,
+        at(reach - 0.01)
+    ));
+    // Too far up or down never counts for melee.
+    let above = Vec3::new(0.0, 1.6, 1.0);
+    assert!(!rules::in_attack_range(
+        Vec3::ZERO,
+        above,
+        &sword,
+        10.0,
+        true,
+        || true
+    ));
+}
+
 #[test]
 fn a_move_order_cancels_the_attack() {
     let mut app = test_app();

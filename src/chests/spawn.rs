@@ -12,7 +12,7 @@ use bevy::prelude::*;
 
 use super::ChestsFloorEntity;
 use super::keys::{found_key_instance, key_item};
-use crate::chests::api::{Chest, Emptied, Loot, LootTableId, Padlock};
+use crate::chests::api::{Chest, Emptied, Loot, LootTableId, Padlock, ground_marker};
 use crate::content::loot::{
     CHEST_EMPTIED_MODEL, CHEST_MODEL, CHEST_TABLE, GOLD_CHEST_EMPTIED_MODEL, GOLD_CHEST_MODEL,
     GOLD_CHEST_TABLE, HIDDEN_ROOM_TABLE, PADLOCK_MODEL,
@@ -30,7 +30,7 @@ pub const CHEST_REACH: f32 = 1.5;
 /// How close to a key or a loot item before picking it up.
 pub const LOOT_REACH: f32 = 1.0;
 /// How close to a padlock before trying a key. The door point itself can't be walked on, so the
-/// player stops on the point next to it (see `REACH_SLACK` in `open.rs`).
+/// player stops on the point next to it (see `player::api::REACH_SLACK`).
 pub const PADLOCK_REACH: f32 = 1.5;
 /// Height of a padlock above the door's ground (meters).
 pub const PADLOCK_HEIGHT: f32 = 0.9;
@@ -174,6 +174,8 @@ pub fn spawn_floor(
                         Model(def.model),
                         Transform::from_translation(position),
                         common,
+                        // Keys on the ground look like loot too (see `looks`).
+                        children![ground_marker()],
                     ))
                     .id();
                 spawned.push(entity);

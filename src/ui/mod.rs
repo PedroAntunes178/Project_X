@@ -27,6 +27,7 @@
 pub mod api;
 
 mod blur;
+mod hover;
 mod hud;
 mod inventory;
 mod leaderboard;
@@ -46,6 +47,7 @@ use bevy::prelude::*;
 
 use crate::bug_report::api::BugReportSystems;
 use crate::core::states::{AppState, PauseState};
+use crate::inventory::api::InventorySystems;
 
 use api::UiSystems;
 
@@ -59,6 +61,7 @@ impl Plugin for UiPlugin {
         crate::effects::api::register(app);
         crate::inventory::api::register(app);
         crate::persistence::api::register(app);
+        crate::player::api::register(app);
         crate::progression::api::register(app);
         crate::runes::api::register(app);
 
@@ -129,7 +132,11 @@ impl Plugin for UiPlugin {
         // In a run: HUD, toasts, windows, pause.
         app.add_systems(
             OnEnter(AppState::InRun),
-            (hud::spawn_hud, toasts::spawn_toast_column),
+            (
+                hud::spawn_hud,
+                toasts::spawn_toast_column,
+                hover::spawn_hover_label,
+            ),
         )
         .add_systems(OnEnter(PauseState::Paused), pause::spawn_pause_menu)
         .add_systems(
@@ -145,8 +152,12 @@ impl Plugin for UiPlugin {
                 hud::update_key_labels,
                 hud::update_boss_bar,
                 hud::hide_hud_when_paused,
-                toasts::spawn_toasts,
+                // After the inventory, so a pickup it refused this frame isn't also toasted as
+                // gained.
+                toasts::spawn_toasts.after(InventorySystems),
                 toasts::expire_toasts,
+                // The mouse ray cast needs meshes (headless tests and demos may have none).
+                hover::update_hover_label.run_if(resource_exists::<Assets<Mesh>>),
                 inventory::toggle_inventory,
                 inventory::refresh_inventory_windows,
                 inventory::handle_inventory_actions,

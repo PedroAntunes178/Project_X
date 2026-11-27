@@ -22,6 +22,7 @@ pub mod api;
 pub mod health;
 pub mod input;
 pub mod movement;
+pub mod reach;
 pub mod spawn;
 pub mod training;
 
@@ -40,6 +41,7 @@ pub struct PlayerPlugin;
 
 impl Plugin for PlayerPlugin {
     fn build(&self, app: &mut App) {
+        api::register(app);
         crate::effects::api::register(app); // messages we send or read
         app.register_type::<WalkPath>()
             .register_type::<BaseMaxHealth>()
@@ -238,6 +240,84 @@ mod tests {
         assert_eq!(world.get::<Velocity>(player).unwrap().0, Vec3::ZERO);
         // Never faster than MoveSpeed (4 m/s) × the small Agility bonus.
         assert!(max_speed > 3.9 && max_speed < 4.1, "max speed {max_speed}");
+    }
+
+    /// Bug 3 of the first playtest: a chest could be opened through a wall or from the foot of a
+    /// cliff, because only the straight-line distance was checked. Here the chest stands on a
+    /// little plateau right next to the path, with no ramp up: close, but out of reach.
+    #[test]
+    fn a_chest_you_cannot_get_to_is_not_opened() {
+        let mut app = app();
+        let player = player(&mut app);
+        let ledge = FloorGrid::lattice_id(6, 1, 3);
+        {
+            let mut grid = app.world_mut().resource_mut::<FloorGrid>();
+            grid.point_mut(ledge).height = 1;
+            grid.finish();
+        }
+        let chest_at = app.world().resource::<FloorGrid>().world_pos(ledge);
+        let chest = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(chest_at),
+                Interactable { radius: 1.5 },
+            ))
+            .id();
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination: chest_at,
+        });
+        app.world_mut()
+            .entity_mut(player)
+            .insert(PendingInteraction { target: chest });
+
+        let mut interactions = Vec::new();
+        let mut refused = Vec::new();
+        for _ in 0..60 * 5 {
+            app.update();
+            interactions.extend(messages::<InteractIntent>(&app));
+            refused.extend(messages::<api::InteractionOutOfReach>(&app));
+        }
+        // The walk ends right below the ledge (2 m away), but there is no way up.
+        let pos = app.world().get::<Transform>(player).unwrap().translation;
+        assert!(pos.xz().distance(chest_at.xz()) < 2.1, "{pos}");
+        assert!(interactions.is_empty(), "{interactions:?}");
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].target, chest);
+        assert!(app.world().get::<PendingInteraction>(player).is_none());
+    }
+
+    /// Bug 4 of the first playtest: the player walked into chests and stood inside them. A walk
+    /// to a chest (or to the ground it stands on) now ends on the point next to it.
+    #[test]
+    fn walks_end_beside_a_chest_not_inside_it() {
+        use crate::chests::api::{Chest, LootTableId};
+        let mut app = app();
+        let player = player(&mut app);
+        let chest_point = FloorGrid::lattice_id(6, 0, 3);
+        let chest_at = app.world().resource::<FloorGrid>().world_pos(chest_point);
+        app.world_mut().spawn((
+            Chest {
+                locked: false,
+                table: LootTableId("chest"),
+                depth: 0,
+            },
+            FloorPos(chest_point),
+            Transform::from_translation(chest_at),
+        ));
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination: chest_at,
+        });
+        for _ in 0..60 * 5 {
+            app.update();
+        }
+        let pos = app.world().get::<Transform>(player).unwrap().translation;
+        let next_to = app
+            .world()
+            .resource::<FloorGrid>()
+            .world_pos(FloorGrid::lattice_id(6, 0, 2));
+        assert!(pos.distance(next_to) < 1e-3, "stopped at {pos}");
     }
 
     #[test]

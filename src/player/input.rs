@@ -29,7 +29,7 @@ use bevy::window::PrimaryWindow;
 use crate::content::characters::CLICK_MARKER;
 use crate::core::components::{Faction, Interactable, Model, Player};
 use crate::core::equipment::{QUICK_SLOT_COUNT, QuickSlots};
-use crate::core::grid::POINT_SPACING;
+use crate::core::grid::FloorGrid;
 use crate::core::ids::ItemId;
 use crate::core::items::{Inventory, ItemDef, ItemKind};
 use crate::core::messages::{
@@ -41,7 +41,9 @@ use crate::core::settings::Settings;
 use crate::core::states::AppState;
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
+use super::api::InteractionOutOfReach;
 use super::movement::{WalkPath, facing_direction};
+use super::reach::within_reach;
 
 // ---------------------------------------------------------------------------------------------
 // What the cursor points at
@@ -308,9 +310,7 @@ pub(super) fn mouse_input(
     if let ClickTarget::Ground(point) = target
         && players.iter().any(|(_, _, throw)| throw.is_none())
     {
-        for marker in &old_markers {
-            commands.entity(marker).despawn();
-        }
+        remove_click_markers(&mut commands, &old_markers);
         commands.spawn((
             Name::new("Click marker"),
             ClickMarker {
@@ -321,6 +321,17 @@ pub(super) fn mouse_input(
             Transform::from_translation(point).with_scale(Vec3::ZERO),
             DespawnOnExit(AppState::InRun),
         ));
+    }
+}
+
+/// Removes the click markers still showing (a new click replaces them).
+///
+/// `try_despawn`, not `despawn`: `animate_click_markers` may remove the same marker in the same
+/// frame (it expires 0.8 s after the last click), and despawning an entity that's already gone
+/// logs an "entity despawned" error (bug 9 of the first playtest).
+fn remove_click_markers(commands: &mut Commands, markers: &Query<Entity, With<ClickMarker>>) {
+    for marker in markers {
+        commands.entity(marker).try_despawn();
     }
 }
 
@@ -453,7 +464,8 @@ pub(super) fn animate_click_markers(
     for (entity, mut marker, mut transform) in &mut markers {
         marker.age += dt;
         if marker.age >= MARKER_LIFETIME {
-            commands.entity(entity).despawn();
+            // `try_despawn`: a click this frame may remove it too (see `mouse_input`).
+            commands.entity(entity).try_despawn();
             continue;
         }
         let target = if marker.age < MARKER_SHRINK_AT {
@@ -472,27 +484,37 @@ pub(super) fn animate_click_markers(
 
 /// Sends `InteractIntent` once a player who clicked something interactable is close enough.
 ///
-/// "Close enough" is the target's `Interactable::radius`. When the walk ends short of that
-/// (the thing stands where nobody can walk, so the path stops on the closest point), up to one
-/// point spacing more is accepted: the point graph can't get any closer.
+/// "Close enough" is the target's `Interactable::radius`, **and** the player must be able to get
+/// there (`reach::within_reach`: a short walk on the floor graph leads to it). Distance alone let
+/// players open chests through walls in the first playtest. When the walk ends short of the
+/// radius (the thing sits where nobody can stand, or the walk stops beside it), up to
+/// `REACH_SLACK` more is accepted: the point graph can't get any closer.
 pub(super) fn finish_interactions(
     mut commands: Commands,
+    grid: Option<Res<FloorGrid>>,
     mut players: Query<(Entity, &Transform, &PendingInteraction, &mut WalkPath)>,
     targets: Query<(&GlobalTransform, &Interactable)>,
     mut interacts: MessageWriter<InteractIntent>,
+    mut out_of_reach: MessageWriter<InteractionOutOfReach>,
 ) {
     for (player, transform, pending, mut path) in &mut players {
         let Ok((target_transform, interactable)) = targets.get(pending.target) else {
             commands.entity(player).remove::<PendingInteraction>();
             continue; // it's gone (picked up, despawned)
         };
-        let offset = target_transform.translation() - transform.translation;
-        let distance = Vec2::new(offset.x, offset.z).length();
-        let in_reach = if path.is_walking() {
-            distance <= interactable.radius
-        } else {
-            distance <= interactable.radius + POINT_SPACING
-        };
+        let at = target_transform.translation();
+        let walking = path.is_walking();
+        let distance = at.xz().distance(transform.translation.xz());
+        // While walking, wait until we're within the radius itself; once the walk has ended,
+        // accept the slack too.
+        let close = !walking || distance <= interactable.radius;
+        let in_reach = close
+            && within_reach(
+                grid.as_deref(),
+                transform.translation,
+                at,
+                interactable.radius,
+            );
         if in_reach {
             path.clear();
             debug!("{player} interacts with {}", pending.target);
@@ -501,8 +523,12 @@ pub(super) fn finish_interactions(
                 target: Some(pending.target),
             });
             commands.entity(player).remove::<PendingInteraction>();
-        } else if !path.is_walking() {
-            info!("can't reach {} from here", pending.target);
+        } else if !walking {
+            info!("{player} can't reach {} from here", pending.target);
+            out_of_reach.write(InteractionOutOfReach {
+                actor: player,
+                target: pending.target,
+            });
             commands.entity(player).remove::<PendingInteraction>();
         }
     }
@@ -511,6 +537,30 @@ pub(super) fn finish_interactions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bug 9 of the first playtest: "Entity despawned: the entity ... is invalid". A click on
+    /// the frame the previous click marker expired despawned that marker twice (once for the
+    /// new click, once because its time was up). The fallback error handler panics here, so
+    /// any command on a missing entity fails the test.
+    #[test]
+    fn a_click_as_the_old_marker_expires_despawns_it_once() {
+        fn click(mut commands: Commands, markers: Query<Entity, With<ClickMarker>>) {
+            remove_click_markers(&mut commands, &markers);
+        }
+        let mut app = App::new();
+        app.set_error_handler(bevy::ecs::error::panic)
+            .add_plugins(MinimalPlugins)
+            .add_systems(Update, (animate_click_markers, click));
+        let marker = app
+            .world_mut()
+            .spawn(ClickMarker {
+                age: MARKER_LIFETIME,
+                scale: SecondOrder::new(MotionParams::BOUNCY, 0.0),
+            })
+            .id();
+        app.update();
+        assert!(app.world().get_entity(marker).is_err());
+    }
 
     #[test]
     fn players_and_markers_are_see_through() {
