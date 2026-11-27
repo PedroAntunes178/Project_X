@@ -6,7 +6,8 @@
 only if character definitions need a new field, `src/persistence/` (the
 chosen character in run saves and the leaderboard, if not already stored),
 `docs/design/game-design.md` ("Player and controls", "Art").
-**Round:** 3, after task 28 (uses its conversion script). Read `CLAUDE.md`,
+**Round:** 3, after tasks 28 and 37 (uses their conversion script; if task 37's clips were
+approved, convert the new characters with the skeleton kept and give each a clip set). Read `CLAUDE.md`,
 `docs/tasks/phase-2/README.md`, `docs/design/rigs.md` and task 28's report first.
 
 ## Goal

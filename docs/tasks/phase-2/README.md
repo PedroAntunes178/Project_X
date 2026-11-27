@@ -21,6 +21,7 @@ Unlike Phase 1, most Phase 2 tasks cross module borders. Each brief lists the fi
 | Dash or roll | Avian dashes, orc does a heavy roll, human and tiefling roll. **0.2 s immunity** mid-motion, aimed **towards the cursor**, **not possible over the carry limit**. |
 | Standard pose | Every character model, and every monster with a humanoid body, uses **KayKit's rest pose and joint layout** (`Rig_Medium`), so they all animate the same way. The converted Wanderer is checked with the owner before it replaces the human. |
 | Race numbers | Starting stats and talents as proposed in task 29. |
+| Animation clips | **Under discussion (task 37):** KayKit clips as the base layer for humanoids (skeleton and skinning kept), procedural animation on top. A prototype is shown to the owner before the roll-out. |
 
 ## Open questions
 None right now. Briefs still ask the owner to check looks (screenshots) before finishing.
@@ -36,20 +37,23 @@ None right now. Briefs still ask the owner to check looks (screenshots) before f
 | 26 | [Controls: select, interact, map key](26-controls.md) | core/settings, player, map (key), ui (hints, settings) | — |
 | 27 | [Controller support](27-controller.md) | player, camera, ui (navigation), core/settings | 26 |
 | 28 | [KayKit characters](28-kaykit-characters.md) | tools/blender, assets/models, content (characters, monsters, npcs models) | — |
-| 29 | [New characters and races](29-new-characters.md) | content (races, characters, appearances), ui (character select) | 28 |
+| 29 | [New characters and races](29-new-characters.md) | content (races, characters, appearances), ui (character select) | 28, 37 |
 | 30 | [Structures you can walk into](30-structures.md) | world_gen (footprints), content (structures), art, npcs (spawn spots) | 23 |
 | 31 | [Credits](31-credits.md) | ui (menu), docs | — |
 | 32 | [Past life, completed](32-past-life.md) | progression, chests, ui | — |
 | 33 | [Local co-op: players and input](33-local-coop.md) | player, core (player slots), ui (HUD per player), persistence | 27 |
 | 34 | [Co-op camera: shared, split when apart](34-coop-camera.md) | camera, ui (layout), map (mini-maps) | 33 |
-| 35 | [KayKit props and items](35-kaykit-props.md) | assets/models, content (models of items, chests, stations, props) | 28 |
-| 36 | [Dash or roll](36-dash.md) | core (races, settings), player, combat, animation, ui (cooldown) | 26, 27, 29 |
+| 35 | [KayKit props and items](35-kaykit-props.md) | assets/models, content (models of items, chests, stations, props) | 28, 37 |
+| 36 | [Dash or roll](36-dash.md) | core (races, settings), player, combat, animation, ui (cooldown) | 26, 27, 29, 37 |
+| 37 | [Animation clips under procedural animation](37-animation-clips.md) | animation, tools/blender (skinned mode), assets/models/kaykit, core/rigs, content (clip sets) | 28 |
 
 ## Suggested rounds
 Two or three tasks at a time (disk space), never two that touch the same files.
 1. **21** bug fixes, **22** hex grid, **28** KayKit characters
-2. **23** floor generator, **24** terrain look, **26** controls
-3. **25** cloud fog, **27** controller, **29** new characters
+2. **23** floor generator, **24** terrain look, **26** controls, **37** animation clips
+   (stage A, the prototype, stops for the owner's decision)
+3. **25** cloud fog, **27** controller, **29** new characters. Task 37's stage B (if approved)
+   must be merged before 29 starts: both change `content/characters.rs` and the conversion script
 4. **30** structures, **32** past life, **35** KayKit props, **36** dash or roll, **31** credits
    (31 is small)
 5. **33** local co-op, then **34** co-op camera

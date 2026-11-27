@@ -2,8 +2,8 @@
 
 **Touches:** `src/core/settings.rs` (new bindings, keep old settings files loading),
 `src/player/` (input), `src/map/view.rs` (only the key it listens to), `src/ui/` (selection
-ring or highlight, key hints, the settings screen's rebind list), `src/animation/` only if the
-selection ring needs it, `docs/design/game-design.md` ("Player and controls").
+ring or highlight, key hints, the settings screen's rebind list), (the selection ring lives in `ui`;
+`src/animation/` belongs to task 37 this round), `docs/design/game-design.md` ("Player and controls").
 **Round:** 2. Read `CLAUDE.md`, `docs/tasks/phase-2/README.md` and `src/player/input.rs` first.
 
 ## Goal

@@ -6,7 +6,7 @@ movement itself), `src/combat/` (the immunity window), `src/animation/`
 (the dash and roll motions), `src/ui/` (cooldown on the HUD, settings rebind list),
 `src/content/races.rs`, `src/audio/` / `content/sounds.rs` (a whoosh), `docs/design/game-design.md`
 ("Player and controls").
-**Round:** 4, after tasks 26 (controls), 27 (controller) and 29 (races). Read `CLAUDE.md`,
+**Round:** 4, after tasks 26 (controls), 27 (controller), 29 (races) and 37 (animation clips). Read `CLAUDE.md`,
 `docs/tasks/phase-2/README.md` and the reports of those tasks first.
 
 ## Goal
@@ -37,6 +37,8 @@ race, with a small cooldown. It makes fights more active and gives a way out of 
 - **Cooldown:** small (about 1–1.5 s, tune it), per player, shown on the HUD (a small ring or
   a slot next to the abilities). Pressing during the cooldown does nothing (maybe a short UI
   sound).
+- **Clips:** if task 37 was approved, the roll can use KayKit's `Dodge_Forward` clip (sped up
+  to the roll's duration) with the procedural layer on top.
 - **Looks:** the animation module makes the dash (lean forward, a short trail or dust) and the
   roll (the body tucks and rotates once) from the gameplay movement, purely visual as usual.
   Footsteps pause during a roll; a whoosh sound plays.
