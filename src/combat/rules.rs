@@ -96,6 +96,48 @@ pub fn attack_reach(weapon: &WeaponStats, dexterity: f32) -> f32 {
     }
 }
 
+/// How much closer than its reach an attacker walks before it stops to attack (meters).
+///
+/// "Where to stand" and "close enough to attack" are the same rule ([`in_attack_range`]) with a
+/// little hysteresis: an attacker walks in until it is `APPROACH_MARGIN` inside its reach, then
+/// keeps swinging until the target is *out* of reach. Without the margin, an attacker standing
+/// right at the edge stepped in and out of range every tick (bug 7 of the first playtest: a
+/// skeleton "vibrating" next to the player and never hitting).
+pub const APPROACH_MARGIN: f32 = 0.4;
+
+/// Can an attacker at `attacker` hit a target at `target` with `weapon` (reach from
+/// [`attack_reach`])?
+///
+/// - `holding`: the attacker already stands still attacking. It then keeps attacking up to the
+///   full reach; an attacker still walking in must get `APPROACH_MARGIN` closer first.
+/// - Melee also needs the target within `MELEE_MAX_HEIGHT_DIFFERENCE` up or down, the same rule
+///   the swing itself uses (`in_melee_arc`). Before, only the flat distance was checked here, so
+///   a player on a ledge above a skeleton stopped and swung forever without ever landing a hit
+///   (bug 1 of the first playtest). Now it keeps walking (round by a ramp, if there is one).
+/// - `clear_line`: whether nothing blocks the line between them. Only projectiles need it.
+pub fn in_attack_range(
+    attacker: Vec3,
+    target: Vec3,
+    weapon: &WeaponStats,
+    dexterity: f32,
+    holding: bool,
+    clear_line: impl FnOnce() -> bool,
+) -> bool {
+    let reach = attack_reach(weapon, dexterity);
+    let reach = if holding {
+        reach
+    } else {
+        (reach - APPROACH_MARGIN).max(0.0)
+    };
+    if flat_distance(attacker, target) > reach {
+        return false;
+    }
+    match weapon.style {
+        AttackStyle::Melee { .. } => (target.y - attacker.y).abs() <= MELEE_MAX_HEIGHT_DIFFERENCE,
+        AttackStyle::Projectile { .. } => clear_line(),
+    }
+}
+
 /// The stat-scaled cooldown between basic attacks (Agility attacks faster).
 pub fn attack_cooldown(weapon: &WeaponStats, agility: f32) -> f32 {
     weapon.cooldown.max(0.0) * progression::attack_cooldown_multiplier(agility)

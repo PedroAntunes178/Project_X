@@ -14,9 +14,32 @@ pub fn gatherable_level(depth: u32) -> u32 {
     monster_level(depth)
 }
 
-/// Monster stat multiplier (health and damage) on floor `depth`.
+/// Monster stat multiplier on floor `depth`: damage for every monster, health for mini-bosses
+/// and bosses (normal monsters and critters use [`monster_health_scale`]).
 pub fn monster_stat_scale(depth: u32) -> f32 {
     1.0 + 0.15 * depth.saturating_sub(1) as f32
+}
+
+/// Share of their `base_health` that normal monsters and critters have on floor 1.
+///
+/// Tuned after the first playtest ("too many hits to kill"): with the starting sword a Skeleton
+/// now falls in 3 hits on floors 1-3 and 4 on floors 4-5 (it was 4, then 5-6), with the staff
+/// in 4-5 (it was 5-8). `enemies::tests::hits_to_kill_early_on` prints the whole table.
+pub const NORMAL_MONSTER_HEALTH_FACTOR: f32 = 0.7;
+/// How much tougher (health) normal monsters and critters get with every floor below the first.
+pub const NORMAL_MONSTER_HEALTH_GROWTH: f32 = 0.12;
+
+/// Monster health multiplier (times `MonsterDef::base_health`) for `rank` on floor `depth`.
+/// Mini-bosses and bosses follow [`monster_stat_scale`]; normal monsters and critters are a bit
+/// frailer and grow more slowly, so a normal fight takes about 3-5 hits early on.
+pub fn monster_health_scale(rank: MonsterRank, depth: u32) -> f32 {
+    match rank {
+        MonsterRank::Critter | MonsterRank::Normal => {
+            NORMAL_MONSTER_HEALTH_FACTOR
+                * (1.0 + NORMAL_MONSTER_HEALTH_GROWTH * depth.saturating_sub(1) as f32)
+        }
+        MonsterRank::MiniBoss | MonsterRank::Boss => monster_stat_scale(depth),
+    }
 }
 
 /// Item tier found on floor `depth`: a new tier every 5 floors.

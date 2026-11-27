@@ -9,7 +9,7 @@ use super::abilities::Casting;
 use super::projectile::{ProjectileSpec, spawn_projectile};
 use super::rules::{
     self, AttackerProfile, attack_cooldown, attack_reach, basic_attack_damage, can_hurt,
-    flat_distance, in_melee_arc, roll_crit, windup_secs,
+    in_attack_range, in_melee_arc, roll_crit, windup_secs,
 };
 use super::{CombatRng, DamageRequested, faction_or_neutral};
 use crate::content::items::STAFF_BOLT_MODEL;
@@ -260,9 +260,16 @@ pub(super) fn pursue_and_attack(
         // Attacks on an entity first walk into range (and, for projectiles, into sight).
         if target_entity.is_some() {
             let dexterity = data.stats.map_or(0.0, |s| s.effective(Stat::Dexterity));
-            let needs_sight = matches!(weapon.style, AttackStyle::Projectile { .. });
-            let in_range = flat_distance(position, aim) <= attack_reach(&weapon, dexterity)
-                && (!needs_sight || clear_line(grid.as_deref(), position, aim));
+            // `!order.approaching`: standing still attacking, so the target may drift up to
+            // the full reach before we walk again (see `rules::APPROACH_MARGIN`).
+            let in_range = in_attack_range(
+                position,
+                aim,
+                &weapon,
+                dexterity,
+                !order.approaching,
+                || clear_line(grid.as_deref(), position, aim),
+            );
             if !in_range {
                 let far_from_last = order
                     .last_move_sent
@@ -278,7 +285,9 @@ pub(super) fn pursue_and_attack(
                 continue;
             }
             if order.approaching {
-                // In range: stop where we are.
+                // In range: stop right here. Movement treats a walk to where you already stand
+                // as "stop" (it doesn't walk on to the nearest floor point, which could be out of
+                // range again).
                 moves.write(MoveToIntent {
                     entity,
                     destination: position,

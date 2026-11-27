@@ -25,11 +25,11 @@ use crate::content::monsters::{
 };
 use crate::core::CorePlugin;
 use crate::core::components::{Faction, Health, Level, MoveSpeed, Player, Weapon};
-use crate::core::difficulty::monster_stat_scale;
+use crate::core::difficulty::{monster_health_scale, monster_stat_scale};
 use crate::core::grid::{FloorGrid, PointId, Spawn, SpawnKind, Terrain};
 use crate::core::ids::MonsterId;
 use crate::core::messages::{
-    DamageKind, DamageRequested, EntityDied, FloorGenerated, GoldGained, ItemGained,
+    DamageDealt, DamageKind, DamageRequested, EntityDied, FloorGenerated, GoldGained, ItemGained,
 };
 use crate::core::monsters::MonsterDef;
 use crate::core::registry::Registry;
@@ -436,7 +436,10 @@ fn monsters_spawn_scaled_with_depth() {
         .clone();
     let world = app.world();
     let health = world.get::<Health>(skeleton).unwrap();
-    assert_eq!(health.max, def.base_health * monster_stat_scale(3));
+    assert_eq!(
+        health.max,
+        def.base_health * monster_health_scale(def.rank, 3)
+    );
     assert_eq!(world.get::<Faction>(skeleton), Some(&Faction::Hostile));
     assert_eq!(world.get::<Level>(skeleton), Some(&Level(5)));
     assert_eq!(
@@ -469,6 +472,39 @@ fn a_skeleton_chases_and_hurts_the_player() {
     assert!(now < start - 3.0, "it came closer: {start} -> {now}");
     let health = app.world().get::<Health>(player).unwrap();
     assert!(health.current < health.max, "it hit the player");
+}
+
+/// Bug 7 of the first playtest: a skeleton next to the player "vibrated" (stepped in and out of
+/// range every tick) and never hit. Once it has arrived, it must stand still and keep hitting.
+#[test]
+fn a_skeleton_next_to_the_player_stands_still_and_keeps_hitting() {
+    // Two points (4 m) away from the player, who stands still.
+    let mut app = fight(&[(SKELETON, 4, 10)], None);
+    let player = the_player(&mut app);
+    let skeleton = monster(&mut app, SKELETON);
+    run_secs(&mut app, 3.0); // walk in and settle
+
+    let mut walked = 0.0;
+    let mut hits = 0;
+    let mut last = position(&app, skeleton);
+    for _ in 0..(5.0 * crate::core::GAMEPLAY_HZ) as usize {
+        app.update();
+        let now = position(&app, skeleton);
+        walked += flat_distance(last, now);
+        last = now;
+        hits += read::<DamageDealt>(&app)
+            .iter()
+            .filter(|d| d.source == Some(skeleton) && d.target == player)
+            .count();
+    }
+    assert!(
+        walked < 0.05,
+        "it keeps stepping back and forth: {walked} m in 5 s"
+    );
+    // A Skeleton swings every 1.3 s: 3 or 4 hits in 5 s.
+    assert!(hits >= 3, "only {hits} hits in 5 s");
+    let gap = flat_distance(position(&app, player), position(&app, skeleton));
+    assert!(gap > 0.5, "it stands inside the player: {gap} m");
 }
 
 #[test]
@@ -615,4 +651,76 @@ fn read<M: Message + Clone>(app: &App) -> Vec<M> {
         .iter_current_update_messages()
         .cloned()
         .collect()
+}
+
+/// Bug 8 of the first playtest ("too many hits to kill"): how many hits of the starting sword
+/// and staff (starting stats, proficiency level 1, no crits) each normal monster takes on floors
+/// 1-5, before and after the tuning in `core::difficulty`. Run with `--nocapture` to see the
+/// table. Normal monsters (not the Golem, a slow heavyweight) must fall in 2-5 sword hits and
+/// 2-6 staff hits on floors 1-5.
+#[test]
+fn hits_to_kill_early_on() {
+    use crate::content::characters::WANDERER;
+    use crate::content::items::{STAFF_ITEM, SWORD_ITEM};
+    use crate::core::items::{ItemDef, ItemKind};
+    use crate::core::monsters::{CharacterDef, MonsterRank};
+    use crate::core::stats::Stat;
+    use crate::progression::api::{melee_damage_multiplier, spell_power_multiplier};
+
+    let app = {
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::state::app::StatesPlugin,
+            CorePlugin,
+            BaseContentPlugin,
+        ));
+        app
+    };
+    let world = app.world();
+    let items = world.resource::<Registry<ItemDef>>();
+    let monsters = world.resource::<Registry<MonsterDef>>();
+    let characters = world.resource::<Registry<CharacterDef>>();
+    let stats = characters.get(WANDERER).unwrap().starting_stats;
+    let stat = |s: Stat| stats[s.index()] as f32;
+    let weapon = |id| match &items.get(id).unwrap().kind {
+        ItemKind::Weapon(info) => info.stats.damage,
+        other => panic!("{id} is not a weapon: {other:?}"),
+    };
+    let sword = weapon(SWORD_ITEM) * melee_damage_multiplier(stat(Stat::Strength));
+    let staff = weapon(STAFF_ITEM) * spell_power_multiplier(stat(Stat::Magic));
+    let hits = |health: f32, damage: f32| (health / damage - 1e-4).ceil() as u32;
+
+    let mut normal: Vec<&MonsterDef> = monsters
+        .iter()
+        .filter(|m| m.rank == MonsterRank::Normal)
+        .collect();
+    normal.sort_by_key(|m| m.id.0);
+    println!("hits to kill (sword / staff), old -> new, floors 1-5:");
+    for def in normal {
+        let mut row = String::new();
+        for depth in 1..=5 {
+            let old = def.base_health * monster_stat_scale(depth);
+            let new = def.base_health * monster_health_scale(def.rank, depth);
+            row += &format!(
+                "  {}/{} -> {}/{}",
+                hits(old, sword),
+                hits(old, staff),
+                hits(new, sword),
+                hits(new, staff)
+            );
+            if def.id != crate::content::monsters::GOLEM {
+                assert!(
+                    (2..=5).contains(&hits(new, sword)),
+                    "{} sword, floor {depth}",
+                    def.name
+                );
+                assert!(
+                    (2..=6).contains(&hits(new, staff)),
+                    "{} staff, floor {depth}",
+                    def.name
+                );
+            }
+        }
+        println!("{:>14}:{row}", def.name);
+    }
 }

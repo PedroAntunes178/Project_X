@@ -12,7 +12,7 @@ use super::{BossPhase, BossSlot, EnemyRng, Home, Monster, TurnSpeed};
 use crate::core::components::{
     Faction, FloorPos, Health, Level, Model, Motion, MoveSpeed, SpawnIndex, Weapon,
 };
-use crate::core::difficulty::{monster_level, monster_stat_scale};
+use crate::core::difficulty::{monster_health_scale, monster_level, monster_stat_scale};
 use crate::core::grid::{FloorGrid, PointId, SpawnKind};
 use crate::core::items::WeaponStats;
 use crate::core::messages::{FloorGenerated, Teleported};
@@ -25,7 +25,7 @@ use crate::core::status::StatusEffects;
 
 /// Health of a monster of `def` on floor `depth`.
 pub fn scaled_health(def: &MonsterDef, depth: u32) -> f32 {
-    def.base_health * monster_stat_scale(depth)
+    def.base_health * monster_health_scale(def.rank, depth)
 }
 
 /// The attack of a monster of `def` on floor `depth` (damage scales, speed and reach don't).

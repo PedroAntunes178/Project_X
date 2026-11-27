@@ -18,6 +18,7 @@ use crate::core::ids::ItemId;
 use crate::core::items::{ItemDef, ItemInstance, KeyKind};
 use crate::core::registry::{Definition, Registry};
 
+pub use super::looks::{GroundLootMarker, ground_marker, ground_model};
 pub use super::loot::roll_loot;
 
 // ---------------------------------------------------------------------------------------------

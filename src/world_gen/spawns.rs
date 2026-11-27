@@ -200,7 +200,7 @@ pub fn populate(
                 .collect()
         })
         .collect();
-    // Iron keys lie in the open part of the floor, away from the start zone if possible.
+    // Iron and Gold Keys lie in the open part of the floor, away from the start zone if possible.
     let key_points: Vec<usize> = main_points
         .iter()
         .copied()
@@ -280,7 +280,18 @@ pub fn populate(
     }
     spots.place(canvas, &side_points, chest, rng);
     if rng.random::<f32>() < difficulty::gold_chest_chance(content.depth) {
-        spots.place(canvas, &side_points, SpawnKind::Chest { locked: true }, rng);
+        let gold_chest = SpawnKind::Chest { locked: true };
+        // A floor with a Gold-Key chest always holds a Gold Key too, lying in the open part of
+        // the floor (so it never needs that chest, or any key, to reach). Without one the chest
+        // stays plain: a locked chest you can't possibly open is no fun.
+        if spots.place(canvas, &side_points, gold_chest, rng) {
+            let gold_key = SpawnKind::Key(KeyKind::Gold);
+            let key_placed = spots.place(canvas, &key_points, gold_key, rng)
+                || spots.place(canvas, &key_fallback, gold_key, rng);
+            if !key_placed && let Some(spawn) = canvas.spawns.last_mut() {
+                spawn.kind = chest;
+            }
+        }
     }
 
     // 5. The mini-boss lives in one of the zones, not the start zone.
@@ -387,5 +398,42 @@ impl Spots {
             self.blocked[q] = true;
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core::grid::{FloorError, FloorGrid, Spawn, SpawnKind, Terrain, validate_floor};
+    use crate::core::items::KeyKind;
+
+    /// Bug 5 of the first playtest: a gold chest with no Gold Key anywhere on the floor. The
+    /// fairness check now refuses such a floor (and `populate` never builds one: the
+    /// thousand-seed test in `world_gen/tests.rs` runs every generated floor through it).
+    #[test]
+    fn a_gold_chest_needs_a_gold_key_on_the_floor() {
+        let mut grid = FloorGrid::lattice(1, 5, 1);
+        for id in grid.ids().collect::<Vec<_>>() {
+            grid.point_mut(id).terrain = Terrain::Ground;
+        }
+        let id = |x| FloorGrid::lattice_id(5, x, 0);
+        grid.point_mut(id(4)).terrain = Terrain::StairsDown;
+        grid.spawns = vec![
+            Spawn {
+                point: id(0),
+                kind: SpawnKind::PlayerStart,
+            },
+            Spawn {
+                point: id(2),
+                kind: SpawnKind::Chest { locked: true },
+            },
+        ];
+        grid.finish();
+        assert_eq!(validate_floor(&grid, true), Err(FloorError::MissingGoldKey));
+
+        grid.spawns.push(Spawn {
+            point: id(3),
+            kind: SpawnKind::Key(KeyKind::Gold),
+        });
+        assert_eq!(validate_floor(&grid, true), Ok(()));
     }
 }

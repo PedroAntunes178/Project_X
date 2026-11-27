@@ -16,26 +16,23 @@ use super::keys::{has_key, use_key};
 use crate::animation::api::LootPop;
 use crate::chests::api::LootTableDef;
 use crate::chests::api::{
-    Chest, DoorUnlocked, Emptied, KeyNeeded, Loot, LootContext, Opened, Padlock, roll_loot,
+    Chest, DoorUnlocked, Emptied, KeyNeeded, Loot, LootContext, Opened, Padlock, ground_marker,
+    ground_model, roll_loot,
 };
 use crate::content::loot::GOLD_PILE_MODEL;
 use crate::core::abilities::AbilityDef;
 use crate::core::components::{FloorPos, Interactable, Model, SpawnIndex};
-use crate::core::grid::{FloorGrid, POINT_SPACING, PointId, Terrain};
+use crate::core::grid::{FloorGrid, PointId, Terrain};
 use crate::core::items::{Inventory, ItemDef, KeyKind};
 use crate::core::messages::{GoldGained, InteractIntent, ItemGained};
+use crate::core::models::ModelDef;
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, RunState};
+use crate::player::api::within_reach;
 use crate::world_gen::api::{DescendRequested, Stairs};
 
 use super::ChestsFloorEntity;
-
-/// Extra distance accepted on top of a thing's `Interactable::radius`. The player module sends
-/// the `InteractIntent` up to one point spacing further away when its walk ends short (the
-/// point graph can't get any closer, e.g. to a door you can't stand on), plus a little for
-/// rounding.
-pub const REACH_SLACK: f32 = POINT_SPACING + 0.25;
 
 /// How far (meters) loot lands from the chest, towards each open neighbouring point.
 const LOOT_SPREAD: f32 = 0.9;
@@ -43,9 +40,12 @@ const LOOT_SPREAD: f32 = 0.9;
 const LOOT_POP_HEIGHT: f32 = 0.5;
 
 /// Whether something at `actor` reaches a thing at `target` with interaction radius `radius`.
-/// Only the horizontal distance counts (a padlock hangs above the ground).
-pub fn in_reach(actor: Vec3, target: Vec3, radius: f32) -> bool {
-    actor.xz().distance(target.xz()) <= radius + REACH_SLACK
+///
+/// Close enough on the ground (a padlock hangs above it, so heights don't count) **and** able to
+/// get there: a short walk on the floor graph leads to the thing (`player::api::within_reach`).
+/// Distance alone let players open chests through walls in the first playtest.
+pub fn in_reach(grid: Option<&FloorGrid>, actor: Vec3, target: Vec3, radius: f32) -> bool {
+    within_reach(grid, actor, target, radius)
 }
 
 /// The thing an intent is about: its target, or for `target: None` ("interact with what's
@@ -103,6 +103,7 @@ pub struct LootSources<'w> {
     tables: Res<'w, Registry<LootTableDef>>,
     items: Res<'w, Registry<ItemDef>>,
     abilities: Res<'w, Registry<AbilityDef>>,
+    models: Res<'w, Registry<ModelDef>>,
     run_rng: Option<Res<'w, RunRng>>,
 }
 
@@ -141,7 +142,7 @@ pub fn open_chests(
             continue; // not a closed chest
         };
         let at = transform.translation;
-        if opened.contains(&target) || !in_reach(actor, at, interactable.radius) {
+        if opened.contains(&target) || !in_reach(grid.as_deref(), actor, at, interactable.radius) {
             continue;
         }
         if chest.locked {
@@ -197,7 +198,14 @@ pub fn open_chests(
             _ => vec![at; drops.len()],
         };
         for (drop, spot) in drops.into_iter().zip(spots) {
-            spawn_loot(&mut commands, &sources.items, drop, spot, at);
+            spawn_loot(
+                &mut commands,
+                &sources.items,
+                &sources.models,
+                drop,
+                spot,
+                at,
+            );
         }
 
         commands
@@ -210,18 +218,24 @@ pub fn open_chests(
     }
 }
 
-/// Spawns one loot item at `spot`, popping out of a chest at `chest`.
+/// Spawns one loot item at `spot`, popping out of a chest at `chest`. It looks like loot (its
+/// own model or a bag, with a marker floating above: see `looks`), and its `Name` is what the
+/// UI shows when the mouse is over it.
 fn spawn_loot(
     commands: &mut Commands,
     items: &Registry<ItemDef>,
+    models: &Registry<ModelDef>,
     loot: Loot,
     spot: Vec3,
     chest: Vec3,
 ) {
     let (name, model) = match &loot {
         Loot::Gold(amount) => (format!("{amount} gold"), GOLD_PILE_MODEL),
-        Loot::Item { item, .. } => match items.get(*item) {
-            Some(def) => (def.name.to_string(), def.model),
+        Loot::Item { item, amount, .. } => match items.get(*item) {
+            Some(def) if *amount > 1 => {
+                (format!("{amount} {}", def.name), ground_model(def, models))
+            }
+            Some(def) => (def.name.to_string(), ground_model(def, models)),
             None => return,
         },
     };
@@ -239,6 +253,7 @@ fn spawn_loot(
         },
         ChestsFloorEntity,
         DespawnOnExit(AppState::InRun),
+        children![ground_marker()],
     ));
 }
 
@@ -272,7 +287,13 @@ pub fn pick_up_loot(
         let Ok((what, transform, interactable, index)) = loot.get(target) else {
             continue;
         };
-        if taken.contains(&target) || !in_reach(actor, transform.translation, interactable.radius) {
+        let reach = in_reach(
+            grid.as_deref(),
+            actor,
+            transform.translation,
+            interactable.radius,
+        );
+        if taken.contains(&target) || !reach {
             continue;
         }
         taken.insert(target);
@@ -337,7 +358,12 @@ pub fn unlock_doors(
         let Ok((padlock, transform, interactable)) = padlocks.get(target) else {
             continue;
         };
-        if !in_reach(actor, transform.translation, interactable.radius) {
+        if !in_reach(
+            Some(&grid),
+            actor,
+            transform.translation,
+            interactable.radius,
+        ) {
             continue;
         }
         // Read through `grid` (a `ResMut`) without writing, so it isn't marked changed.
@@ -403,7 +429,12 @@ pub fn use_stairs(
         let Ok((transform, interactable)) = stairs.get(target) else {
             continue;
         };
-        if !in_reach(actor, transform.translation, interactable.radius) {
+        if !in_reach(
+            Some(&grid),
+            actor,
+            transform.translation,
+            interactable.radius,
+        ) {
             continue;
         }
         let needs_tower_key = grid.depth == 0;

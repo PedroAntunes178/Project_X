@@ -37,7 +37,7 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use bevy::input::InputSystems;
-use bevy::input_focus::InputFocus;
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 
 use api::BugReportSystems;
@@ -149,10 +149,10 @@ fn handle_keys(
     keys: Option<ResMut<ButtonInput<KeyCode>>>,
     settings: Option<Res<Settings>>,
     flow: ResMut<BugReportFlow>,
-    inputs: Query<&EditableText, With<BugReportInput>>,
+    inputs: Query<(Entity, &EditableText), With<BugReportInput>>,
     windows: Query<(), With<BugReportWindow>>,
     toasts: Query<Entity, With<Toast>>,
-    focus: Option<ResMut<InputFocus>>,
+    mut focus: Option<ResMut<InputFocus>>,
     time: Res<Time<Real>>,
 ) {
     let Some(mut keys) = keys else {
@@ -179,7 +179,15 @@ fn handle_keys(
         }
         Phase::Requested | Phase::Capturing => {}
         Phase::Open => {
-            let composing = inputs.iter().any(EditableText::is_composing);
+            // Keep the keyboard on the text box. Bevy moves focus on every mouse press (a press
+            // outside a focusable node clears it), so a click on the game behind the window, or
+            // on the dimmed backdrop, would otherwise leave the box deaf to typing.
+            if let (Some(focus), Ok((input, _))) = (focus.as_deref_mut(), inputs.single())
+                && focus.get() != Some(input)
+            {
+                focus.set(input, FocusCause::Navigated);
+            }
+            let composing = inputs.iter().any(|(_, text)| text.is_composing());
             if windows.is_empty() {
                 // Someone despawned our window (shouldn't happen). Drop the report quietly.
                 warn!("The bug report window disappeared; cancelling the report");
@@ -190,7 +198,7 @@ fn handle_keys(
                 let message = inputs
                     .iter()
                     .next()
-                    .map(|text| text.value().to_string())
+                    .map(|(_, text)| text.value().to_string())
                     .unwrap_or_default();
                 finish(&mut commands, flow, focus, Outcome::Save(message), now);
             } else if keys.just_pressed(KeyCode::Escape) {
@@ -521,6 +529,24 @@ mod tests {
         let report =
             fs::read_to_string(only_report_folder(&root).join(files::REPORT_FILE)).unwrap();
         assert!(report.contains("SKIP_MENU=1 cargo run"), "{report}");
+    }
+
+    /// Bug 2 of the first playtest: a mouse click while the window was open took the keyboard
+    /// focus away from the text box (Bevy clears focus on a press outside a focusable node), and
+    /// typing did nothing. The window now takes the focus back every frame.
+    #[test]
+    fn the_text_box_keeps_the_keyboard_after_a_click_elsewhere() {
+        let (mut app, _root) = test_app("refocus", AppState::InRun);
+        app.init_resource::<InputFocus>();
+        open_and_type(&mut app, "");
+        let mut inputs = app
+            .world_mut()
+            .query_filtered::<Entity, With<BugReportInput>>();
+        let input = inputs.single(app.world()).unwrap();
+        // What Bevy's click-to-focus does on a press over the 3D world.
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        app.update();
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(input));
     }
 
     #[test]

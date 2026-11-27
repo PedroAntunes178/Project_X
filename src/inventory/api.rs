@@ -1,5 +1,5 @@
 //! The inventory module's public face: equip and quick-slot intents, the `Encumbered`
-//! marker, its system set and the gear rule `is_active`.
+//! marker, the `PickupRefused` fact, its system set and the gear rule `is_active`.
 //!
 //! Other modules may use only what this file exposes (see `CLAUDE.md`, "Module APIs").
 
@@ -45,6 +45,26 @@ pub struct AssignQuickSlotIntent {
     pub item: Option<ItemId>,
 }
 
+/// Why items didn't go into a character's bag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickupRefusal {
+    /// Taking them would go over the weight limit.
+    TooHeavy,
+    /// No free bag slot (or no room left on the stack).
+    NoRoom,
+}
+
+/// `amount` of `item` didn't go into `entity`'s bag (fact): they stay on the ground as a
+/// dropped item the character can click again later. Sent by the inventory module when gaining
+/// or picking up items; the UI shows a toast ("Too heavy to carry: Iron Mail").
+#[derive(Message, Debug, Clone, Copy)]
+pub struct PickupRefused {
+    pub entity: Entity,
+    pub item: ItemId,
+    pub amount: u32,
+    pub reason: PickupRefusal,
+}
+
 /// Registers this module's messages. The module's own plugin calls it; a plugin that reads or
 /// writes one of these messages calls it too, so it also works in tests and demos without this
 /// module (registering twice is harmless: Bevy skips messages it already knows).
@@ -52,4 +72,5 @@ pub fn register(app: &mut App) {
     app.add_message::<EquipIntent>();
     app.add_message::<UnequipIntent>();
     app.add_message::<AssignQuickSlotIntent>();
+    app.add_message::<PickupRefused>();
 }

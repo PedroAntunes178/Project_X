@@ -22,6 +22,7 @@
 //! - [`keys`]: which key opens what, using one up (pure functions).
 //! - [`spawn`]: the floor's chests, keys and padlocks (`Update`: bookkeeping).
 //! - [`open`]: interactions (`FixedUpdate`: gameplay, only while running).
+//! - [`looks`]: how items on the ground look (a bag or their own model, a floating marker).
 //!
 //! The loot tables themselves are content: see `content/loot.rs`.
 //!
@@ -31,6 +32,7 @@
 
 pub mod api;
 pub mod keys;
+pub mod looks;
 pub mod loot;
 pub mod open;
 pub mod spawn;
@@ -60,7 +62,11 @@ impl Plugin for ChestsPlugin {
         crate::world_gen::api::register(app);
         app.init_resource::<Registry<LootTableDef>>()
             .add_systems(Startup, log_loot_table_problems)
-            .add_systems(Update, spawn::spawn_floor.run_if(in_state(AppState::InRun)))
+            .add_systems(
+                Update,
+                (spawn::spawn_floor, looks::animate_ground_markers)
+                    .run_if(in_state(AppState::InRun)),
+            )
             .add_systems(
                 FixedUpdate,
                 (

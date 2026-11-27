@@ -15,20 +15,27 @@
 //! The path maths lives in plain functions ([`plan_path`], [`walk_along`], [`move_speed`]...)
 //! so it can be unit-tested without a Bevy app.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
-use crate::core::components::{FloorPos, MoveSpeed, Velocity};
+use crate::chests::api::Chest;
+use crate::core::components::{FloorPos, MoveSpeed, Station, Velocity};
 use crate::core::grid::{FloorGrid, POINT_SPACING, PointId, Terrain};
 use crate::core::messages::{MoveToIntent, Teleported};
 use crate::core::registry::Registry;
 use crate::core::stats::{ENCUMBERED_SPEED_MULTIPLIER, Stat, Stats};
 use crate::core::status::{StatusDef, StatusEffects};
 use crate::inventory::api::Encumbered;
+use crate::npcs::api::Npc;
 
 /// Speed multiplier while standing in `Terrain::ShallowLiquid` (a ford).
 pub const SHALLOW_LIQUID_SPEED_MULTIPLIER: f32 = 0.5;
+
+/// A `MoveToIntent` this close (meters, on the ground) to where the entity stands means
+/// "stop where you are" (see `start_walks`).
+pub const STOP_DISTANCE: f32 = 0.05;
 
 /// Where an entity is walking. Empty `waypoints` = standing still.
 #[derive(Component, Debug, Clone, Default, PartialEq, Reflect)]
@@ -266,11 +273,52 @@ pub fn nearest_walkable(grid: &FloorGrid, position: Vec3) -> Option<PointId> {
 // Systems (FixedUpdate)
 // ---------------------------------------------------------------------------------------------
 
+/// Things that sit on a floor point and that nobody should end a walk inside: chests,
+/// stations (cauldrons, rune desks...) and NPCs. Walks may still pass *through* their point
+/// (they are small, and blocking would cut corridors in two); they just never stop on it.
+///
+/// A `SystemParam` bundles queries into one parameter. This one reads other modules' marker
+/// components through their `api.rs` (`Chest`, `Npc`) or `core` (`Station`).
+/// The solid things' data and filter, named so the `Solids` query stays readable.
+type SolidData = (Entity, &'static Transform, Option<&'static FloorPos>);
+type SolidFilter = Or<(With<Chest>, With<Station>, With<Npc>)>;
+
+#[derive(SystemParam)]
+pub struct Solids<'w, 's> {
+    solids: Query<'w, 's, SolidData, SolidFilter>,
+}
+
+impl Solids<'_, '_> {
+    /// The points taken by a solid thing, except by `walker` itself.
+    pub fn points(&self, grid: &FloorGrid, walker: Entity) -> HashSet<PointId> {
+        self.solids
+            .iter()
+            .filter(|(entity, ..)| *entity != walker)
+            .filter_map(|(_, transform, floor_pos)| {
+                floor_pos
+                    .map(|p| p.0)
+                    .filter(|p| p.index() < grid.len())
+                    .or_else(|| grid.nearest_point(transform.translation))
+            })
+            .collect()
+    }
+}
+
+/// Shortens a planned path so it never *ends* on a point taken by a solid thing: clicking a chest
+/// (or the ground right next to one) stops you at its edge instead of inside it. Points in the
+/// middle of the path are kept.
+pub fn end_beside_solids(path: &mut Vec<PointId>, solid: &HashSet<PointId>) {
+    while path.last().is_some_and(|last| solid.contains(last)) {
+        path.pop();
+    }
+}
+
 /// Reads `MoveToIntent`s (from player input and AI) and plans a path for each.
 pub(super) fn start_walks(
     mut intents: MessageReader<MoveToIntent>,
     grid: Option<Res<FloorGrid>>,
     mut walkers: Query<(&Transform, Option<&FloorPos>, &mut WalkPath)>,
+    solids: Solids,
 ) {
     let Some(grid) = grid else {
         intents.clear();
@@ -283,6 +331,13 @@ pub(super) fn start_walks(
         if !intent.destination.is_finite() {
             continue;
         }
+        // A walk to where you already stand means "stop here" (combat sends it when an attacker
+        // gets in range). Planning a path would walk on to the nearest floor point, up to a
+        // point spacing away, which can take an attacker out of range again.
+        if flat(intent.destination).distance(flat(transform.translation)) <= STOP_DISTANCE {
+            path.clear();
+            continue;
+        }
         // Where we stand: `FloorPos` if it's valid, otherwise the nearest point.
         let start = floor_pos
             .map(|p| p.0)
@@ -290,7 +345,8 @@ pub(super) fn start_walks(
             .or_else(|| grid.nearest_point(transform.translation));
         let planned = start.and_then(|start| plan_path(&grid, start, intent.destination));
         match (start, planned) {
-            (Some(start), Some(points)) => {
+            (Some(start), Some(mut points)) => {
+                end_beside_solids(&mut points, &solids.points(&grid, intent.entity));
                 path.waypoints = points.into();
                 path.from = Some(start);
                 path.destination = Some(intent.destination);
@@ -485,6 +541,20 @@ mod tests {
 
     fn id(x: u32, z: u32) -> PointId {
         FloorGrid::lattice_id(7, x, z)
+    }
+
+    #[test]
+    fn paths_never_end_inside_a_solid_thing() {
+        let grid = test_floor();
+        let mut path = plan_path(&grid, id(0, 0), grid.world_pos(id(0, 3))).unwrap();
+        assert_eq!(path.last(), Some(&id(0, 3)));
+        let chest = HashSet::from([id(0, 3)]);
+        end_beside_solids(&mut path, &chest);
+        assert_eq!(path.last(), Some(&id(0, 2)));
+        // Passing through a solid thing's point is fine; only the end moves.
+        let mut through = vec![id(0, 1), id(0, 2), id(0, 3)];
+        end_beside_solids(&mut through, &HashSet::from([id(0, 2)]));
+        assert_eq!(through, vec![id(0, 1), id(0, 2), id(0, 3)]);
     }
 
     #[test]

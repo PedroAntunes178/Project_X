@@ -99,7 +99,11 @@ potion appearances.
   trees (Staff → Fire / Frost / Arcane Staff...); Bow later too.
 - **Click-to-move** with the move button chosen in settings (left or right):
   click ground = walk there (A* path), click enemy = approach and auto-attack,
-  click interactable = walk there and interact.
+  click interactable = walk there and interact. You must be able to *get there*: a short walk
+  must lead to the thing (no opening chests through walls or from the foot of a cliff), and
+  walks stop beside chests, stations and NPCs instead of inside them. Pointing at something you
+  can click shows its name; items on the ground show their own model or a loot bag, with a
+  small marker floating above.
 - **Default keys (all rebindable):**
 
   | Key | Action |
@@ -224,7 +228,8 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
 - **Secret rooms:** wall with a subtle hint; found by clicking it, the scroll, or (later) a rune.
 - **Locked rooms** (Iron Key) and **locked chests** (Gold Key) hold better loot: orbs, runes.
 - **Fairness:** a key is always reachable without passing through its own door; stairs are always
-  reachable without secrets or keys.
+  reachable without secrets or keys; a floor with a Gold-Key chest always holds a Gold Key
+  (lying in the open part of the floor), so every locked chest can be opened.
 - **Seed check:** when a run starts, the tower plan and every floor are generated and validated
   up front; bad random seeds are logged and skipped (a seed given with `SEED=` only warns).
 
