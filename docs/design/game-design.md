@@ -1,7 +1,7 @@
 # Project X — Game design
 
-The single source of truth for *what* the game is. Task briefs in `docs/tasks/` describe *how*
-each piece gets built. When they disagree, this document wins; flag the conflict.
+The single source of truth for *what* the game is. Task briefs in `docs/tasks/<phase>/`
+describe *how* each piece gets built. When they disagree, this document wins; flag the conflict.
 
 Inspirations: Albion Online, Pixel Dungeon, Hades, Tower of God, Danmachi.
 

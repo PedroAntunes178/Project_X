@@ -1,0 +1,68 @@
+# Phase 2: polish, new floors, new looks, co-op
+
+Phase 1 built every system in its own module. Phase 2 makes the game good to play: it fixes what
+the first playtest found (`bug_reports/`, 27 Nov 2026), reshapes the floors, replaces placeholder
+models with Kay Lousberg's KayKit art, and adds controller support and local co-op.
+
+Unlike Phase 1, most Phase 2 tasks cross module borders. Each brief lists the files it
+**touches**; two tasks running at the same time must not touch the same files.
+
+## Decisions taken (27 Nov 2026)
+| Topic | Decision |
+|---|---|
+| Grid | **Hex-derived quads** (Townscaper's grid): a hex-shaped island, split into triangles, pairs merged into quads, everything subdivided into small quads, then relaxed. Keeps the quad-based terrain blocks. |
+| Heights | **Flat floors for now, height support kept** (a biome can switch it on to compare). The known height bugs still get fixed. |
+| Co-op networking | **Local co-op only**; decide about client-server when online co-op is planned. Keep following the intent rules so the option stays open. |
+| Co-op camera | **Shared camera that splits when players are far apart** (dynamic split-screen). |
+
+## Open questions (decide before the task starts)
+- **New races** (task 29): only looks, or small racial bonuses too? Should armor looks be per
+  body type instead of per race?
+- **Gold chests** (task 21): should a floor with a Gold-Key chest always also hold a Gold Key?
+- **Structures** (task 30): decoration only, or can players enter some buildings?
+- **Wanderer look** (task 28): the Barbarian's head under the bear hat; check the converted model
+  together before replacing the human.
+
+## Tasks
+| # | Task | Touches (main) | After |
+|---|---|---|---|
+| 21 | [Bug fixes from the first playtest](21-bug-fixes.md) | chests, combat, enemies, player, bug_report, inventory, ui, difficulty | — |
+| 22 | [Hex-derived grid](22-hex-grid.md) | core/grid, world_gen (grid step), terrain, map | — |
+| 23 | [Floor generator v2](23-floor-generator.md) | world_gen, content/biomes (layout) | 22 |
+| 24 | [Terrain look: heights, water, biome palettes](24-terrain-look.md) | terrain, art, content/biomes (palette), tools/blender | 22 |
+| 25 | [Fog of war as clouds](25-cloud-fog.md) | map/fog, assets | 22 |
+| 26 | [Controls: select, interact, map key](26-controls.md) | core/settings, player, map (key), ui (hints, settings) | — |
+| 27 | [Controller support](27-controller.md) | player, camera, ui (navigation), core/settings | 26 |
+| 28 | [KayKit characters](28-kaykit-characters.md) | tools/blender, assets/models, content (characters, monsters, npcs models) | — |
+| 29 | [New characters and races](29-new-characters.md) | content (races, characters, appearances), ui (character select) | 28 |
+| 30 | [Structures](30-structures.md) | world_gen (footprints), content (structures), art | 23 |
+| 31 | [Credits](31-credits.md) | ui (menu), docs | — |
+| 32 | [Past life, completed](32-past-life.md) | progression, chests, ui | — |
+| 33 | [Local co-op: players and input](33-local-coop.md) | player, core (player slots), ui (HUD per player), persistence | 27 |
+| 34 | [Co-op camera: shared, split when apart](34-coop-camera.md) | camera, ui (layout), map (mini-maps) | 33 |
+| 35 | [KayKit props and items](35-kaykit-props.md) | assets/models, content (models of items, chests, stations, props) | 28 |
+
+## Suggested rounds
+Two or three tasks at a time (disk space), never two that touch the same files.
+1. **21** bug fixes, **22** hex grid, **28** KayKit characters
+2. **23** floor generator, **24** terrain look, **26** controls
+3. **25** cloud fog, **27** controller, **29** new characters
+4. **30** structures, **32** past life, **35** KayKit props, **31** credits
+5. **33** local co-op, then **34** co-op camera
+
+## Rules for Phase 2 tasks
+- Read `CLAUDE.md` first. The module API rules still hold: other modules only through their
+  `api.rs`; `tests/module_boundaries.rs` must pass.
+- Edit only the files your brief lists. A small change elsewhere is fine when the brief can't
+  work without it; say so in your report.
+- **Ignored folders:** `bug_reports/` and `assets/The Complete KayKit Collection v8/` are not in
+  git, so they are missing from task worktrees. Read them from the main checkout:
+  `/Users/pantunes/Documents/Hobby/project_x/bug_reports/` and
+  `/Users/pantunes/Documents/Hobby/project_x/assets/The Complete KayKit Collection v8/`.
+- **KayKit assets are never edited in place.** Copy what you use into `assets/models/kaykit/`
+  (with its texture), edit the copy, and list it in `assets/models/LICENSES.md` (CC0, Kay
+  Lousberg, www.kaylousberg.com, which pack and file).
+- When a task changes how the game works (controls, floors, co-op), update
+  `docs/design/game-design.md` in the same task.
+- Before finishing: `cargo build`, `cargo clippy --all-targets` (no warnings), `cargo test`
+  (includes `tests/first_floor.rs`), and the demos the task touched.
