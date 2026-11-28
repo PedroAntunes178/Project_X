@@ -1108,3 +1108,27 @@ fn normal_floors_often_have_a_ruin() {
         assert!(layout.structures.iter().all(|s| !s.kept));
     }
 }
+
+#[test]
+fn city_npcs_stand_inside_their_buildings() {
+    let app = content_world(false);
+    let floors = layouts_of_kind(app.world(), 0..40, FloorKind::City);
+    assert!(floors.len() > 20);
+    let mut housed = 0;
+    let mut npcs = 0;
+    for (layout, _) in &floors {
+        assert!(layout.structures.len() >= 3, "{} buildings", layout.structures.len());
+        for spawn in &layout.grid.spawns {
+            let SpawnKind::Npc(_) = spawn.kind else {
+                continue;
+            };
+            npcs += 1;
+            if layout.structures.iter().any(|s| s.inside.contains(&spawn.point)) {
+                housed += 1;
+            }
+        }
+    }
+    println!("{housed} of {npcs} city NPCs stand inside a building");
+    assert!(housed * 10 >= npcs * 8, "only {housed} of {npcs} NPCs are housed");
+}
+

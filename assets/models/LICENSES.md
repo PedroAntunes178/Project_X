@@ -103,6 +103,6 @@ for buildings (task 30, `src/content/structures.rs`). All from **KayKit Dungeon 
 |---|---|
 | `wall`, `wall_window_open`, `wall_doorway`, `pillar`, `floor_wood_large` | kept buildings |
 | `wall_cracked`, `wall_broken`, `wall_window_open_scaffold`, `wall_doorway_scaffold`, `floor_dirt_large`, `rocks` | ruins |
-| `bed_A_single`, `table_medium`, `chair`, `bookcase_single_decoratedA`, `barrel_small`, `crates_stacked`, `candle_lit`, `keg` | furniture |
+| `bed_A_single`, `table_medium`, `chair`, `bookcase_single_decoratedA`, `barrel_small`, `crates_stacked`, `candle_lit`, `keg`, `bartop_A_medium` | furniture |
 | `table_medium_broken`, `box_small`, `candle_melted` | ruin furniture |
 | `dungeon_texture.png` | the pack's shared texture |

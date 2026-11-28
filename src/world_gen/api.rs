@@ -101,6 +101,8 @@ pub struct PlacedStructure {
     pub outline: Vec<PointId>,
     /// The point in the doorway.
     pub door: PointId,
+    /// Where the building's NPC stands (`N` in the layout), if it has one.
+    pub npc_spot: Option<PointId>,
 }
 
 impl PlacedStructure {

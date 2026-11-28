@@ -16,6 +16,10 @@ use crate::core::structures::{
 
 pub const HUB_HOUSE: StructureId = StructureId("hub_house");
 pub const STOREHOUSE: StructureId = StructureId("storehouse");
+pub const TAVERN: StructureId = StructureId("tavern");
+pub const MARKET_HALL: StructureId = StructureId("market_hall");
+pub const HEALERS_HOUSE: StructureId = StructureId("healers_house");
+pub const RUNE_STUDY: StructureId = StructureId("rune_study");
 pub const RUINED_HOUSE: StructureId = StructureId("ruined_house");
 pub const RUINED_HUT: StructureId = StructureId("ruined_hut");
 
@@ -41,6 +45,7 @@ pub const BARREL: ModelId = ModelId("furniture_barrel");
 pub const CRATES: ModelId = ModelId("furniture_crates");
 pub const CANDLE: ModelId = ModelId("furniture_candle");
 pub const KEG: ModelId = ModelId("furniture_keg");
+pub const BAR: ModelId = ModelId("furniture_bar");
 pub const BROKEN_TABLE: ModelId = ModelId("furniture_broken_table");
 pub const BOX: ModelId = ModelId("furniture_box");
 pub const MELTED_CANDLE: ModelId = ModelId("furniture_melted_candle");
@@ -83,6 +88,15 @@ const SAFE_ZONES: StructurePlaces = StructurePlaces {
     depths: (0, 0),
 };
 
+/// Buildings with an NPC: only in cities (the hub has the greeter outside).
+const CITIES: StructurePlaces = StructurePlaces {
+    hub: false,
+    city: true,
+    normal: false,
+    biomes: &[],
+    depths: (0, 0),
+};
+
 const EVERY_NORMAL_FLOOR: StructurePlaces = StructurePlaces {
     hub: false,
     city: false,
@@ -101,6 +115,7 @@ const FURNITURE: &[(char, ModelId)] = &[
     ('k', KEG),
     ('s', CRATES),
     ('l', CANDLE),
+    ('a', BAR),
 ];
 const RUINED_FURNITURE: &[(char, ModelId)] = &[
     ('t', BROKEN_TABLE),
@@ -142,6 +157,71 @@ pub fn register(app: &mut App) {
         look: KEPT_STONE,
         furniture: FURNITURE,
     })
+    // City buildings: `N` is where their NPC stands.
+    .register_content(StructureDef {
+        id: TAVERN,
+        name: "Tavern",
+        layout: "
+            +##w#+
+            #kN.k#
+            #aa..D
+            #tc.t#
+            +#w##+
+        ",
+        kept: true,
+        role: StructureRole::Tavern,
+        places: CITIES,
+        look: KEPT_STONE,
+        furniture: FURNITURE,
+    })
+    .register_content(StructureDef {
+        id: MARKET_HALL,
+        name: "Market hall",
+        layout: "
+            +#w##+
+            #sNBr#
+            #....D
+            #r..s#
+            +##w#+
+        ",
+        kept: true,
+        role: StructureRole::Shop,
+        places: CITIES,
+        look: KEPT_STONE,
+        furniture: FURNITURE,
+    })
+    .register_content(StructureDef {
+        id: HEALERS_HOUSE,
+        name: "Healer's house",
+        layout: "
+            +#w##+
+            #bNl.#
+            #....D
+            #b..B#
+            +##w#+
+        ",
+        kept: true,
+        role: StructureRole::Healer,
+        places: CITIES,
+        look: KEPT_STONE,
+        furniture: FURNITURE,
+    })
+    .register_content(StructureDef {
+        id: RUNE_STUDY,
+        name: "Rune study",
+        layout: "
+            +#w##+
+            #BNtB#
+            #..c.D
+            #l...#
+            +##w#+
+        ",
+        kept: true,
+        role: StructureRole::RuneStudy,
+        places: CITIES,
+        look: KEPT_STONE,
+        furniture: FURNITURE,
+    })
     .register_content(StructureDef {
         id: RUINED_HOUSE,
         name: "Ruined house",
@@ -175,7 +255,7 @@ pub fn register(app: &mut App) {
         furniture: RUINED_FURNITURE,
     });
 
-    let models: [(ModelId, &'static str, PlaceholderShape); 22] = [
+    let models: [(ModelId, &'static str, PlaceholderShape); 23] = [
         (WALL, "wall", wall_shape()),
         (WALL_WINDOW, "wall_window_open", wall_shape()),
         (WALL_DOORWAY, "wall_doorway", wall_shape()),
@@ -195,6 +275,7 @@ pub fn register(app: &mut App) {
         (CRATES, "crates_stacked", box_shape(2.0, 2.0)),
         (CANDLE, "candle_lit", box_shape(0.3, 1.0)),
         (KEG, "keg", box_shape(1.8, 2.0)),
+        (BAR, "bartop_A_medium", box_shape(2.0, 2.2)),
         (BROKEN_TABLE, "table_medium_broken", box_shape(2.0, 1.0)),
         (BOX, "box_small", box_shape(1.0, 1.0)),
         (MELTED_CANDLE, "candle_melted", box_shape(0.3, 0.7)),

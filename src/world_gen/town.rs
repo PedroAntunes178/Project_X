@@ -47,7 +47,7 @@ pub fn finish(
 ) -> Layout {
     if let Some(start) = layout.player_start() {
         connect_leftovers(&mut layout, start, Some(&stamped.prefer));
-        build_on_footprints(&mut layout, &stamped.footprints, &content.structures, start, rng);
+        build_on_footprints(&mut layout, stamped, &content.structures, start, rng);
         layout.prune_unreachable();
         let points: Vec<usize> = (0..layout.len())
             .filter(|&p| layout.is_walkable(p))
@@ -74,11 +74,16 @@ pub fn finish(
 /// come first, each at most once; then the others, largest first, preferring ones not used yet.
 fn build_on_footprints(
     layout: &mut Layout,
-    footprints: &[Vec<usize>],
+    stamped: &Stamped,
     blueprints: &[Blueprint],
     start: usize,
     rng: &mut ChaCha8Rng,
 ) {
+    let footprints = &stamped.footprints;
+    // Template marks (stall slots, the greeter...) stay outside buildings.
+    let marked: Vec<usize> = stamped.marks.iter().map(|&(p, _)| p).collect();
+    // Whatever else a building cuts off is pruned afterwards; these must stay reachable.
+    let must_reach: Vec<usize> = marked.iter().copied().chain(stamped.stairs).collect();
     for footprint in footprints {
         for &p in footprint {
             layout.set_terrain(p, Terrain::Ground);
@@ -106,6 +111,7 @@ fn build_on_footprints(
                 && l.height(p) == level
                 && !l.outline[p]
                 && !l.has_spawn(p)
+                && !marked.contains(&p)
                 && !in_structure(l, p)
         };
         let nudges = nudges(rng);
@@ -120,7 +126,15 @@ fn build_on_footprints(
                         turns,
                         level,
                     };
-                    if try_build_connected(layout, &blueprints[b], spot, start, &free, rng).is_some() {
+                    if try_build_connected(
+                        layout,
+                        &blueprints[b],
+                        spot,
+                        start,
+                        Some(&must_reach),
+                        &free,
+                        rng,
+                    ).is_some() {
                         used.push(b);
                         break 'search;
                     }
