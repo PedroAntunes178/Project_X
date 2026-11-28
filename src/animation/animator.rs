@@ -35,8 +35,6 @@ pub const TELEPORT_DISTANCE: f32 = 2.0;
 /// Lean (radians) per m/s of speed, and per m/s² of acceleration (leaning into turns and starts).
 const LEAN_PER_SPEED: f32 = 0.03;
 const LEAN_PER_ACCEL: f32 = 0.035;
-/// Arm swing while walking (radians at full stride).
-const ARM_SWING: f32 = 0.5;
 /// Head limits (radians): turn left/right, look up/down.
 const HEAD_YAW_LIMIT: f32 = 1.1;
 const HEAD_PITCH_LIMIT: f32 = 0.5;
@@ -45,22 +43,6 @@ const ARM_PITCH_LIMIT: f32 = 2.6;
 const ARM_SPREAD_LIMIT: (f32, f32) = (-0.3, 2.0);
 /// Tail limit (radians to each side).
 const TAIL_LIMIT: f32 = 0.9;
-/// The standard pose (`docs/design/rigs.md`): biped arms are modelled sticking straight out to
-/// the sides (KayKit's T-pose). Standing relaxed, they hang this far down from there (radians;
-/// 90° would be straight down, a bit less keeps chunky hands clear of the belly).
-pub const ARM_HANG: f32 = 72.0 * PI / 180.0;
-
-/// The rotation that takes an arm from its modelled rest pose to hanging relaxed: for bipeds
-/// (T-pose) a turn of `ARM_HANG` around the forward axis (Z), downwards on each side; other
-/// templates' arms are modelled as they should hang. `side` is +1 for the left arm (+X),
-/// -1 for the right.
-pub fn arm_hang(template: RigTemplate, side: f32) -> Quat {
-    match template {
-        RigTemplate::Biped => Quat::from_rotation_z(-side * ARM_HANG),
-        _ => Quat::IDENTITY,
-    }
-}
-
 /// The visual child the `art` module attached to the entity.
 #[derive(Debug, Clone, Copy)]
 pub struct VisualRoot {
@@ -642,8 +624,7 @@ impl Animator {
                 pose.parts.push((body.entity, local));
             }
 
-            // Legs reach for their feet. Dead, they fold forward as the body sits down
-            // (bipeds) or splay out as it lies down (quadrupeds).
+            // Legs reach for their feet. Dead, they splay out sideways as the body lies down.
             let down = collapse.min(1.0);
             for (leg, foot) in rig.legs.iter().zip(&self.gait.feet) {
                 let parent_now = match (leg.on_body, body_now) {
@@ -653,10 +634,7 @@ impl Animator {
                 let mut foot_model = world_to_model.transform_point3(foot.position);
                 if down > 0.0 {
                     let (side, length) = (leg.hip.x.signum(), leg.length());
-                    let resting = match rig.template {
-                        RigTemplate::Quadruped => Vec3::new(side * 0.9, -0.3, 0.0),
-                        _ => Vec3::new(side * 0.15, -0.25, 0.95),
-                    };
+                    let resting = Vec3::new(side * 0.9, -0.3, 0.0);
                     foot_model = foot_model.lerp(leg.hip + resting * length, down);
                 }
                 let (upper, lower) = solve_leg(leg, parent_now, foot_model);
@@ -666,28 +644,15 @@ impl Animator {
                 }
             }
 
-            // Arms swing opposite to the legs: the left arm goes forward with the right leg.
-            let stride = |index: usize| -> f32 {
-                let (Some(leg), Some(foot)) = (rig.legs.get(index), self.gait.feet.get(index))
-                else {
-                    return 0.0;
-                };
-                let home = frame.transform_point3(leg.foot_rest);
-                ((foot.position - home).dot(forward) / (0.5 * step_length)).clamp(-1.0, 1.0)
-            };
+            // Arms (floating creatures' only: they are modelled hanging as they should) sway
+            // gently, and follow attacks, roars and death.
             let walk = (speed / 1.0).min(1.0);
             for (side, arm, spring) in [
                 (1.0_f32, &rig.arm_left, &mut self.springs.arm_left),
                 (-1.0, &rig.arm_right, &mut self.springs.arm_right),
             ] {
                 let Some(arm) = arm else { continue };
-                let mut pitch = match style {
-                    // Legs are listed left first, so the opposite leg of the left arm is index 1.
-                    Style::Legged if rig.template == RigTemplate::Biped => {
-                        stride(if side > 0.0 { 1 } else { 0 }) * ARM_SWING * walk
-                    }
-                    _ => (time * 2.0 + self.seed + side).sin() * 0.1,
-                };
+                let mut pitch = (time * 2.0 + self.seed + side).sin() * 0.1;
                 let mut spread = 0.0;
                 // The right arm holds the weapon; the left helps a little.
                 let effort = if side < 0.0 { 1.0 } else { 0.4 };
@@ -708,13 +673,11 @@ impl Animator {
                     value.x.clamp(-ARM_PITCH_LIMIT, ARM_PITCH_LIMIT),
                     value.y.clamp(ARM_SPREAD_LIMIT.0, ARM_SPREAD_LIMIT.1),
                 );
-                // First the arm hangs (`arm_hang`: down from the T-pose), then, in the body's
-                // frame, turning by -pitch around X swings the hand forward (+Z) and turning by
-                // `side`·spread around Z lifts it outwards.
+                // In the body's frame, turning by -pitch around X swings the hand forward (+Z)
+                // and turning by `side`·spread around Z lifts it outwards.
                 let local = Transform {
                     rotation: Quat::from_rotation_z(side * value.y)
                         * Quat::from_rotation_x(-value.x)
-                        * arm_hang(rig.template, side)
                         * arm.rest.rotation,
                     ..arm.rest
                 };

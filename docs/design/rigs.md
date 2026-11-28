@@ -5,7 +5,8 @@ There are two kinds of models:
 - **Skinned humanoids** (`RigTemplate::Skinned`): KayKit's `Rig_Medium` skeleton (23 bones)
   bends the meshes. Kay Lousberg's hand-made **animation clips** move the bones, and the
   `animation` module adds procedural motion on top (see [Two layers](#two-layers-clips-and-procedural-motion)).
-  The Wanderer, the NPCs, the skeleton, the golem, the Rat King and the Stone Warden.
+  The Wanderer, the NPCs, the skeleton, the golem, the Rat King and the Stone Warden. Every
+  humanoid is skinned: there is no rigid-part humanoid template.
 - **Rigid-part models** (every other template): each body part is its own low-poly mesh object,
   parented in a hierarchy and named after its role, with no skinning. The `animation` module
   finds the parts by name and moves them procedurally (stepping with IK, head turns, swings,
@@ -21,8 +22,7 @@ Conventions for every model: 1 unit = 1 m, Y up, model origin at the feet, facin
 |---|---|---|---|
 | `Skinned` | KayKit's `Rig_Medium` bones (below) | `HandLeftSocket`, `HandRightSocket` (on the `handslot` bones), `BackSocket` (on `chest`) | Wanderer, NPCs, skeleton, golem, Rat King, Stone Warden |
 | `Single` | — (one mesh) | — | slime, props, placeholders |
-| `Biped` | `Body` › `Head`, `ArmLeft`, `ArmRight`, `LegLeft`, `LegRight` | `HandLeftSocket`, `HandRightSocket` (empties inside the arms), `BackSocket` (an empty on the back of `Body`), `LegLeftLower`, `LegRightLower` (inside the legs), `Tail` | none today: the procedural fallback for a humanoid that can't use clips |
-| `Quadruped` | `Body` › `Head`, `LegFrontLeft`, `LegFrontRight`, `LegBackLeft`, `LegBackRight` | `Tail` | rat, rat skeleton |
+| `Quadruped` | `Body` › `Head`, `LegFrontLeft`, `LegFrontRight`, `LegBackLeft`, `LegBackRight` | `LegFrontLeftLower`... (inside the legs, see [Legs and IK](#legs-and-ik-procedural-creatures)), `Tail` | rat, rat skeleton |
 | `Floating` | `Body` | `Head`, `ArmLeft`, `ArmRight`, `OrbitStones`, `Tail` | floating slime, wisps |
 
 `›` means "children of". Extra parts not listed (a crown, a cape, a backpack) are fine: they
@@ -63,9 +63,6 @@ rules.
 - **Code written for parts** finds bones on skinned models: `Body` is the `spine` bone, `Head`
   the `head`, the arms and legs the upper arms and legs (`core::rigs::part_bone`). Armor pieces
   named after parts therefore follow the skinned body.
-- **Rigid `Biped`s** use the same pose with part origins where the bones are (`Body` at the hips,
-  `Head` at the neck, arms at the shoulders, legs at the hip joints); the animation module lets
-  their arms hang (`animation::animator::ARM_HANG`).
 
 ## Two layers: clips and procedural motion
 1. **Clips** (`animation::clips`) are the base: the creature's idle, walk or run (played faster
@@ -85,9 +82,10 @@ Clips are visual only: gameplay never waits for or reads an animation.
 1. Make the model skinned:
    - a KayKit `Rig_Medium` character: copy it into `assets/models/kaykit/source/`, add a recipe
      to `tools/blender/kaykit_to_rig.py` (with `clip_names`: the clips it needs) and run it;
-   - our own humanoid in the standard pose: add its clips to `BIND_CLIPS` in
-     `tools/blender/repose_biped.py` and run `repose_biped.py -- --bind assets/models/x.blend`
-     (every rigid part is bound 100% to its bone; the .blend stays as it is).
+   - our own humanoid, modelled as parts (`Body` › `Head`, `ArmLeft`, `ArmRight`, `LegLeft`,
+     `LegRight`, origins at the joints): add its clips to `BIND_CLIPS` in
+     `tools/blender/repose_biped.py` and run `repose_biped.py -- assets/models/x.blend`
+     (every part is bound 100% to its bone; the .blend stays as it is).
 2. Register its `ModelDef` with `rig: RigTemplate::Skinned`, and a `ClipSetDef` for the same
    `ModelId` saying which clip plays for what (`core::rigs::ClipSet`). Start from
    `ClipSet::KAYKIT` (KayKit's standard humanoid clips) and change what differs. `walk_speed`
@@ -119,30 +117,33 @@ embedded.
     -P tools/blender/kaykit_to_rig.py -- --recipe all
 # any other KayKit Rig_Medium character, with options:
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
-    -P tools/blender/kaykit_to_rig.py -- in.glb assets/models/kaykit/out.glb --keep-skin \
+    -P tools/blender/kaykit_to_rig.py -- in.glb assets/models/kaykit/out.glb \
     --clips assets/models/kaykit/animations/Rig_Medium_General.glb \
     --remove-mesh Hat --remove "Arm*:cell=3,0" --reswatch "ArmLeft:box=...=0,0" --blend out.blend
 ```
-Without `--keep-skin` the script still makes the old rigid `Biped` (the armature removed, extras
-merged into parts, origins at the joints). Options select pieces by texture swatch (KayKit
-textures are 8 x 4 grids of colour swatches) and by box; see the script's header. Copy the KayKit
+Options select pieces by texture swatch (KayKit textures are 8 x 4 grids of colour swatches)
+and by box; see the script's header. Copy the KayKit
 file into `assets/models/kaykit/source/` first (never edit the KayKit collection itself) and
 list it in `assets/models/LICENSES.md`.
 
 ### Our own models: `tools/blender/repose_biped.py`
-Models made with arms hanging down are turned into the standard pose with
-`Blender -b --factory-startup -P tools/blender/repose_biped.py -- assets/models/golem.blend`
-(it turns each arm around its shoulder until it points sideways, saves the .blend and exports
-a rigid .glb). With `--bind` it then makes the skinned .glb: it fits KayKit's skeleton to the
-model's joints (bone directions kept, lengths stretched to the model's limbs), binds each part
-to its bone and copies in the clips. The golem, Rat King and Stone Warden were made this way
-(their .blend files keep the rigid parts).
+Our own humanoids are modelled as stone-like parts named after the body (`Body` › `Head`,
+`ArmLeft`, `ArmRight`, `LegLeft`, `LegRight`, origins at the joints) and turned into skinned
+models with
+`Blender -b --factory-startup -P tools/blender/repose_biped.py -- assets/models/golem.blend`.
+It turns arms that hang down out to the sides first (the standard pose), fits KayKit's
+skeleton to the model's joints (bone directions kept, lengths stretched to the model's limbs),
+binds each part 100% to its bone, adds the hand sockets, copies in the clips (`BIND_CLIPS`) and
+exports the .glb. The .blend is never changed. The golem, Rat King and Stone Warden were made
+this way.
 
 ## Legs and IK (procedural creatures)
-- **One-piece legs** (`LegLeft` only, like the current models and the KayKit conversions): the leg aims at its planted foot
-  target (one-bone IK). Good for short, chunky legs.
-- **Two-piece legs** (`LegLeft` with a child `LegLeftLower` whose origin is at the knee): true
-  knee bending with two-bone IK. Better for long legs and uneven ground.
+Only rigid-part creatures with legs (`Quadruped`) step procedurally; skinned humanoids walk
+with their clips.
+- **One-piece legs** (`LegFrontLeft` only, like the current rats): the leg aims at its planted
+  foot target (one-bone IK). Good for short, chunky legs.
+- **Two-piece legs** (`LegFrontLeft` with a child `LegFrontLeftLower` whose origin is at the
+  knee): true knee bending with two-bone IK. Better for long legs and uneven ground.
 - Feet are planted on the terrain (`FloorGrid::ground_height`) and step when the body gets
   `MotionProfile::step_length` ahead.
 
@@ -152,7 +153,8 @@ for the body, head and limbs, plus step length and height. Presets: `SNAPPY`, `S
 `BOUNCY` (see `src/core/motion.rs`).
 
 ## Armor, backpacks and races
-Every character has a **race** (`RaceDef`), and every race uses one rig template. Armor fits
+Every character has a **race** (`RaceDef`), and every race uses one rig template (humans:
+`Skinned`, so armor pieces follow the bones named by `core::rigs::part_bone`). Armor fits
 every race in gameplay, but each race gets its own **look** for an armor (`AppearanceDef`, in
 `src/content/appearances.rs`).
 

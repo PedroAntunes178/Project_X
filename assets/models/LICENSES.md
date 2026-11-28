@@ -24,7 +24,7 @@ converted models in `assets/models/kaykit/`, made from those copies by
 | `Farmer_A.glb` | KayKit Mystery Monthly Series 6 (1.1) | `12 - June 2026 - Farmers/characters/Farmer_A.glb` |
 
 ## Copied animation clips (`assets/models/kaykit/animations/`)
-Unchanged copies, read by `kaykit_to_rig.py` and `repose_biped.py --bind` (the clips each model
+Unchanged copies, read by `kaykit_to_rig.py` and `repose_biped.py` (the clips each model
 needs are copied into it).
 
 | File | Pack | Original file |
@@ -53,5 +53,5 @@ All skinned (KayKit's skeleton kept), each with the KayKit animation clips it us
 
 ## Our models with KayKit parts
 `assets/models/golem.glb`, `rat_king.glb` and `stone_warden.glb` are our own models (their
-`.blend` files), bound by `repose_biped.py --bind` to KayKit's `Rig_Medium` skeleton (taken from
+`.blend` files), bound by `repose_biped.py` to KayKit's `Rig_Medium` skeleton (taken from
 `Barbarian.glb`) and carrying KayKit animation clips from the files above.

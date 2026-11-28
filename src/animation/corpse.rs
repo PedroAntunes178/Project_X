@@ -22,7 +22,7 @@
 
 use bevy::prelude::*;
 
-use super::animator::{Animator, arm_hang};
+use super::animator::Animator;
 use super::api::Remains;
 use super::safety::{clamp_tilt, finite_transform, max_tilt, tilt_rotation};
 use crate::core::components::{Health, Model};
@@ -143,29 +143,17 @@ pub(super) fn leave_corpse(
         animator.profile().body,
     );
     corpse.skinned = animator.template == RigTemplate::Skinned;
-    // Head and arms go limp; arms fall outwards (each to its own side), starting from where
-    // they hang (a biped's arms are modelled in a T-pose, see `arm_hang`).
+    // Head and arms go limp; arms fall outwards (each to its own side), starting from their
+    // rest pose. (A skinned corpse lies as its death clip left it.)
     if let Some(rig) = animator.rig().filter(|_| !corpse.skinned) {
         let droops = [
-            (rig.head, Quat::IDENTITY, Quat::from_rotation_x(0.6)),
-            (
-                rig.arm_left,
-                arm_hang(rig.template, 1.0),
-                Quat::from_rotation_z(0.5),
-            ),
-            (
-                rig.arm_right,
-                arm_hang(rig.template, -1.0),
-                Quat::from_rotation_z(-0.5),
-            ),
+            (rig.head, Quat::from_rotation_x(0.6)),
+            (rig.arm_left, Quat::from_rotation_z(0.5)),
+            (rig.arm_right, Quat::from_rotation_z(-0.5)),
         ];
-        for (part, hang, droop) in droops {
+        for (part, droop) in droops {
             if let Some(part) = part {
-                let at_death = Transform {
-                    rotation: hang * part.rest.rotation,
-                    ..part.rest
-                };
-                corpse.limp.push((part.entity, at_death, droop));
+                corpse.limp.push((part.entity, part.rest, droop));
             }
         }
     }

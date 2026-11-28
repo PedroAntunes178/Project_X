@@ -1,55 +1,35 @@
-"""Re-poses one of our own rigid-part biped models into the standard pose (arms out to the sides).
+"""Binds one of our own humanoid models to KayKit's skeleton, so KayKit's animation clips play
+on it (task 37). The golem, the Rat King and the Stone Warden were made this way.
 
-The standard pose (`docs/design/rigs.md`) is KayKit's rest pose: every `Biped` is modelled with
-its arms sticking straight out sideways (a T-pose). The animation module then lets them hang
-(`animation::animator::ARM_HANG`). Models made before that rule had their arms hanging down;
-this script turns each arm, around its shoulder (the part's origin) and the forward axis, so it
-points sideways, then saves the .blend and exports the .glb.
-
-Run from the project root:
+Our humanoids are modelled in Blender as separate stone-like parts named after the body
+(`Body` › `Head`, `ArmLeft`, `ArmRight`, `LegLeft`, `LegRight`, origins at the joints; see
+`docs/design/rigs.md`). This script turns such a .blend into a *skinned* model
+(`RigTemplate::Skinned`) in the standard pose. Run from the project root:
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
         -P tools/blender/repose_biped.py -- assets/models/golem.blend [more.blend ...]
 
-For each file it:
-1. finds `ArmLeft` / `ArmRight` and measures where each arm points: from its origin (the
-   shoulder) to its hand socket, or to the average of its vertices without one, seen from the
-   front (Blender X/Z plane);
-2. turns the arm's mesh, and everything parented to it (hand sockets, a sceptre...), around
-   the forward axis (Blender Y) through the shoulder until that direction is horizontal,
-   pointing away from the body (+X for the left arm, -X for the right). The arm object itself
-   keeps an identity rotation, as the standard pose asks;
-3. saves the .blend and exports `<same name>.glb` next to it: the root empty (the object without
-   a parent that `Body` hangs from) and its children only, so cameras and lights stay out.
-
-Turning around the forward axis keeps hand sockets pointing forward (the human convention: a
-weapon's +Y points forward), so weapons sit the same once the arm hangs again.
-
-Running it twice is harmless: an arm that already points sideways is turned by ~0 degrees.
-
-------------------------------------------------------------------------------------------------
---bind: bind the model to KayKit's skeleton, so KayKit's animation clips play on it (task 37)
-------------------------------------------------------------------------------------------------
-
-    /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
-        -P tools/blender/repose_biped.py -- --bind assets/models/golem.blend [more.blend ...]
-
-Reads the (reposed) .blend, leaves it unchanged, and writes `<same name>.glb` as a *skinned*
-model (`RigTemplate::Skinned`):
-1. takes the `Rig_Medium` armature from KayKit's Barbarian (`assets/models/kaykit/source/`);
-2. moves its bones onto the model's joints: `hips` to `Body`'s origin, `head` to `Head`'s, the
+For each file it reads the .blend (and never saves it) and writes `<same name>.glb` next to it:
+1. **Re-poses the arms** if they hang down (models made before the standard pose): each arm is
+   turned around its shoulder (the part's origin) and the forward axis until it points straight
+   out sideways (+X for the left arm, -X for the right), with everything parented to it (hand
+   sockets, a sceptre...). Where an arm points is measured from its origin to its hand socket,
+   or to the average of its vertices without one, seen from the front. Arms already pointing
+   sideways are left alone. Turning around the forward axis keeps hand sockets pointing forward;
+2. takes the `Rig_Medium` armature from KayKit's Barbarian (`assets/models/kaykit/source/`);
+3. moves its bones onto the model's joints: `hips` to `Body`'s origin, `head` to `Head`'s, the
    upper arms to the shoulders, the upper legs to the hip joints. The bones further along each
    chain (elbow, wrist, knee, foot...) keep KayKit's proportions, stretched to the model's arm
    and leg lengths and torso height. Bone *directions* and rolls never change, which is what
    lets KayKit's clips (rotations of the bones from their rest pose) play unchanged. The whole
    armature is scaled so `hips` sits at the model's hip height, so the clips' hip movements
    scale with the body;
-3. binds every rigid part 100% to its bone (no bending inside a part: an arm turns at the
-   shoulder as one stone piece): `Body` to `spine`, `Head` (with what hangs from it, a crown)
-   to `head`, the arms to the upper arms, the legs to the upper legs, anything else (a tail)
-   to the bone of the part it hangs from, `hips` for `Body`;
-4. adds `HandLeftSocket` / `HandRightSocket` on the `handslot` bones (as KayKit models get);
-5. copies the clips listed for the model in `BIND_CLIPS` (`core::rigs::ClipSetDef` of the
+4. binds every part 100% to its bone (no bending inside a part: an arm turns at the shoulder as
+   one stone piece): `Body` to `spine`, `Head` (with what hangs from it, a crown) to `head`, the
+   arms to the upper arms, the legs to the upper legs, anything else (a tail) to the bone of
+   the part it hangs from, `hips` for `Body`;
+5. adds `HandLeftSocket` / `HandRightSocket` on the `handslot` bones (as KayKit models get);
+6. copies the clips listed for the model in `BIND_CLIPS` (`core::rigs::ClipSetDef` of the
    model must use only these) and exports the .glb.
 """
 
@@ -95,7 +75,7 @@ BIND_CLIPS = {
     ],
 }
 
-# Which bone each rigid part is bound to.
+# Which bone each part is bound to.
 PART_BONE = {
     "Body": "spine",
     "Head": "head",
@@ -123,22 +103,25 @@ def arm_angle(arm, side):
     return math.atan2(-towards.z, side * towards.x)
 
 
-def repose(path):
-    print(f"repose_biped: {path}")
-    bpy.ops.wm.open_mainfile(filepath=str(Path(path).resolve()))
-    bpy.context.view_layer.update()
+# Arms closer than this to horizontal (degrees) already are in the standard pose.
+ALREADY_SIDEWAYS_DEGREES = 1.0
 
+
+def turn_arms_out():
+    """Step 1: turns hanging arms out to the sides (in the open scene only)."""
     for name, side in (("ArmLeft", 1.0), ("ArmRight", -1.0)):
         arm = bpy.data.objects.get(name)
         if arm is None or arm.type != "MESH":
-            sys.exit(f"  {path} has no {name} mesh")
+            sys.exit(f"  no {name} mesh")
         if arm.matrix_basis.to_quaternion().angle > 1e-4:
             sys.exit(f"  {name} is rotated; apply its rotation first")
         below = arm_angle(arm, side)
+        if abs(math.degrees(below)) < ALREADY_SIDEWAYS_DEGREES:
+            continue
         # Blender's Y axis points backwards (the model faces -Y). Turning around +Y by +a moves
         # +X towards -Z (down), so lifting the left arm by `below` is a turn of -below.
         turn = Matrix.Rotation(-side * below, 4, "Y")
-        print(f"  {name}: {math.degrees(below):+.1f} deg below horizontal -> turned up")
+        print(f"  {name}: {math.degrees(below):+.1f} deg below horizontal -> turned out")
 
         children = [(c, c.matrix_world.copy()) for c in arm.children_recursive]
         arm.data.transform(turn)
@@ -148,29 +131,6 @@ def repose(path):
         for child, world in children:
             child.matrix_world = around_shoulder @ world
         bpy.context.view_layer.update()
-        print(f"  {name}: now {math.degrees(arm_angle(arm, side)):+.1f} deg")
-
-    bpy.context.preferences.filepaths.save_version = 0  # no .blend1 backups
-    bpy.ops.wm.save_mainfile()
-
-    # Export the character: its root empty and everything under it.
-    body = bpy.data.objects["Body"]
-    root = body
-    while root.parent is not None:
-        root = root.parent
-    bpy.ops.object.select_all(action="DESELECT")
-    for obj in [root, *root.children_recursive]:
-        obj.select_set(True)
-    output = Path(path).with_suffix(".glb").resolve()
-    bpy.ops.export_scene.gltf(
-        filepath=str(output),
-        export_format="GLB",
-        export_yup=True,
-        use_selection=True,
-        export_apply=True,
-        export_animations=False,
-    )
-    print(f"  wrote {output.name}")
 
 
 def arm_end(arm, side):
@@ -183,8 +143,8 @@ def arm_end(arm, side):
 
 
 def bind(path):
-    """`--bind`: see the module docs."""
-    print(f"repose_biped --bind: {path}")
+    """Steps 1-6 of the module docs for one .blend."""
+    print(f"repose_biped: {path}")
     name = Path(path).stem
     if name not in BIND_CLIPS:
         sys.exit(f"  no clips listed for {name} in BIND_CLIPS")
@@ -194,6 +154,7 @@ def bind(path):
     for part in PART_BONE:
         if part not in objects:
             sys.exit(f"  {path} has no {part}")
+    turn_arms_out()
 
     # Our joints (world, meters, Blender Z up, facing -Y): the parts' origins.
     hips = objects["Body"].matrix_world.translation.copy()
@@ -224,7 +185,7 @@ def bind(path):
     for obj in [o for o in objects if o.type != "MESH"]:
         objects.remove(obj)
 
-    # 1. KayKit's armature (KayKit units).
+    # 2. KayKit's armature (KayKit units).
     before = set(objects)
     bpy.ops.import_scene.gltf(filepath=str(Path(SKELETON_SOURCE).resolve()))
     armature = next(o for o in objects if o not in before and o.type == "ARMATURE")
@@ -234,7 +195,7 @@ def bind(path):
     bones = armature.data.bones
     kk = {b.name: (b.head_local.copy(), b.tail_local.copy()) for b in bones}
 
-    # 2. Scale and joint targets, in the armature's own units (world / scale).
+    # 3. Scale and joint targets, in the armature's own units (world / scale).
     scale = hips.z / kk["hips"][0].z
     local = lambda v: v / scale  # noqa: E731
     targets = {"root": (Vector(), 1.0), "hips": (local(hips), 1.0)}
@@ -275,7 +236,7 @@ def bind(path):
     bpy.context.view_layer.update()
     print(f"  armature scale {scale:.4f}, torso x{torso:.2f}")
 
-    # 3. Bind each mesh 100% to its bone (in the armature's space, like KayKit's meshes).
+    # 4. Bind each mesh 100% to its bone (in the armature's space, like KayKit's meshes).
     to_armature = armature.matrix_world.inverted()
     for obj, bone in meshes.items():
         obj.data.transform(to_armature)
@@ -289,26 +250,24 @@ def bind(path):
         modifier.object = armature
         print(f"  {obj.name} -> {bone}")
 
-    # 4. Hand sockets, rotated like every model's (a weapon's +Z in Blender points forward).
+    # 5. Hand sockets, rotated like every model's (a weapon's +Z in Blender points forward).
     bpy.context.view_layer.update()
     joints = {b.name: armature.matrix_world @ b.head_local for b in bones}
     hand = Matrix.Rotation(math.pi / 2, 4, "X").to_quaternion()
     kaykit_to_rig.add_bone_socket(armature, "HandLeftSocket", "handslot.l", joints["handslot.l"], hand)
     kaykit_to_rig.add_bone_socket(armature, "HandRightSocket", "handslot.r", joints["handslot.r"], hand)
 
-    # 5. Clips, export.
+    # 6. Clips, export.
     kaykit_to_rig.add_clips(armature, kaykit_to_rig.CLIP_FILES, BIND_CLIPS[name])
     kaykit_to_rig.export_skinned(Path(path).with_suffix(".glb"))
 
 
 def main():
-    args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
-    binding = "--bind" in args
-    files = [a for a in args if a != "--bind"]
+    files = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     if not files:
-        sys.exit("usage: ... -- [--bind] <model.blend> [more.blend ...]")
+        sys.exit("usage: ... -- <model.blend> [more.blend ...]")
     for path in files:
-        bind(path) if binding else repose(path)
+        bind(path)
 
 
 if __name__ == "__main__":

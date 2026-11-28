@@ -63,7 +63,7 @@ pub const RUBBLE_MODEL: ModelId = ModelId("warden_rubble");
 // Clips of the humanoid monsters (task 37). Speeds were measured in Blender on each converted
 // model (the feet's speed while planted, so walking doesn't slide), hit times on the attack
 // clip (the moment the blow lands). The clips must be in the model's .glb: the skeleton's
-// come from `kaykit_to_rig.py`, the others' from `repose_biped.py --bind` (`BIND_CLIPS`).
+// come from `kaykit_to_rig.py`, the others' from `repose_biped.py` (`BIND_CLIPS`).
 
 /// The skeleton shambles (`Skeletons_Walking`), punches, and awakens when a player comes near.
 pub const SKELETON_CLIPS: ClipSet = ClipSet {

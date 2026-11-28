@@ -13,6 +13,6 @@ pub fn register(app: &mut App) {
     app.register_content(RaceDef {
         id: HUMAN,
         name: "Human",
-        rig: RigTemplate::Biped,
+        rig: RigTemplate::Skinned,
     });
 }

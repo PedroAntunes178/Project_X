@@ -1,8 +1,10 @@
 //! Rigs: how a model is put together, so the `animation` module can move its parts.
 //!
-//! Models are made of **rigid parts** (no skinning): each part is a separate low-poly mesh in
-//! Blender, named after its role. A `RigTemplate` says which part names to expect. Any model
-//! that follows a template's naming animates automatically (walk, look around, attack, react).
+//! There are two kinds of models. **Humanoids are skinned** (`RigTemplate::Skinned`): KayKit's
+//! `Rig_Medium` skeleton bends their meshes and animation clips move the bones. **Everything
+//! else is made of rigid parts** (no skinning): each part is a separate low-poly mesh in Blender,
+//! named after its role, and a `RigTemplate` says which part names to expect. Any model that
+//! follows a template's naming animates automatically (walk, look around, attack, react).
 //! See `docs/design/rigs.md` for the Blender naming guide.
 //!
 //! Animation is purely visual: it moves the model's parts and the visual child of an entity,
@@ -15,6 +17,8 @@ use super::motion::MotionParams;
 use super::registry::Definition;
 
 /// Part names shared by the templates (they must match the Blender object names exactly).
+/// On skinned models some of them stand for bones (see [`part_bone`]): `LegLeft` and
+/// `LegRight` exist only for that (armor greaves named after them follow the upper legs).
 pub mod part {
     pub const BODY: &str = "Body";
     pub const HEAD: &str = "Head";
@@ -26,15 +30,12 @@ pub mod part {
     pub const BACK_SOCKET: &str = "BackSocket";
     pub const LEG_LEFT: &str = "LegLeft";
     pub const LEG_RIGHT: &str = "LegRight";
-    /// Optional lower leg pieces. With them, legs bend at the knee (two-bone IK); without
-    /// them, a one-piece leg aims at its foot target (one-bone IK).
-    pub const LEG_LEFT_LOWER: &str = "LegLeftLower";
-    pub const LEG_RIGHT_LOWER: &str = "LegRightLower";
     pub const LEG_FRONT_LEFT: &str = "LegFrontLeft";
     pub const LEG_FRONT_RIGHT: &str = "LegFrontRight";
     pub const LEG_BACK_LEFT: &str = "LegBackLeft";
     pub const LEG_BACK_RIGHT: &str = "LegBackRight";
-    /// Optional lower pieces of a quadruped's legs (two-bone IK, like `LEG_LEFT_LOWER`).
+    /// Optional lower pieces of a quadruped's legs. With them, legs bend at the knee (two-bone
+    /// IK); without them, a one-piece leg aims at its foot target (one-bone IK).
     pub const LEG_FRONT_LEFT_LOWER: &str = "LegFrontLeftLower";
     pub const LEG_FRONT_RIGHT_LOWER: &str = "LegFrontRightLower";
     pub const LEG_BACK_LEFT_LOWER: &str = "LegBackLeftLower";
@@ -47,14 +48,13 @@ pub mod part {
 pub enum RigTemplate {
     /// One piece (slimes, props, placeholders): the whole model bobs, leans, squashes.
     Single,
-    /// Two legs, two arms, a head (humans, skeletons, golems, the Rat King, the Stone Warden).
-    Biped,
     /// Four legs and a head (rats, hares).
     Quadruped,
     /// Hovers above the ground, no legs (wisps, floating slimes); optional arms/orbiting parts.
     Floating,
     /// KayKit's skinned `Rig_Medium` skeleton (bones named in [`bone`]), animated by KayKit's
-    /// clips (a [`ClipSet`]) with procedural motion on top. No rigid parts.
+    /// clips (a [`ClipSet`]) with procedural motion on top. No rigid parts. Every humanoid
+    /// (the Wanderer, NPCs, skeletons, golems, the Rat King, the Stone Warden) uses it.
     Skinned,
 }
 
@@ -64,7 +64,6 @@ impl RigTemplate {
         use part::*;
         match self {
             RigTemplate::Single => &[],
-            RigTemplate::Biped => &[BODY, HEAD, ARM_LEFT, ARM_RIGHT, LEG_LEFT, LEG_RIGHT],
             RigTemplate::Quadruped => &[
                 BODY,
                 HEAD,
@@ -83,14 +82,6 @@ impl RigTemplate {
         use part::*;
         match self {
             RigTemplate::Single => &[],
-            RigTemplate::Biped => &[
-                HAND_LEFT_SOCKET,
-                HAND_RIGHT_SOCKET,
-                BACK_SOCKET,
-                LEG_LEFT_LOWER,
-                LEG_RIGHT_LOWER,
-                TAIL,
-            ],
             RigTemplate::Quadruped => &[
                 LEG_FRONT_LEFT_LOWER,
                 LEG_FRONT_RIGHT_LOWER,
@@ -107,7 +98,6 @@ impl RigTemplate {
     pub fn legs(self) -> &'static [&'static str] {
         use part::*;
         match self {
-            RigTemplate::Biped => &[LEG_LEFT, LEG_RIGHT],
             RigTemplate::Quadruped => &[
                 LEG_FRONT_LEFT,
                 LEG_FRONT_RIGHT,
@@ -150,9 +140,9 @@ pub mod bone {
     ];
 }
 
-/// Which `Rig_Medium` bone a rigid part name stands for on a skinned model, so code written for
-/// rigid parts (armor pieces on `Body`, a look at the `Head`) finds the bone that moves that
-/// part of the body. Sockets (`HandRightSocket`...) keep their names: skinned models have them
+/// Which `Rig_Medium` bone a part name stands for on a skinned model, so code written in terms
+/// of parts (armor pieces on `Body`, a look at the `Head`) finds the bone that moves that part
+/// of the body. Sockets (`HandRightSocket`...) keep their names: skinned models have them
 /// as empties parented to bones.
 pub fn part_bone(part_name: &str) -> &str {
     match part_name {
@@ -226,7 +216,7 @@ impl GatherClips {
 
 impl ClipSet {
     /// KayKit's clips for a KayKit-sized humanoid (every KayKit character converted with
-    /// `kaykit_to_rig.py --keep-skin`). Characters change what they need with
+    /// `kaykit_to_rig.py`). Characters change what they need with
     /// `ClipSet { idle: "Idle_B", ..ClipSet::KAYKIT }`. The speeds and the hit time were
     /// measured in Blender on the converted Wanderer (the feet's speed while planted; the
     /// moment the sword hand moves down fastest).
@@ -424,10 +414,10 @@ mod tests {
 
     #[test]
     fn walking_templates_have_legs() {
-        for template in [RigTemplate::Biped, RigTemplate::Quadruped] {
-            for leg in template.legs() {
-                assert!(template.required_parts().contains(leg));
-            }
+        let template = RigTemplate::Quadruped;
+        assert!(!template.legs().is_empty());
+        for leg in template.legs() {
+            assert!(template.required_parts().contains(leg));
         }
     }
 }

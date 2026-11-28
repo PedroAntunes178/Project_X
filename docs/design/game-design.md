@@ -258,7 +258,7 @@ primitive now and a Blender glTF (`ModelDef::gltf`) when one exists.
 Conventions: 1 unit = 1 m, Y up, origin at the feet; held items (weapons) have their origin at
 the grip. Characters expose `HandRightSocket` / `HandLeftSocket` nodes for held items.
 `cargo run --example model_viewer` shows every registered model side by side.
-**Humanoids are skinned** (KayKit's `Rig_Medium` skeleton): the Wanderer, the NPCs, the
+**Humanoids are skinned** (KayKit's `Rig_Medium` skeleton), always: the Wanderer, the NPCs, the
 skeleton, the golem, the Rat King and the Stone Warden. Everything else (rats, slimes, floating
 things, props) is built from **rigid parts** named after a rig template. See `rigs.md`.
 
@@ -295,7 +295,7 @@ armor never has that restriction.
 - **Inverse kinematics (M1):** procedural creatures' feet are planted on the terrain and step
   when the body moves ahead; legs aim at (one-piece) or bend towards (two-piece, two-bone IK)
   their foot targets. (Skinned humanoids walk with their clips; floors are flat for now.)
-- **Also:** body bob and lean, head turns, arm swings, attack windups and swings, hit jolts,
+- **Also:** body bob and lean, head turns, attack windups and swings, hit jolts,
   death collapse, chest lids, loot popping out, and the camera follow.
 - **Purely visual:** animation moves the visual parts only, never gameplay positions. It can't
   affect gameplay, co-op sync or seeds.

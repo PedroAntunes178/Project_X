@@ -46,7 +46,8 @@ impl Part {
     }
 }
 
-/// A leg that IK plants on the ground: one piece (`LegLeft`) or two (`LegLeft` + `LegLeftLower`).
+/// A leg that IK plants on the ground: one piece (`LegFrontLeft`) or two (`LegFrontLeft` +
+/// `LegFrontLeftLower`).
 #[derive(Debug, Clone)]
 pub struct LegRig {
     pub upper: Part,
@@ -56,8 +57,8 @@ pub struct LegRig {
     /// Where the foot rests in model space: on the ground (y = 0) below the hip (one piece)
     /// or below the knee (two pieces).
     pub foot_rest: Vec3,
-    /// Legs in the same group step together: bipeds alternate left/right, quadrupeds step in
-    /// diagonal pairs (front-left with back-right).
+    /// Legs in the same group step together: quadrupeds step in diagonal pairs (front-left
+    /// with back-right).
     pub group: u8,
     /// True if the leg hangs from `Body`, so body twists move its hip.
     pub on_body: bool,
@@ -118,7 +119,8 @@ pub enum BindError {
     MissingParts(Vec<&'static str>),
 }
 
-/// Every part name any template uses (required and optional, plus lower legs for quadrupeds).
+/// Every part name any template uses, required and optional. `LegLeft` / `LegRight` are only
+/// found on skinned models, where they stand for the upper-leg bones (armor greaves follow them).
 const ALL_PARTS: &[&str] = &[
     part::BODY,
     part::HEAD,
@@ -129,8 +131,6 @@ const ALL_PARTS: &[&str] = &[
     part::BACK_SOCKET,
     part::LEG_LEFT,
     part::LEG_RIGHT,
-    part::LEG_LEFT_LOWER,
-    part::LEG_RIGHT_LOWER,
     part::LEG_FRONT_LEFT,
     part::LEG_FRONT_RIGHT,
     part::LEG_BACK_LEFT,
@@ -143,7 +143,7 @@ const ALL_PARTS: &[&str] = &[
     part::ORBIT_STONES,
 ];
 
-/// The name of the optional lower piece of a leg (`LegLeft` → `LegLeftLower`).
+/// The name of the optional lower piece of a leg (`LegFrontLeft` → `LegFrontLeftLower`).
 fn lower_name(leg: &str) -> Option<&'static str> {
     ALL_PARTS
         .iter()
@@ -154,7 +154,7 @@ fn lower_name(leg: &str) -> Option<&'static str> {
 /// Which stepping group a leg belongs to (see `LegRig::group`).
 fn leg_group(leg: &str) -> u8 {
     match leg {
-        part::LEG_LEFT | part::LEG_FRONT_LEFT | part::LEG_BACK_RIGHT => 0,
+        part::LEG_FRONT_LEFT | part::LEG_BACK_RIGHT => 0,
         _ => 1,
     }
 }
@@ -339,62 +339,66 @@ pub fn knee_bend_degrees(hip: Vec3, knee: Vec3, foot: Vec3) -> f32 {
 pub(crate) mod tests {
     use super::*;
 
-    /// A fake human-like hierarchy: visual › Character › Body › (Head, ArmLeft, ArmRight,
-    /// LegLeft › LegLeftLower, LegRight).
-    pub(crate) fn fake_biped(two_bone_left: bool) -> Rig {
+    /// A fake quadruped hierarchy: visual › Character › Body › (Head, LegFrontLeft ›
+    /// LegFrontLeftLower, LegFrontRight, LegBackLeft, LegBackRight).
+    pub(crate) fn fake_quadruped(two_bone_front_left: bool) -> Rig {
         let mut world = World::new();
         let mut spawn = |name: &str, t: Transform| (name.to_string(), world.spawn_empty().id(), t);
         let visual = spawn("visual", Transform::IDENTITY);
         let root = spawn("Character", Transform::IDENTITY);
         let body = spawn("Body", Transform::from_xyz(0.0, 0.5, 0.0));
-        let head = spawn("Head", Transform::from_xyz(0.0, 0.4, 0.0));
-        let arm_l = spawn("ArmLeft", Transform::from_xyz(0.2, 0.3, 0.0));
-        let arm_r = spawn("ArmRight", Transform::from_xyz(-0.2, 0.3, 0.0));
-        let leg_l = spawn("LegLeft", Transform::from_xyz(0.1, 0.0, 0.0));
-        let leg_l_lower = spawn("LegLeftLower", Transform::from_xyz(0.0, -0.25, 0.0));
-        let leg_r = spawn("LegRight", Transform::from_xyz(-0.1, 0.0, 0.0));
+        let head = spawn("Head", Transform::from_xyz(0.0, 0.1, 0.4));
+        let front_l = spawn("LegFrontLeft", Transform::from_xyz(0.1, 0.0, 0.2));
+        let front_l_lower = spawn("LegFrontLeftLower", Transform::from_xyz(0.0, -0.25, 0.0));
+        let front_r = spawn("LegFrontRight", Transform::from_xyz(-0.1, 0.0, 0.2));
+        let back_l = spawn("LegBackLeft", Transform::from_xyz(0.1, 0.0, -0.2));
+        let back_r = spawn("LegBackRight", Transform::from_xyz(-0.1, 0.0, -0.2));
         let mut nodes = vec![
             (root.clone(), visual.1),
             (body.clone(), root.1),
             (head, body.1),
-            (arm_l, body.1),
-            (arm_r, body.1),
-            (leg_l.clone(), body.1),
-            (leg_r, body.1),
+            (front_l.clone(), body.1),
+            (front_r, body.1),
+            (back_l, body.1),
+            (back_r, body.1),
         ];
-        if two_bone_left {
-            nodes.push((leg_l_lower, leg_l.1));
+        if two_bone_front_left {
+            nodes.push((front_l_lower, front_l.1));
         }
         let find = |name: &str| nodes.iter().find(|(n, _)| n.0 == name).map(|(n, _)| n.1);
         let local = |e: Entity| nodes.iter().find(|(n, _)| n.1 == e).map(|(n, _)| n.2);
         let parent = |e: Entity| nodes.iter().find(|(n, _)| n.1 == e).map(|(_, p)| *p);
         bind_rig(
-            RigTemplate::Biped,
+            RigTemplate::Quadruped,
             visual.1,
             Transform::IDENTITY,
             find,
             local,
             parent,
         )
-        .expect("fake biped binds")
+        .expect("fake quadruped binds")
     }
 
     #[test]
     fn binds_parts_with_model_space_rest_poses() {
-        let rig = fake_biped(true);
-        assert_eq!(rig.legs.len(), 2);
+        let rig = fake_quadruped(true);
+        assert_eq!(rig.legs.len(), 4);
         let head = rig.head.unwrap();
-        assert!(head.model_position().distance(Vec3::new(0.0, 0.9, 0.0)) < 1e-5);
-        let left = &rig.legs[0];
-        assert!(left.lower.is_some());
-        assert!((left.upper_len - 0.25).abs() < 1e-5);
-        assert!((left.lower_len - 0.25).abs() < 1e-5);
-        assert!(left.on_body);
-        let right = &rig.legs[1];
-        assert!(right.lower.is_none());
-        assert!((right.upper_len - 0.5).abs() < 1e-5);
-        assert!(right.foot_rest.distance(Vec3::new(-0.1, 0.0, 0.0)) < 1e-5);
-        assert_ne!(left.group, right.group);
+        assert!(head.model_position().distance(Vec3::new(0.0, 0.6, 0.4)) < 1e-5);
+        // Legs are listed as `RigTemplate::legs` names them: front left, front right, back
+        // left, back right.
+        let front_left = &rig.legs[0];
+        assert!(front_left.lower.is_some());
+        assert!((front_left.upper_len - 0.25).abs() < 1e-5);
+        assert!((front_left.lower_len - 0.25).abs() < 1e-5);
+        assert!(front_left.on_body);
+        let front_right = &rig.legs[1];
+        assert!(front_right.lower.is_none());
+        assert!((front_right.upper_len - 0.5).abs() < 1e-5);
+        assert!(front_right.foot_rest.distance(Vec3::new(-0.1, 0.0, 0.2)) < 1e-5);
+        // Diagonal pairs step together.
+        assert_ne!(front_left.group, front_right.group);
+        assert_eq!(front_left.group, rig.legs[3].group);
     }
 
     #[test]

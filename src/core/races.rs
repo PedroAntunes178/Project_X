@@ -21,7 +21,9 @@ use super::rigs::RigTemplate;
 pub struct RaceDef {
     pub id: RaceId,
     pub name: &'static str,
-    /// The rig every model of this race follows (part names armor attaches to).
+    /// The rig every model of this race follows (part names armor attaches to). Humanoid
+    /// races are `RigTemplate::Skinned`: armor pieces named after parts follow the bones
+    /// (`core::rigs::part_bone`).
     pub rig: RigTemplate,
 }
 

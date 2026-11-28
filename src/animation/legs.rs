@@ -3,8 +3,8 @@
 //! Each foot has a **planted** spot in the world. It stays there while the body walks on, until
 //! the body gets too far ahead; then the foot *steps*: it travels in an arc (`step_height`
 //! high) to a new spot a bit ahead of where it would rest under the body. Legs in the same group
-//! step together and only one group is in the air at a time, so bipeds alternate left/right and
-//! quadrupeds trot in diagonal pairs.
+//! step together and only one group is in the air at a time, so quadrupeds trot in diagonal
+//! pairs. (Skinned humanoids walk with their clips, not with this.)
 //!
 //! The legs themselves are then rotated to reach their feet: one-piece legs aim at the foot
 //! (`ik::solve_one_bone`), two-piece legs bend at the knee (`ik::solve_two_bone`), never more

@@ -40,33 +40,9 @@ impl Noise {
 /// A fake model hierarchy: (name, local transform, parent index; `None` = child of the visual).
 type Node = (&'static str, Transform, Option<usize>);
 
-fn biped_nodes(two_bone: bool) -> Vec<Node> {
+/// A four-legged creature; with `two_bone`, every leg has a lower piece (knees, two-bone IK).
+fn quadruped_nodes(two_bone: bool) -> Vec<Node> {
     let mut nodes = vec![
-        ("Body", Transform::from_xyz(0.0, 0.5, 0.0), None),
-        ("Head", Transform::from_xyz(0.0, 0.4, 0.0), Some(0)),
-        ("ArmLeft", Transform::from_xyz(0.2, 0.3, 0.0), Some(0)),
-        ("ArmRight", Transform::from_xyz(-0.2, 0.3, 0.0), Some(0)),
-        ("LegLeft", Transform::from_xyz(0.1, 0.0, 0.0), Some(0)),
-        ("LegRight", Transform::from_xyz(-0.1, 0.0, 0.0), Some(0)),
-        ("Tail", Transform::from_xyz(0.0, 0.0, -0.2), Some(0)),
-    ];
-    if two_bone {
-        nodes.push((
-            "LegLeftLower",
-            Transform::from_xyz(0.0, -0.25, 0.02),
-            Some(4),
-        ));
-        nodes.push((
-            "LegRightLower",
-            Transform::from_xyz(0.0, -0.25, 0.02),
-            Some(5),
-        ));
-    }
-    nodes
-}
-
-fn quadruped_nodes() -> Vec<Node> {
-    vec![
         ("Body", Transform::from_xyz(0.0, 0.2, 0.0), None),
         ("Head", Transform::from_xyz(0.0, 0.08, 0.15), Some(0)),
         (
@@ -90,7 +66,19 @@ fn quadruped_nodes() -> Vec<Node> {
             Some(0),
         ),
         ("Tail", Transform::from_xyz(0.0, 0.0, -0.25), Some(0)),
-    ]
+    ];
+    if two_bone {
+        // Knees halfway down each leg (the legs' pivots are 0.15 m above the ground).
+        for (name, leg) in [
+            ("LegFrontLeftLower", 2),
+            ("LegFrontRightLower", 3),
+            ("LegBackLeftLower", 4),
+            ("LegBackRightLower", 5),
+        ] {
+            nodes.push((name, Transform::from_xyz(0.0, -0.075, 0.01), Some(leg)));
+        }
+    }
+    nodes
 }
 
 fn floating_nodes() -> Vec<Node> {
@@ -233,9 +221,8 @@ fn stress_random_frames_teleports_and_unreachable_feet() {
         },
     ];
     let rigs = [
-        (RigTemplate::Biped, Some(biped_nodes(false))),
-        (RigTemplate::Biped, Some(biped_nodes(true))),
-        (RigTemplate::Quadruped, Some(quadruped_nodes())),
+        (RigTemplate::Quadruped, Some(quadruped_nodes(false))),
+        (RigTemplate::Quadruped, Some(quadruped_nodes(true))),
         (RigTemplate::Floating, Some(floating_nodes())),
         (RigTemplate::Single, None),
     ];
@@ -314,8 +301,8 @@ fn stress_random_frames_teleports_and_unreachable_feet() {
 /// ground; standing still, they settle and stop stepping.
 #[test]
 fn feet_plant_while_walking_and_settle_when_standing() {
-    let rig = fake_rig(RigTemplate::Biped, &biped_nodes(true));
-    let mut animator = animator_with(RigTemplate::Biped, Some(rig), MotionProfile::DEFAULT);
+    let rig = fake_rig(RigTemplate::Quadruped, &quadruped_nodes(true));
+    let mut animator = animator_with(RigTemplate::Quadruped, Some(rig), MotionProfile::DEFAULT);
     let ground = |_: Vec3| Some(0.0);
     let mut position = Vec3::ZERO;
     let mut plants = 0;
@@ -366,11 +353,11 @@ fn plugin_survives_random_frames_and_leaves_corpses() {
         .add_message::<FootPlanted>();
     let mut models = Registry::<ModelDef>::default();
     models.register(ModelDef {
-        id: ModelId("test_biped"),
+        id: ModelId("test_quadruped"),
         shape: PlaceholderShape::Sphere { radius: 0.3 },
         color: Color::WHITE,
         gltf: None,
-        rig: RigTemplate::Biped,
+        rig: RigTemplate::Quadruped,
     });
     app.insert_resource(models);
 
@@ -378,7 +365,7 @@ fn plugin_survives_random_frames_and_leaves_corpses() {
     let creature = app
         .world_mut()
         .spawn((
-            Model(ModelId("test_biped")),
+            Model(ModelId("test_quadruped")),
             Health::new(10.0),
             Transform::default(),
             Velocity::default(),
@@ -388,7 +375,7 @@ fn plugin_survives_random_frames_and_leaves_corpses() {
         .world_mut()
         .spawn((Mesh3d::default(), Transform::default(), ChildOf(creature)))
         .id();
-    let nodes = biped_nodes(true);
+    let nodes = quadruped_nodes(true);
     let mut entities: Vec<Entity> = Vec::new();
     for (name, transform, parent) in &nodes {
         let parent = parent.map_or(visual, |p| entities[p]);
