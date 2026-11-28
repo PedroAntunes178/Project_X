@@ -1,21 +1,23 @@
-//! Seeded floor generation: hub, normal, city and boss floors, zones and barriers, secrets,
+//! Seeded floor generation: hub, normal, city and boss floors, rooms and walkways, secrets,
 //! locked rooms, and where everything spawns.
 //!
 //! ## What this module produces
 //! A `FloorGrid` resource per floor: the points (position, height level, terrain), the quads
-//! between them and the spawn requests (`FloorGrid::spawns`). It does *not* build meshes (that's
-//! `terrain`) or spawn monsters, plants, chests and NPCs (their modules do that when they see
-//! `FloorGenerated`). It only spawns the `Stairs` entity.
+//! between them and the spawn requests (`FloorGrid::spawns`), plus a `FloorLayout` resource
+//! (rooms, walkways, building footprints) for whoever wants to know how the floor was planned.
+//! It does *not* build meshes (that's `terrain`) or spawn monsters, plants, chests and NPCs
+//! (their modules do that when they see `FloorGenerated`). It only spawns the `Stairs` entity.
 //!
 //! ## How a floor is generated (`generate_floor`)
 //! 1. Read what's needed from the plan and the content registries (`content.rs`).
-//! 2. Paint the layout on a `Canvas`, a square raster in world space (`canvas.rs`), by floor
-//!    kind: `hub.rs`, `city.rs` (hand-made templates, `stamp.rs`), `normal.rs` and `boss.rs`
-//!    (zoned islands, `island.rs`, populated by `spawns.rs`).
-//! 3. Build the floor's hex-derived grid (`FloorGrid::hex_quads`, Townscaper-style irregular
-//!    quads) and give every grid point the terrain of the canvas cell under it, repairing thin
-//!    walls, crossings and doors that sampling would break (`sample.rs`).
-//! 4. Check it with `validate_floor`. If it fails (it shouldn't: the tests try thousands of
+//! 2. Build the floor's grid (`FloorGrid::hex_quads`, Townscaper-style irregular quads) and
+//!    lay the floor out *directly on its point graph* (`layout.rs`), by floor kind:
+//!    - `normal.rs`: noise-shaped islands (`land.rs`), rooms (`rooms.rs`), walkways found by
+//!      pathfinding (`walkways.rs`, `search.rs`), walls and rock (`features.rs`), spawns
+//!      (`spawns.rs`);
+//!    - `boss.rs`: the same, leading to the boss's hand-made arena (`stamp.rs`);
+//!    - `hub.rs`, `city.rs`: hand-made templates painted onto the grid (`town.rs`).
+//! 3. Check it with `validate_floor`. If it fails (it shouldn't: the tests try thousands of
 //!    seeds), try again with fresh random streams, and as a last resort build a tiny plain
 //!    floor that always passes.
 //!
@@ -24,31 +26,36 @@
 
 pub mod api;
 mod boss;
-mod canvas;
 mod city;
 mod content;
 mod features;
 mod hub;
-mod island;
+mod land;
+mod layout;
 mod noise;
 mod normal;
-mod sample;
+mod rooms;
+mod search;
 mod spawns;
 mod stamp;
-mod styles;
 mod systems;
 #[cfg(test)]
 mod tests;
+mod town;
+mod walkways;
 
 use bevy::prelude::*;
 
-use crate::core::grid::{FloorGenerator, FloorGrid, SpawnKind, Terrain, validate_floor};
+use crate::core::grid::{
+    FloorGenerator, FloorGrid, POINT_SPACING, SpawnKind, Terrain, validate_floor,
+};
 use crate::core::rng::RunRng;
 use crate::core::states::AppState;
 use crate::core::tower::{FloorKind, TowerPlan};
 
-use canvas::Canvas;
+use api::{FloorLayout, RoomRole};
 pub use content::FloorContent;
+use layout::Layout;
 
 /// How many times a floor is regenerated (with new random streams) if it fails validation.
 const MAX_ATTEMPTS: u32 = 4;
@@ -78,50 +85,44 @@ impl Plugin for WorldGenPlugin {
 /// Builds floor `depth` of the run with seed `rng` and tower `plan`. Registered as the
 /// `FloorGenerator`. Reads content registries from `world` (read-only).
 pub fn generate_floor(world: &World, rng: &RunRng, plan: &TowerPlan, depth: u32) -> FloorGrid {
+    generate(world, rng, plan, depth).0
+}
+
+/// `generate_floor`, plus how the floor was planned (rooms, walkways, footprints).
+pub fn generate(
+    world: &World,
+    rng: &RunRng,
+    plan: &TowerPlan,
+    depth: u32,
+) -> (FloorGrid, FloorLayout) {
     let content = FloorContent::read(world, plan, depth);
     for attempt in 0..MAX_ATTEMPTS {
-        let grid = build_floor(&content, rng, attempt);
+        let (grid, layout) = build_layout(&content, rng, attempt).finish();
         match validate_floor(&grid, content.needs_stairs()) {
-            Ok(()) => return grid,
+            Ok(()) => return (grid, layout),
             Err(error) => {
                 warn!("floor {depth} (attempt {attempt}) failed validation: {error:?}; retrying")
             }
         }
     }
     error!("floor {depth}: every attempt failed validation; using a plain fallback floor");
-    let canvas = fallback_floor(&content);
-    finish_grid(canvas, depth, &mut rng.for_floor(depth, "grid"))
+    fallback_floor(&content, rng).finish()
 }
 
 /// One generation attempt (not validated). `attempt` picks fresh random streams for the
 /// layout and spawns; attempt 0 is what a seed normally produces.
 pub fn build_floor(content: &FloorContent, rng: &RunRng, attempt: u32) -> FloorGrid {
-    let (canvas, mut grid_rng) = build_canvas(content, rng, attempt);
-    finish_grid(canvas, content.depth, &mut grid_rng)
+    build_layout(content, rng, attempt).finish().0
 }
 
-/// The layout painted on a canvas, plus the random stream that shapes the floor's grid.
-fn build_canvas(
-    content: &FloorContent,
-    rng: &RunRng,
-    attempt: u32,
-) -> (Canvas, chacha20::ChaCha8Rng) {
-    let canvas = match content.kind {
+/// One generation attempt, still as a `Layout` (rooms and walkways known).
+fn build_layout(content: &FloorContent, rng: &RunRng, attempt: u32) -> Layout {
+    match content.kind {
         FloorKind::Hub => hub::build(content),
         FloorKind::City => city::build(content, rng),
         FloorKind::Normal => normal::build(content, rng, attempt),
         FloorKind::Boss => boss::build(content, rng, attempt),
-    };
-    let grid_rng = match content.kind {
-        FloorKind::Hub => hub::hub_rng(),
-        _ => rng.for_floor(content.depth, &stream_label("grid", attempt)),
-    };
-    (canvas, grid_rng)
-}
-
-/// Canvas → hex-derived `FloorGrid` (see `sample.rs`). `rng` shapes the grid.
-fn finish_grid(canvas: Canvas, depth: u32, rng: &mut chacha20::ChaCha8Rng) -> FloorGrid {
-    sample::canvas_to_grid(&canvas, depth, rng).0
+    }
 }
 
 /// The name of a random stream for a generation attempt: `"layout"`, `"layout#1"`...
@@ -135,22 +136,30 @@ fn stream_label(name: &str, attempt: u32) -> String {
 
 /// A plain round island that always passes validation: start, stairs (unless it's the final
 /// floor) and the boss, if any. Only used if every real attempt fails.
-fn fallback_floor(content: &FloorContent) -> Canvas {
-    const SIZE: u32 = 21;
-    let mut canvas = Canvas::new(SIZE, SIZE);
-    let centre = canvas.index(SIZE / 2, SIZE / 2);
-    for p in 0..canvas.len() {
-        if canvas.distance(p, centre) <= 8.5 {
-            canvas.set(p, Terrain::Ground, 0);
-        }
-    }
-    canvas.spawn(canvas.index(SIZE / 2, 3), SpawnKind::PlayerStart);
+fn fallback_floor(content: &FloorContent, rng: &RunRng) -> Layout {
+    const RADIUS: f32 = 8.0 * POINT_SPACING;
+    let mut grid_rng = rng.for_floor(content.depth, "fallback");
+    let grid = FloorGrid::hex_quads(
+        content.depth,
+        FloorGrid::hex_rings_for_radius(RADIUS),
+        &mut grid_rng,
+    );
+    let mut layout = Layout::new(grid, 0);
+    let points: Vec<usize> = (0..layout.len())
+        .filter(|&p| layout.pos(p).length() <= RADIUS && !layout.outline[p])
+        .collect();
+    let centre = layout.nearest(Vec2::ZERO);
+    rooms::add_room(&mut layout, RoomRole::Plain, centre, points);
+    layout.spawn(
+        layout.nearest(Vec2::new(0.0, -RADIUS * 0.7)),
+        SpawnKind::PlayerStart,
+    );
     if content.needs_stairs() {
-        let stairs = canvas.index(SIZE / 2, SIZE - 4);
-        canvas.terrain[stairs] = Terrain::StairsDown;
+        let stairs = layout.nearest(Vec2::new(0.0, RADIUS * 0.7));
+        layout.set_terrain(stairs, Terrain::StairsDown);
     }
     if let Some(boss) = content.boss {
-        canvas.spawn(centre, SpawnKind::Monster(boss));
+        layout.spawn(centre, SpawnKind::Monster(boss));
     }
-    canvas
+    layout
 }

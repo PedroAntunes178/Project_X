@@ -25,8 +25,6 @@ pub struct BiomeDef {
     /// The Blender block set (under `assets/`) the `terrain` module builds this biome from,
     /// e.g. `"models/terrain_blocks.glb"`. See `tools/blender/terrain_blocks.py`.
     pub block_set: &'static str,
-    /// What separates the zones of a floor in this biome (see `Barrier`).
-    pub barrier: Barrier,
     /// How floors of this biome are shaped (see `LayoutRules`). Read by `world_gen`.
     pub layout: LayoutRules,
     /// Name of the terrain rule set in the `terrain` module (block variants, props, wave
@@ -42,111 +40,165 @@ pub struct BiomeDef {
     pub arena_only: bool,
 }
 
-/// What divides a floor into zones (rooms, areas), and how zones are connected.
-/// The layout generator draws the barrier along zone borders and puts crossings where zones
-/// connect. Locked rooms and secret rooms are zones whose crossing is a locked door or a
-/// secret wall.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Barrier {
-    /// `Terrain::Liquid` channels: forest rivers, magma rivers, streams of corrupted data.
-    /// Crossed by `Bridge` or `ShallowLiquid` (fords). You can see across.
-    River,
-    /// `Terrain::Wall` ridges: cave walls, ruin walls, dense thickets. Crossed by gaps.
-    /// Blocks sight.
-    Wall,
-    /// Height jumps of two or more levels: mountain cliffs. Crossed by `Ramp`s.
-    Cliff,
-    /// `Terrain::Void` gaps down into the abyss. Crossed by `Bridge`. You can see across.
-    Chasm,
-}
-
-/// How the floors of a biome are shaped: a generator *style* (code, chosen by name) plus
-/// parameters every style respects (data). Same pattern as boss behaviours: new biomes can reuse
-/// a style with different numbers, or name a new style implemented in `world_gen`.
+/// How the floors of a biome are shaped. Read by `world_gen` (see its module docs for the
+/// steps): noise decides where the land is, rooms are placed on it, and walkways found by
+/// pathfinding connect the rooms.
 ///
-/// Ranges are inclusive `(min, max)`; densities and chances are `0.0..=1.0`. Use
-/// `at_depth` to get the rules for a specific floor (some hazards grow with depth).
+/// Every biome uses the same generator; only these numbers differ. Start from one of the
+/// presets (`RUINS`, `CAVERNS`, `ARENA`) and change what you need:
+/// `LayoutRules { liquid: 0.2, ..LayoutRules::RUINS }`.
+///
+/// Ranges are inclusive `(min, max)`; shares and chances are `0.0..=1.0`. Use `at_depth` to
+/// get the rules for a specific floor (some hazards grow with depth).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayoutRules {
-    /// Layout generator in `world_gen`, e.g. `"ruins"` (rooms, broken walls, terraces),
-    /// `"caverns"` (cellular-automata caves), `"arena"` (one open zone).
-    pub generator: &'static str,
-    /// Number of zones (rooms, caverns, clearings) on a floor.
-    pub zones: (u32, u32),
-    /// Width of passages between zones, in points.
-    pub passage_width: (u32, u32),
-    /// Height levels used on a floor (1 = flat).
-    pub height_levels: (u8, u8),
-    /// Share of the floor covered by liquid (ponds, lakes; rivers come from `Barrier::River`).
+    /// Size of the land's noise features, in meters. Small: many small islands and inlets;
+    /// large: one or two big, smooth islands.
+    pub noise_scale: f32,
+    /// Land threshold (`0..1`): noise above it is ground. Higher = less land, more separate
+    /// islands (walkways bridge the gaps).
+    pub land_threshold: f32,
+    /// Number of rooms on a floor of the first floor's size. Bigger (deeper) floors get
+    /// proportionally more.
+    pub rooms: (u32, u32),
+    /// Room radius, in points (one point ≈ `grid::POINT_SPACING` meters).
+    pub room_size: (f32, f32),
+    /// Walkways added on top of the ones that connect every room once, so the floor has loops.
+    pub extra_loops: (u32, u32),
+    /// Walkway width: 1 = a single line of points, 2 or more = a wider path. Bridges and fords
+    /// are always one point wide.
+    pub walkway_width: (u32, u32),
+    /// Share of the land covered by liquid: rivers (bands) and ponds, crossed by walkways as
+    /// fords or bridges.
     pub liquid: f32,
-    /// Share of the floor that is chasms (`Terrain::Void` holes inside the island).
+    /// Share of the land that is chasms (`Terrain::Void` holes), crossed by bridges.
     pub chasms: f32,
-    /// Density of walls, pillars and thickets inside zones.
+    /// Share of each room's outline that is a (ruined) wall. 1 = closed rooms with doorways
+    /// only where walkways come in.
+    pub room_walls: f32,
+    /// Density of lone walls, pillars and thickets on open ground and inside rooms.
     pub obstacles: f32,
-    /// Chance that a height change between neighbouring zones is a ramp instead of a cliff.
-    pub ramps: f32,
-    /// Chance that a floor has a secret zone / a locked zone.
-    pub secret_zone_chance: f32,
-    pub locked_zone_chance: f32,
+    /// Share of the open land (outside rooms and walkways) that is solid rock (`Terrain::Wall`).
+    /// 1 = caves: rooms and tunnels cut into rock.
+    pub rock: f32,
+    /// Height levels above the lowest one: 0 = flat (the default). With levels, every room
+    /// gets a level and walkways climb between them on `Ramp`s.
+    pub height_levels: (u8, u8),
+    /// Chance that a floor has a secret room / a locked room.
+    pub secret_room_chance: f32,
+    pub locked_room_chance: f32,
     /// Density of decorative props (used by `terrain`).
     pub props: f32,
 }
 
 impl LayoutRules {
-    /// Middle-of-the-road rules: a starting point for new biomes (`..LayoutRules::DEFAULT`).
-    pub const DEFAULT: Self = Self {
-        generator: "ruins",
-        zones: (5, 8),
-        passage_width: (1, 2),
-        height_levels: (1, 3),
-        liquid: 0.05,
+    /// Ruined rooms on grassy islands: rivers and ponds, broken walls around the rooms, a few
+    /// loops.
+    pub const RUINS: Self = Self {
+        noise_scale: 18.0,
+        land_threshold: 0.36,
+        rooms: (6, 9),
+        room_size: (2.0, 3.5),
+        extra_loops: (1, 2),
+        walkway_width: (1, 1),
+        liquid: 0.12,
         chasms: 0.03,
-        obstacles: 0.1,
-        ramps: 0.6,
-        secret_zone_chance: 0.25,
-        locked_zone_chance: 0.25,
+        room_walls: 0.55,
+        obstacles: 0.04,
+        rock: 0.0,
+        height_levels: (0, 0),
+        secret_room_chance: 0.3,
+        locked_room_chance: 0.25,
         props: 0.3,
     };
+
+    /// Caves: rooms and narrow tunnels cut into solid rock, underground lakes and chasms
+    /// crossed by bridges.
+    pub const CAVERNS: Self = Self {
+        noise_scale: 14.0,
+        land_threshold: 0.33,
+        rooms: (5, 8),
+        room_size: (2.0, 3.5),
+        extra_loops: (0, 1),
+        walkway_width: (1, 2),
+        liquid: 0.1,
+        chasms: 0.1,
+        room_walls: 0.0,
+        obstacles: 0.03,
+        rock: 1.0,
+        height_levels: (0, 0),
+        secret_room_chance: 0.2,
+        locked_room_chance: 0.2,
+        props: 0.2,
+    };
+
+    /// One big open room ringed by the abyss (the Tower Arena).
+    pub const ARENA: Self = Self {
+        noise_scale: 40.0,
+        land_threshold: 0.3,
+        rooms: (1, 1),
+        room_size: (6.0, 7.0),
+        extra_loops: (0, 0),
+        walkway_width: (1, 1),
+        liquid: 0.0,
+        chasms: 0.0,
+        room_walls: 0.0,
+        obstacles: 0.05,
+        rock: 0.0,
+        height_levels: (0, 0),
+        secret_room_chance: 0.0,
+        locked_room_chance: 0.0,
+        props: 0.2,
+    };
+
+    /// The rules a biome gets if it doesn't care: the ruins preset.
+    pub const DEFAULT: Self = Self::RUINS;
 
     /// The rules for a floor at `depth`: hazards (chasms, obstacles) grow with depth
     /// (`difficulty::layout_hazard_scale`), everything stays within valid bounds.
     pub fn at_depth(&self, depth: u32) -> Self {
         let scale = layout_hazard_scale(depth);
         Self {
-            chasms: (self.chasms * scale).clamp(0.0, 0.5),
-            obstacles: (self.obstacles * scale).clamp(0.0, 0.6),
+            chasms: (self.chasms * scale).clamp(0.0, 0.3),
+            obstacles: (self.obstacles * scale).clamp(0.0, 0.3),
             ..*self
         }
     }
 
     /// Content validation.
     pub fn validate(&self) -> Result<(), String> {
-        if self.generator.is_empty() {
-            return Err("layout generator name is empty".into());
-        }
-        let ordered = self.zones.0 >= 1
-            && self.zones.0 <= self.zones.1
-            && self.passage_width.0 >= 1
-            && self.passage_width.0 <= self.passage_width.1
-            && self.height_levels.0 >= 1
+        let ordered = self.rooms.0 >= 1
+            && self.rooms.0 <= self.rooms.1
+            && self.room_size.0 >= 1.5
+            && self.room_size.0 <= self.room_size.1
+            && self.extra_loops.0 <= self.extra_loops.1
+            && self.walkway_width.0 >= 1
+            && self.walkway_width.0 <= self.walkway_width.1
             && self.height_levels.0 <= self.height_levels.1;
         if !ordered {
             return Err(format!(
-                "layout ranges must be (min >= 1, min <= max): {self:?}"
+                "layout ranges must be (min <= max), rooms and walkways at least 1, rooms at \
+                 least 1.5 points wide: {self:?}"
+            ));
+        }
+        if self.noise_scale < 4.0 || !(0.0..1.0).contains(&self.land_threshold) {
+            return Err(format!(
+                "noise scale must be at least 4 m, land threshold within 0..1: {self:?}"
             ));
         }
         let fractions = [
             self.liquid,
             self.chasms,
+            self.room_walls,
             self.obstacles,
-            self.ramps,
-            self.secret_zone_chance,
-            self.locked_zone_chance,
+            self.rock,
+            self.secret_room_chance,
+            self.locked_room_chance,
             self.props,
         ];
         if !fractions.iter().all(|f| (0.0..=1.0).contains(f)) {
             return Err(format!(
-                "layout densities and chances must be within 0..=1: {self:?}"
+                "layout shares and chances must be within 0..=1: {self:?}"
             ));
         }
         if self.liquid + self.chasms + self.obstacles > 0.8 {
@@ -230,7 +282,7 @@ mod tests {
         assert!(deep.chasms > LayoutRules::DEFAULT.chasms);
         assert!(deep.validate().is_ok(), "scaling must stay valid: {deep:?}");
         let broken = LayoutRules {
-            zones: (4, 2),
+            rooms: (4, 2),
             ..LayoutRules::DEFAULT
         };
         assert!(broken.validate().is_err());
@@ -239,6 +291,9 @@ mod tests {
             ..LayoutRules::DEFAULT
         };
         assert!(flooded.validate().is_err());
+        for preset in [LayoutRules::RUINS, LayoutRules::CAVERNS, LayoutRules::ARENA] {
+            assert_eq!(preset.validate(), Ok(()));
+        }
     }
 
     #[test]

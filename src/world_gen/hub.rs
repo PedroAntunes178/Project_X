@@ -4,19 +4,19 @@
 //! the player has the Tower Key).
 //!
 //! The hub is the same in every run: even its grid (`FloorGrid::hex_quads`) uses a fixed seed
-//! (`HUB_GRID_SEED`), so it feels like home.
+//! (`HUB_GRID_SEED`), so it feels like home. Two building footprints (`H`) at the edges of the
+//! meadow are kept free for buildings (task 30).
 
 use chacha20::ChaCha8Rng;
 use rand::SeedableRng;
 
-use super::canvas::Canvas;
 use super::content::FloorContent;
+use super::layout::Layout;
 use super::stamp::Stamp;
+use super::town;
 
 /// Seed for the hub's grid and critter picks (any constant works).
 pub const HUB_GRID_SEED: u64 = 0x0048_5542;
-/// Abyss around the template, in points.
-const MARGIN: u32 = 2;
 
 /// The hub layout (format: see `stamp.rs`). Rows 0–5 are the terrace (height 1).
 pub const HUB: &str = r#"
@@ -32,11 +32,11 @@ terrain:
  ...c.......F.........c.....
  .....C..........R.........
  ..........................
- ......~~~~=~~~~...........
- ......~~~~=~~~~.....c.....
+ ......~~~~=~~~~.......HHH.
+ ......~~~~=~~~~.....c.HHH.
  ..........................
-  ........G...............
-  ..........@.............
+  .HH.....G...............
+  .HH.......@.............
    ......................
      ..................
         ............
@@ -54,16 +54,8 @@ pub fn hub_rng() -> ChaCha8Rng {
     ChaCha8Rng::seed_from_u64(HUB_GRID_SEED)
 }
 
-pub fn build(content: &FloorContent) -> Canvas {
+pub fn build(content: &FloorContent) -> Layout {
     let stamp = Stamp::parse(HUB).expect("the hub template is valid (see the tests)");
-    let mut canvas = Canvas::new(stamp.width + 2 * MARGIN, stamp.rows + 2 * MARGIN);
-    stamp.paint(&mut canvas, MARGIN, MARGIN, 0);
-    stamp.spawn_marks(
-        &mut canvas,
-        MARGIN,
-        MARGIN,
-        &content.critters,
-        &mut hub_rng(),
-    );
-    canvas
+    let (layout, stamped) = town::paint(&stamp, content, &mut hub_rng(), &mut hub_rng());
+    town::finish(layout, &stamped)
 }

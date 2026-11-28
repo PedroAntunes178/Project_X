@@ -456,8 +456,6 @@ pub fn validate_plan(plan: &TowerPlan) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    use crate::core::biomes::Barrier;
-
     fn biome(id: &'static str, min_depth: u32, max_depth: Option<u32>) -> BiomeDef {
         BiomeDef {
             id: BiomeId(id),
@@ -468,7 +466,6 @@ mod tests {
             floor_color: Color::WHITE,
             wall_color: Color::BLACK,
             block_set: "",
-            barrier: Barrier::River,
             layout: crate::core::biomes::LayoutRules::DEFAULT,
             terrain_style: "test",
             music: None,

@@ -1,96 +1,108 @@
-//! Normal floors: a floating island split into zones, with terraces, crossings, secrets,
-//! monsters and loot. The heavy lifting is in `island.rs` and `spawns.rs`; this file decides
-//! the island's size, asks the biome's style for its shape (`styles.rs`) and puts the steps in
-//! order.
+//! Normal floors: noise-shaped islands with rooms on them, connected by walkways.
+//!
+//! The steps, in order (each in its own file):
+//! 1. a hex-derived grid big enough for the floor (`FloorGrid::hex_quads`);
+//! 2. land, chasms, rivers and ponds from noise (`land.rs`);
+//! 3. rooms, and which is the start, locked or secret (`rooms.rs`);
+//! 4. height levels, if the biome has them (`land.rs`);
+//! 5. walkways between the rooms, doors of locked and secret rooms (`walkways.rs`);
+//! 6. the player start, then walls, rock and obstacles (`features.rs`), then reconnecting
+//!    anything they cut off (`walkways.rs`);
+//! 7. the remaining room roles, the stairs, and everything that spawns (`spawns.rs`).
 
 use bevy::prelude::*;
+use chacha20::ChaCha8Rng;
 use rand::RngExt;
 
-use crate::core::biomes::Barrier;
+use crate::core::biomes::LayoutRules;
 use crate::core::difficulty::floor_size;
+use crate::core::grid::{FloorGrid, POINT_SPACING};
 use crate::core::rng::RunRng;
 
-use super::canvas::Canvas;
+use super::api::RoomRole;
 use super::content::FloorContent;
-use super::features::{furnish, shaping};
-use super::island::{Island, IslandSpec, ZoneKind};
+use super::features::build_walls;
+use super::land::{NoiseSeed, assign_heights, shape_land};
+use super::layout::Layout;
+use super::rooms::{add_room, assign_early_roles, assign_late_roles, place_rooms};
 use super::spawns::{Populate, place_stairs, place_start, populate};
 use super::stream_label;
-use super::styles::outline;
+use super::walkways::{connect_leftovers, connect_rooms, widen};
 
-pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
+pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
     let depth = content.depth;
     let rules = &content.rules;
     let mut rng = run_rng.for_floor(depth, &stream_label("layout", attempt));
-    let size = floor_size(depth);
-    let canvas = Canvas::new(size, size);
-
-    // Outline in the biome's style, around a turned ellipse (sometimes round, sometimes long).
-    let half = size as f32 / 2.0 - 1.5;
-    let radii = Vec2::new(
-        half * rng.random_range(0.8..1.0),
-        half * rng.random_range(0.65..1.0),
+    let mut grid_rng = run_rng.for_floor(depth, &stream_label("grid", attempt));
+    let radius = floor_radius(depth);
+    let grid = FloorGrid::hex_quads(
+        depth,
+        FloorGrid::hex_rings_for_radius(radius),
+        &mut grid_rng,
     );
-    let centre = Vec2::splat((size - 1) as f32 / 2.0);
-    let angle = rng.random_range(0.0..std::f32::consts::PI);
-    let shape = outline(content.style, &canvas, centre, radii, angle, &[], &mut rng);
-    let land_points: Vec<usize> = (0..shape.land.len()).filter(|&p| shape.land[p]).collect();
-    let root_seed = land_points[rng.random_range(0..land_points.len())];
+    let levels = rng.random_range(rules.height_levels.0..=rules.height_levels.1);
+    let mut layout = Layout::new(grid, levels);
+    let seed = NoiseSeed::draw(&mut rng);
+    let keep_out = vec![false; layout.len()];
 
-    let shaping = shaping(content, &mut rng);
-    let cliff = content.barrier == Barrier::Cliff;
-    let spec = IslandSpec {
-        land: shape.land,
-        zone_count: rng.random_range(rules.zones.0..=rules.zones.1.max(rules.zones.0)) as usize,
-        barrier: content.barrier,
-        root_seed,
-        root_points: Vec::new(),
-        root_height: if cliff {
-            rng.random_range(0..=2)
-        } else {
-            rng.random_range(0..=shaping.max_height.min(1))
-        },
-        locked_rooms: usize::from(rng.random::<f32>() < rules.locked_zone_chance),
-        secret_rooms: usize::from(rng.random::<f32>() < rules.secret_zone_chance),
-        shaping,
-    };
-    let mut island = Island::build(size, size, spec, &mut rng);
+    shape_land(&mut layout, rules, radius, &keep_out, seed);
+    let wanted = room_count(rules, radius, &mut rng);
+    place_rooms(&mut layout, rules, wanted, radius, &keep_out, &mut rng);
+    ensure_a_room(&mut layout);
+    let start_room = assign_early_roles(&mut layout, rules, None, &mut rng);
+    assign_heights(&mut layout, start_room, &mut rng);
 
-    // The player starts in the root zone; the stairs wait in the zone farthest along the
-    // crossings (ties: the farthest away).
-    let start = place_start(&mut island, 0, &mut rng);
-    furnish(&mut island, content, &shape.rock, start, &mut rng);
-    let deepest = (0..island.zones.len())
-        .filter(|&z| island.zones[z].kind == ZoneKind::Main && island.zones[z].connected)
-        .filter(|&z| z != 0 || island.zones.len() == 1)
-        .max_by_key(|&z| island.zones[z].tree_depth);
-    let stairs_zones: Vec<usize> = match deepest {
-        Some(d) => (0..island.zones.len())
-            .filter(|&z| {
-                island.zones[z].kind == ZoneKind::Main
-                    && island.zones[z].connected
-                    && island.zones[z].tree_depth == island.zones[d].tree_depth
-            })
-            .collect(),
-        None => vec![0],
-    };
-    place_stairs(&mut island, &stairs_zones, start, &mut rng);
-    island.settle_liquids();
-    island.canvas.prune_unreachable();
+    connect_rooms(&mut layout, rules, &mut rng);
+    widen(
+        &mut layout,
+        rng.random_range(rules.walkway_width.0..=rules.walkway_width.1),
+    );
+    let start = place_start(&mut layout, start_room, &mut rng);
+    build_walls(&mut layout, rules, seed, &mut rng);
+    connect_leftovers(&mut layout, start, None);
+
+    assign_late_roles(&mut layout, start, &mut rng);
+    let stairs_room = layout.room_with(RoomRole::Stairs);
+    place_stairs(&mut layout, stairs_room, start, &mut rng);
+    layout.prune_unreachable();
 
     let mut spawn_rng = run_rng.for_floor(depth, &stream_label("spawns", attempt));
     let mut field_rng = run_rng.for_floor(depth, "field_stations");
     populate(
-        &mut island,
+        &mut layout,
         content,
         start,
         Populate {
-            monsters: true,
             mini_boss: true,
             field_stations: true,
         },
         &mut spawn_rng,
         &mut field_rng,
     );
-    island.canvas
+    layout
+}
+
+/// How far from the centre a floor's land may reach, in meters (from `difficulty::floor_size`).
+pub fn floor_radius(depth: u32) -> f32 {
+    floor_size(depth) as f32 * POINT_SPACING / 2.0 - POINT_SPACING
+}
+
+/// How many rooms to place: the biome's range is for the first floor's size; bigger floors get
+/// proportionally more (same number of rooms per area).
+pub fn room_count(rules: &LayoutRules, radius: f32, rng: &mut ChaCha8Rng) -> usize {
+    let wanted = rng.random_range(rules.rooms.0..=rules.rooms.1) as f32;
+    let area = (radius / floor_radius(1)).powi(2);
+    (wanted * area).round().max(1.0) as usize
+}
+
+/// If no room fit anywhere (it shouldn't happen), one small room in the middle of the floor.
+pub fn ensure_a_room(layout: &mut Layout) {
+    if !layout.rooms.is_empty() {
+        return;
+    }
+    let centre = layout.nearest(Vec2::ZERO);
+    let points: Vec<usize> = (0..layout.len())
+        .filter(|&p| layout.distance(p, centre) <= 3.0 * POINT_SPACING && !layout.outline[p])
+        .collect();
+    add_room(layout, RoomRole::Plain, centre, points);
 }

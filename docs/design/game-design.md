@@ -60,21 +60,37 @@ potion appearances.
   a point. No cell is square and the floor never looks like a warped chessboard. Points carry
   the gameplay data (height level, terrain); the four-sided cells between them carry the
   visuals. The hexagon is only the canvas: the island inside it is shaped by the generator.
-- **Height levels:** points have height levels (one level = a 1.6 m cliff). Floors are mostly
-  flat for now (each biome decides how many levels it uses); heights keep working everywhere. Walking between
-  levels needs a ramp/stairs point; otherwise a level change is a cliff that blocks movement.
-  Higher ground blocks line of sight; standing on it lets you see over lower ground.
+- **Height levels:** points have height levels (one level = a 1.6 m cliff). Floors are **flat
+  by default**; a biome can switch levels on (`height_levels`), and then every room gets a
+  level and walkways climb between rooms on ramps. Walking between levels needs a ramp/stairs
+  point; otherwise a level change is a cliff that blocks movement. Higher ground blocks line of
+  sight; standing on it lets you see over lower ground.
 - **Terrain kinds:** ground, ramp, bridge, shallow liquid (a ford, slow), deep liquid and
   void/chasm (block movement, not sight), walls/ruins/pillars (block both), secret walls, locked
   doors, stairs. Liquids look different per biome (water, magma, corrupted data…) but behave the
   same; for M1 they are pure barriers (no damage).
-- **Zones and barriers:** a floor is split into several zones (areas, rooms), separated by the
-  biome's **barrier**: rivers in forests, magma rivers in volcanoes, streams of corrupted data
-  in cyber biomes (all liquids), walls in caves, deep cliffs in mountains, chasms into the
-  abyss. Zones connect through crossings: bridges and fords over liquids, gaps in walls, ramps
-  up cliffs, bridges over chasms. One route reaches every zone, plus a few extra loops. A locked
-  room is a zone whose crossing is a locked door; a secret room, one whose crossing is a secret
-  wall.
+- **Islands, rooms and walkways:** a floor reads like a place, not a field split by barriers.
+  1. *Land from noise:* smooth noise sampled at every grid point; above the biome's threshold
+     it's ground, the rest is abyss. That gives one or more natural-looking islands. More noise
+     carves chasms, and bands and blobs of it become rivers and ponds.
+  2. *Rooms:* placed at random on the land (never overlapping), each with a role: start,
+     stairs (the farthest from the start), treasure (a dead end with chests), locked room,
+     secret room, monster lair (more monsters, the mini-boss), station room (field stations, a
+     campfire), plain rooms. Ruined rooms have broken walls around them.
+  3. *Walkways:* pathfinding (A*-style, on the point graph) connects the rooms along the
+     cheapest set of paths that reaches every room, plus a few extra loops. What a path crosses
+     decides what's built: nothing on land, a bridge over the abyss, a ford or a bridge over
+     liquid, a ramp up a level, a tunnel through rock. Bridges are one point wide.
+  4. *Locked and secret rooms* have exactly one walkway, and its door (`LockedDoor` or
+     `SecretWall`) sits in the room's wall where the walkway comes in, with wall on both sides
+     and flat ground in front. Other walkways never cross them.
+  5. Anything walkable that still can't be reached is connected or removed: no land you can see
+     but never reach, unless it's clearly decorative.
+- **Hand-made floors:** the hub, the city templates and the boss arenas are text templates
+  painted onto the grid (each grid point takes the template cell under it; ramps and bridges
+  that fall between points are repaired by the same connecting step). Cities and the hub mark
+  **building footprints** (`H`) kept free for buildings. A boss floor stamps the arena at the
+  far end and builds the approach (islands, rooms, walkways) leading to its entrances.
 - **Blender blocks:** each biome has a block set modelled in Blender as unit cubes: 5 shapes
   (one corner, edge, diagonal, inner corner, full) plus ramps, liquids, bridges and variants. For each cell
   and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the
@@ -85,19 +101,19 @@ potion appearances.
   meet the cell edges at their middles and join straight cliffs smoothly). One shared rule,
   `core::grid::cell_covered`, drives both the Blender blocks and `ground_height`. Cells next to
   bridges keep square quarters, matching the planks.
-- **Each biome has its own generation rules** (`BiomeDef::layout`): a generator *style* chosen
-  by name and implemented in code, plus parameters every style respects. Verdant Ruins build
-  rooms of crumbling walls on gentle terraces with ponds and many ruin props; Frost Caverns carve
-  winding caves with icy pools, chasms, high cliffs and few ramps; the Tower Arena is one open
-  zone ringed by the abyss. Parameters: number of zones, passage width, height levels, liquid,
-  chasm and obstacle coverage, ramp frequency, secret/locked zone chances, prop density. Hazards
-  (chasms, obstacles) grow with depth. Each biome also names its terrain style (block variants,
-  props, WFC rules), so it looks distinct too. New biomes can reuse a style with new numbers.
+- **Each biome has its own generation rules** (`BiomeDef::layout`, `LayoutRules`): one
+  generator, different numbers. Presets: `RUINS` (Verdant Ruins: grassy islands, rivers and
+  ponds, ruined rooms), `CAVERNS` (Frost Caverns: everything between rooms is rock, so rooms and
+  tunnels are cut into it; icy lakes and chasms crossed by bridges), `ARENA` (the Tower Arena:
+  one big room ringed by the abyss). Parameters: noise scale and land threshold, room count
+  and size, extra loops, walkway width, liquid, chasms, room walls, obstacles, rock, height
+  levels, secret/locked room chances, prop density. Every parameter visibly changes the floor
+  (a test checks it). Hazards (chasms, obstacles) grow with depth. Each biome also names its
+  terrain style (block variants, props, WFC rules), so it looks distinct too.
 - **Layout comes from gameplay, looks from blocks:** a seeded generator decides heights, terrain
   and spawns (and must pass the fairness check); blocks and WFC only decide how it looks.
-- Generators still paint the layout on a square raster; the last step samples it onto the
-  hex-derived grid, keeping thin walls closed and thin crossings (bridges, fords, staircases,
-  doors) open. Gameplay code only uses the point graph (neighbours, paths, nearest point).
+- Generators work directly on the point graph (neighbours, flood fill, pathfinding, distances
+  between point positions); gameplay code does the same (neighbours, paths, nearest point).
 
 ## Player and controls
 - 1 character (Wanderer). Weapons: **Sword** and basic **Staff**. Later, weapons branch into
@@ -230,6 +246,9 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
   the isometric camera can't see into secret rooms.
 - **Floor memory** (per floor, saved): explored points, opened chests/doors, found secrets,
   gathered plants.
+- **Rooms to find:** every floor is a handful of rooms joined by walkways (see "Floor shape and
+  look"): the stairs are usually in the room farthest from the start, the treasure room is a
+  dead end, the lair holds the most monsters (and the mini-boss).
 - **Secret rooms:** wall with a subtle hint; found by clicking it, the scroll, or (later) a rune.
 - **Locked rooms** (Iron Key) and **locked chests** (Gold Key) hold better loot: orbs, runes.
 - **Fairness:** a key is always reachable without passing through its own door; stairs are always
