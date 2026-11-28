@@ -79,6 +79,9 @@ pub enum Terrain {
     /// A building's wall (see `core::structures`): blocks movement and sight like `Wall`, but
     /// the terrain draws plain ground under it; the building's own wall pieces stand on it.
     BuildingWall,
+    /// Furniture inside a building (a bed, a table, a bar): blocks movement but not sight. The
+    /// terrain draws plain ground; the building draws the furniture.
+    Furniture,
 }
 
 impl Terrain {
@@ -449,6 +452,7 @@ impl FloorGrid {
                     | Terrain::LockedDoor
                     | Terrain::StairsDown
                     | Terrain::BuildingWall
+                    | Terrain::Furniture
             )
         });
         let heights = corners.map(|c| self.point(c).height);

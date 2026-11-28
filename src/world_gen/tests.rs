@@ -1089,6 +1089,10 @@ fn the_hub_has_two_houses_you_can_walk_into() {
             .filter(|&&p| grid.terrain(p) == Terrain::BuildingWall)
             .count();
         assert!(walls >= 10, "{walls} wall points");
+        for &p in &building.furniture {
+            assert_eq!(grid.terrain(p), Terrain::Furniture);
+            assert!(!grid.is_walkable(p));
+        }
     }
 }
 
@@ -1132,3 +1136,57 @@ fn city_npcs_stand_inside_their_buildings() {
     assert!(housed * 10 >= npcs * 8, "only {housed} of {npcs} NPCs are housed");
 }
 
+
+#[test]
+fn furniture_blocks_the_way_through_it() {
+    let app = content_world(false);
+    let world = app.world();
+    let mut floors = layouts_of_kind(world, 0..10, FloorKind::City);
+    floors.extend(layouts_of_kind(world, 0..3, FloorKind::Normal));
+    let (mut blocked, mut buildings, mut through, mut steps) = (0, 0, 0, 0);
+    for (layout, content) in &floors {
+        let grid = &layout.grid;
+        for building in &layout.structures {
+            buildings += 1;
+            blocked += building.furniture.len();
+            let blueprint = content
+                .structures
+                .iter()
+                .find(|b| b.def.id == building.id)
+                .unwrap();
+            let open = |p: PointId| {
+                p == building.door
+                    || Some(p) == building.npc_spot
+                    || grid.neighbors[p.index()].contains(&building.door)
+            };
+            for &(cell, letter) in &blueprint.plan.cells {
+                let blocks = blueprint.def.furniture.iter().any(|f| f.letter == letter && f.blocks);
+                if !blocks {
+                    continue;
+                }
+                let at = building.to_world(blueprint.plan.furniture_spot(cell).0);
+                for &a in &building.inside {
+                    for (b, _) in grid.steps(a) {
+                        if !building.inside.contains(&b) || open(a) || open(b) {
+                            continue;
+                        }
+                        let (pa, pb) = (grid.point(a).pos, grid.point(b).pos);
+                        let t = ((at - pa).dot(pb - pa) / (pb - pa).length_squared()).clamp(0.0, 1.0);
+                        let gap = at.distance(pa + (pb - pa) * t);
+                        steps += 1;
+                        if gap < 1.0 {
+                            through += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{blocked} furniture points in {buildings} buildings; {through} of {steps} steps through \
+         furniture"
+    );
+    assert!(blocked > buildings / 2, "{blocked} furniture points in {buildings} buildings");
+    // Only kept open where blocking would cut the room in two (rare).
+    assert!(through * 20 < steps, "{through} of {steps} steps go through furniture");
+}

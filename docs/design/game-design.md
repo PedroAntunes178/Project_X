@@ -99,6 +99,9 @@ potion appearances.
   fallen into walkable rubble, a dirt floor), 1–2 per normal or boss floor in ordinary rooms,
   sometimes with monsters or a chest inside. No roofs: while a player is inside, the walls
   facing the camera sink to a low stub and rise again when everyone has left.
+  Big furniture (beds, tables, shelves, the bar) blocks the grid points around it (`Furniture`:
+  blocks movement, not sight), so you walk around it; candles and chairs don't. The doorway and
+  the NPC's spot stay free, and no room is ever cut in two.
   The irregular grid is **fitted to the walls**: the grid points nearest each wall line move
   onto it (a meter at most, quads stay convex), so the wall points (`BuildingWall`: block
   movement and sight) make the walls exactly, and walking, sight, the map and the fog follow

@@ -42,8 +42,6 @@ const DOOR_OPEN_ANGLE: f32 = -1.7;
 const LOWERING: MotionParams = MotionParams::new(2.5, 1.0, 0.0);
 /// Floor tiles sit this far above the ground (meters), so they don't flicker with it.
 const TILE_LIFT: f32 = 0.03;
-/// Furniture next to a wall is pushed this far towards it from the middle of its module.
-const FURNITURE_TO_WALL: f32 = 0.35;
 
 pub fn build(app: &mut App) {
     app.init_resource::<BuildingSizes>().add_systems(
@@ -88,7 +86,7 @@ pub fn clear_indoor_decor(grid: &FloorGrid, layout: &FloorLayout, choices: &mut 
     let indoors: std::collections::HashSet<PointId> = layout
         .structures
         .iter()
-        .flat_map(|s| s.inside.iter().chain(&s.outline).copied())
+        .flat_map(|s| s.inside.iter().chain(&s.outline).chain(&s.furniture).copied())
         .collect();
     if indoors.is_empty() {
         return;
@@ -212,28 +210,13 @@ fn spawn_building(
 
     // Furniture, pushed against the walls it stands next to and facing into the room.
     for &(cell, letter) in &plan.cells {
-        let Some(&(_, model)) = def.furniture.iter().find(|(c, _)| *c == letter) else {
+        let Some(piece) = def.furniture.iter().find(|f| f.letter == letter) else {
             continue; // `N` and other spots without furniture
         };
-        let mut push = Vec2::ZERO;
-        if cell.x == 0 {
-            push.x -= 1.0;
-        }
-        if cell.x + 1 == plan.size.x {
-            push.x += 1.0;
-        }
-        if cell.y == 0 {
-            push.y -= 1.0;
-        }
-        if cell.y + 1 == plan.size.y {
-            push.y += 1.0;
-        }
-        let centre = plan.cell_centre(cell) + push * FURNITURE_TO_WALL;
-        // Face away from the wall behind (or towards the middle of the room).
-        let inward = if push != Vec2::ZERO { -push } else { -plan.cell_centre(cell) };
-        let turn = facing_rotation(Vec3::new(inward.x, 0.0, inward.y))
+        let (at, facing) = plan.furniture_spot(cell);
+        let turn = facing_rotation(Vec3::new(facing.x, 0.0, facing.y))
             .map_or(0.0, |q| q.to_euler(EulerRot::YXZ).0);
-        spawn(commands, model, centre, 0.0, turn, Vec3::splat(look.scale));
+        spawn(commands, piece.model, at, 0.0, turn, Vec3::splat(look.scale));
     }
 }
 

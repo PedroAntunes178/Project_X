@@ -303,6 +303,7 @@ pub fn try_build(
                 d(a).total_cmp(&d(b))
             })
     });
+    let (inside, furniture) = place_furniture(layout, blueprint, spot, inside, door_point, npc_spot);
     let placed = PlacedStructure {
         id: blueprint.def.id,
         kept: blueprint.def.kept,
@@ -314,9 +315,112 @@ pub fn try_build(
         outline,
         door: PointId(door_point as u32),
         npc_spot,
+        furniture,
     };
     layout.structures.push(placed.clone());
     Some(placed)
+}
+
+/// Makes blocking furniture block: while a walkable step inside the building (a grid edge, or
+/// a diagonal across a quad) passes through a piece's footprint, the end of that step nearest
+/// the piece becomes `Terrain::Furniture`. Players then walk around beds and tables instead of
+/// through them. Never the points next to the doorway or the NPC's spot, and never a point whose
+/// blocking would cut off part of the room (that step then stays). Returns the inside points
+/// left walkable and the furniture points.
+fn place_furniture(
+    layout: &mut Layout,
+    blueprint: &Blueprint,
+    spot: Spot,
+    mut inside: Vec<PointId>,
+    door: usize,
+    npc_spot: Option<PointId>,
+) -> (Vec<PointId>, Vec<PointId>) {
+    /// A piece's footprint plus half a body: steps closer than this to its middle (meters)
+    /// would walk through it.
+    const CLEARANCE: f32 = 1.0;
+    let plan = &blueprint.plan;
+    let mut furniture = Vec::new();
+    let mut kept_open: HashSet<PointId> = HashSet::new();
+    for &(cell, letter) in &plan.cells {
+        let blocks = blueprint
+            .def
+            .furniture
+            .iter()
+            .any(|f| f.letter == letter && f.blocks);
+        if !blocks {
+            continue;
+        }
+        let at = to_world(spot.centre, spot.angle(), plan.furniture_spot(cell).0);
+        while let Some(point) = crossing_step(layout, &inside, door, at, CLEARANCE, &kept_open) {
+            let protected = Some(point) == npc_spot
+                || point.index() == door
+                || layout.neighbors(point.index()).any(|n| n == door);
+            if protected {
+                kept_open.insert(point);
+                continue;
+            }
+            layout.set_terrain(point.index(), Terrain::Furniture);
+            let reached = layout.flood(door, |i| layout.is_walkable(i));
+            if inside.iter().all(|&p| p == point || reached[p.index()]) {
+                inside.retain(|&p| p != point);
+                furniture.push(point);
+            } else {
+                layout.set_terrain(point.index(), Terrain::Ground);
+                kept_open.insert(point);
+            }
+        }
+    }
+    (inside, furniture)
+}
+
+/// The end nearest `at` of some walkable step inside the building (between inside points or
+/// the doorway) that passes within `clearance` of `at`, skipping ends in `kept_open`.
+fn crossing_step(
+    layout: &Layout,
+    inside: &[PointId],
+    door: usize,
+    at: Vec2,
+    clearance: f32,
+    kept_open: &HashSet<PointId>,
+) -> Option<PointId> {
+    let room: HashSet<usize> = inside.iter().map(|p| p.index()).chain([door]).collect();
+    let in_room = |p: usize| room.contains(&p) && layout.is_walkable(p);
+    let mut steps: Vec<(usize, usize)> = Vec::new();
+    for &a in &room {
+        for b in layout.neighbors(a) {
+            if a < b && in_room(a) && in_room(b) {
+                steps.push((a, b));
+            }
+        }
+    }
+    for quad in &layout.grid.quads {
+        let c = quad.map(|p| p.index());
+        if c.iter().all(|&p| in_room(p)) {
+            steps.push((c[0], c[2]));
+            steps.push((c[1], c[3]));
+        }
+    }
+    steps
+        .into_iter()
+        .filter(|&(a, b)| distance_to_segment(at, layout.pos(a), layout.pos(b)) < clearance)
+        .flat_map(|(a, b)| [a, b])
+        .map(|p| PointId(p as u32))
+        .filter(|p| !kept_open.contains(p))
+        .min_by(|&a, &b| {
+            let d = |p: PointId| layout.pos(p.index()).distance(at);
+            d(a).total_cmp(&d(b)).then(a.cmp(&b))
+        })
+}
+
+/// Distance from `p` to the segment `a`–`b`.
+fn distance_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
+    let ab = b - a;
+    let t = if ab.length_squared() > 0.0 {
+        ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    p.distance(a + ab * t)
 }
 
 /// Like `try_build`, but undoes the building if afterwards something can't be reached from

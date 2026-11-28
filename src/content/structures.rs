@@ -11,7 +11,7 @@ use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::registry::RegisterContent;
 use crate::core::rigs::RigTemplate;
 use crate::core::structures::{
-    StructureDef, StructureLook, StructurePlaces, StructureRole,
+    Furnishing, StructureDef, StructureLook, StructurePlaces, StructureRole,
 };
 
 pub const HUB_HOUSE: StructureId = StructureId("hub_house");
@@ -106,23 +106,32 @@ const EVERY_NORMAL_FLOOR: StructurePlaces = StructurePlaces {
 };
 
 /// Furniture letters shared by every building (see the layouts).
-const FURNITURE: &[(char, ModelId)] = &[
-    ('b', BED),
-    ('t', TABLE),
-    ('c', CHAIR),
-    ('B', BOOKCASE),
-    ('r', BARREL),
-    ('k', KEG),
-    ('s', CRATES),
-    ('l', CANDLE),
-    ('a', BAR),
+const FURNITURE: &[Furnishing] = &[
+    furnishing('b', BED, true),
+    furnishing('t', TABLE, true),
+    furnishing('c', CHAIR, false),
+    furnishing('B', BOOKCASE, true),
+    furnishing('r', BARREL, true),
+    furnishing('k', KEG, true),
+    furnishing('s', CRATES, true),
+    furnishing('l', CANDLE, false),
+    furnishing('a', BAR, true),
 ];
-const RUINED_FURNITURE: &[(char, ModelId)] = &[
-    ('t', BROKEN_TABLE),
-    ('r', BARREL),
-    ('o', BOX),
-    ('l', MELTED_CANDLE),
+const RUINED_FURNITURE: &[Furnishing] = &[
+    furnishing('t', BROKEN_TABLE, true),
+    furnishing('r', BARREL, true),
+    furnishing('o', BOX, true),
+    furnishing('l', MELTED_CANDLE, false),
 ];
+
+/// Candles and chairs don't block: you can step past them.
+const fn furnishing(letter: char, model: ModelId, blocks: bool) -> Furnishing {
+    Furnishing {
+        letter,
+        model,
+        blocks,
+    }
+}
 
 pub fn register(app: &mut App) {
     app.register_content(StructureDef {

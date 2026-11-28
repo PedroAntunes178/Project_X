@@ -28,7 +28,8 @@
 //! | `x` | border | a gap in the wall (walkable rubble; ruins) |
 //! | `.` | inside | empty floor |
 //! | `N` | inside | where the building's NPC stands (see `StructureRole::npc`) |
-//! | other letters | inside | furniture, looked up in `StructureDef::furniture` |
+//! | other letters | inside | furniture, looked up in `StructureDef::furniture` (it blocks the
+//! grid point under it unless `Furnishing::blocks` is false) |
 
 use bevy::prelude::*;
 
@@ -104,6 +105,19 @@ pub struct StructureLook {
     pub rubble: Option<ModelId>,
 }
 
+/// A piece of furniture a layout letter stands for.
+#[derive(Debug, Clone, Copy)]
+pub struct Furnishing {
+    pub letter: char,
+    pub model: ModelId,
+    /// Big furniture (beds, tables, shelves) blocks the grid point under it, so you walk around
+    /// it; small things (a candle, a chair) don't.
+    pub blocks: bool,
+}
+
+/// How far furniture next to a wall is pushed towards it from the middle of its module (meters).
+const FURNITURE_TO_WALL: f32 = 0.35;
+
 /// A structure (content). See the module docs for the layout format.
 #[derive(Debug, Clone)]
 pub struct StructureDef {
@@ -117,7 +131,7 @@ pub struct StructureDef {
     pub places: StructurePlaces,
     pub look: StructureLook,
     /// Furniture by layout letter.
-    pub furniture: &'static [(char, ModelId)],
+    pub furniture: &'static [Furnishing],
 }
 
 impl Definition for StructureDef {
@@ -285,6 +299,27 @@ impl StructurePlan {
             Vec2::new(h.x, h.y),
             Vec2::new(-h.x, h.y),
         ]
+    }
+
+    /// Where furniture in `cell` stands (building space) and which way it faces: pushed
+    /// against the walls it is next to, facing away from them (or towards the middle).
+    pub fn furniture_spot(&self, cell: UVec2) -> (Vec2, Vec2) {
+        let mut push = Vec2::ZERO;
+        if cell.x == 0 {
+            push.x -= 1.0;
+        }
+        if cell.x + 1 == self.size.x {
+            push.x += 1.0;
+        }
+        if cell.y == 0 {
+            push.y -= 1.0;
+        }
+        if cell.y + 1 == self.size.y {
+            push.y += 1.0;
+        }
+        let centre = self.cell_centre(cell);
+        let facing = if push != Vec2::ZERO { -push } else { -centre };
+        (centre + push * FURNITURE_TO_WALL, facing)
     }
 
     pub fn door(&self) -> WallSlot {

@@ -95,7 +95,7 @@ pub struct PlacedStructure {
     pub angle: f32,
     /// Its outline as built: an abandoned building's walls may have broken down into gaps.
     pub walls: Vec<WallSlot>,
-    /// Walkable points inside the walls.
+    /// Walkable points inside the walls (furniture points are in `furniture`).
     pub inside: Vec<PointId>,
     /// Points on the wall lines (walls, the doorway, gaps).
     pub outline: Vec<PointId>,
@@ -103,6 +103,8 @@ pub struct PlacedStructure {
     pub door: PointId,
     /// Where the building's NPC stands (`N` in the layout), if it has one.
     pub npc_spot: Option<PointId>,
+    /// Points under blocking furniture (`Terrain::Furniture`).
+    pub furniture: Vec<PointId>,
 }
 
 impl PlacedStructure {
