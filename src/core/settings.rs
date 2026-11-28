@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     pub keys: Keybindings,
     /// Clicking the ground with this button walks there (Left or Right for left-handed players).
+    /// The other button selects (see [`Settings::select_button`]).
     pub move_button: MouseButton,
     /// Volume sliders. `#[serde(default)]`: settings files saved before audio existed still load.
     #[serde(default)]
@@ -54,6 +55,16 @@ impl AudioSettings {
     }
 }
 
+impl Settings {
+    /// The mouse button that selects: whichever of left and right doesn't move.
+    pub fn select_button(&self) -> MouseButton {
+        match self.move_button {
+            MouseButton::Right => MouseButton::Left,
+            _ => MouseButton::Right,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -77,6 +88,8 @@ pub struct Keybindings {
     pub throw: KeyCode,
     /// Potion/food quick slots.
     pub quick_slots: [KeyCode; 4],
+    /// Interact with the selection, or with the nearest thing in reach.
+    pub interact: KeyCode,
     pub map: KeyCode,
     /// Inventory / character window.
     pub inventory: KeyCode,
@@ -99,11 +112,54 @@ impl Default for Keybindings {
                 KeyCode::Digit3,
                 KeyCode::Digit4,
             ],
-            map: KeyCode::Space,
+            interact: KeyCode::Space,
+            map: KeyCode::KeyM,
             inventory: KeyCode::KeyI,
             pause: KeyCode::Escape,
             bug_report: KeyCode::F9,
         }
+    }
+}
+
+/// Keys an old settings file's map is moved to when its key is now taken by Interact: M first,
+/// then a few others in case the player had already bound M to something else.
+const MAP_FALLBACK_KEYS: [KeyCode; 4] = [KeyCode::KeyM, KeyCode::KeyN, KeyCode::KeyB, KeyCode::Tab];
+
+impl Keybindings {
+    /// Every bound key (quick slots included), to look for clashes.
+    pub fn all_keys(&self) -> Vec<KeyCode> {
+        let mut keys = vec![
+            self.weapon_spell_1,
+            self.weapon_spell_2,
+            self.armor_spell_1,
+            self.armor_spell_2,
+            self.throw,
+            self.interact,
+            self.map,
+            self.inventory,
+            self.pause,
+            self.bug_report,
+        ];
+        keys.extend(self.quick_slots);
+        keys
+    }
+
+    /// Fixes bindings from a settings file older than the Interact key (task 26).
+    ///
+    /// Before Interact existed the map was on Space. Such a file has no `interact` entry, so it
+    /// gets the default (Space) and the map and Interact share a key. The map moves to M (or the
+    /// first free key of [`MAP_FALLBACK_KEYS`]). Returns the map's new key when it moved, so the
+    /// game can tell the player once (the fixed bindings are saved, so it never happens again).
+    pub fn upgrade_old_bindings(&mut self) -> Option<KeyCode> {
+        if self.map != self.interact {
+            return None;
+        }
+        let taken = self.all_keys();
+        let free = MAP_FALLBACK_KEYS
+            .into_iter()
+            .find(|key| !taken.contains(key))?;
+        self.map = free;
+        Some(free)
     }
 }
 
@@ -117,8 +173,28 @@ mod tests {
         let old = "(keys: (weapon_spell_1: KeyQ, map: Space), move_button: Right)";
         let settings: Settings = ron::from_str(old).unwrap();
         assert_eq!(settings.move_button, MouseButton::Right);
+        assert_eq!(settings.select_button(), MouseButton::Left);
         assert_eq!(settings.keys.map, KeyCode::Space);
         assert_eq!(settings.keys.inventory, KeyCode::KeyI);
         assert_eq!(settings.keys.bug_report, KeyCode::F9);
+        // Older than Interact: Space is now Interact, so the map moves to M.
+        assert_eq!(settings.keys.interact, KeyCode::Space);
+        let mut keys = settings.keys.clone();
+        assert_eq!(keys.upgrade_old_bindings(), Some(KeyCode::KeyM));
+        assert_eq!(keys.map, KeyCode::KeyM);
+        assert_eq!(keys.upgrade_old_bindings(), None, "only once");
+    }
+
+    #[test]
+    fn the_map_avoids_keys_already_taken() {
+        // An old file with the map on Space and the inventory moved to M.
+        let old = "(keys: (map: Space, inventory: KeyM))";
+        let mut settings: Settings = ron::from_str(old).unwrap();
+        assert_eq!(settings.keys.upgrade_old_bindings(), Some(KeyCode::KeyN));
+        // Files with Interact already in them are left alone.
+        let mut current = Settings::default();
+        assert_eq!(current.keys.upgrade_old_bindings(), None);
+        assert_eq!(current.keys.map, KeyCode::KeyM);
+        assert_eq!(current.select_button(), MouseButton::Right);
     }
 }

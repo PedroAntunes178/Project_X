@@ -7,6 +7,7 @@
 //! | `toasts.rs` | short messages: level-ups, items gained, potions identified, "you can't use that" |
 //! | `pause.rs` | Esc, the pause menu and its settings / leaderboard windows |
 //! | `blur.rs` + `pause_blur.wgsl` | the blur behind the pause menu (a post-process shader) |
+//! | `selection.rs` | the ring under what each player selected, and the "Space: attack" hint |
 //! | `inventory.rs` | the inventory / character window (I) |
 //! | `settings.rs` | settings content: move button, key rebinding, volume sliders |
 //! | `leaderboard.rs` | the leaderboard table |
@@ -34,6 +35,7 @@ mod leaderboard;
 mod menu;
 mod names;
 mod pause;
+mod selection;
 mod settings;
 pub mod theme;
 mod toasts;
@@ -46,6 +48,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 
 use crate::bug_report::api::BugReportSystems;
+use crate::core::settings::Settings;
 use crate::core::states::{AppState, PauseState};
 use crate::inventory::api::InventorySystems;
 
@@ -66,10 +69,12 @@ impl Plugin for UiPlugin {
         crate::runes::api::register(app);
 
         blur::add_blur(app);
+        selection::add_selection_gizmos(app);
 
         app.add_message::<widgets::ButtonActivated>()
             .init_resource::<widgets::NavMemory>()
             .init_resource::<settings::Rebinding>()
+            .init_resource::<settings::ControlsNotice>()
             .init_resource::<menu::MenuScreen>()
             .init_resource::<pause::WindowStack>()
             .add_observer(widgets::on_activate);
@@ -83,6 +88,8 @@ impl Plugin for UiPlugin {
                 widgets::scroll_with_wheel,
                 widgets::click_sounds,
                 settings::handle_settings_actions,
+                // Old settings files (map on Space) are fixed as soon as they are loaded.
+                settings::upgrade_old_settings.run_if(resource_changed::<Settings>),
                 settings::refresh_settings_panels,
                 settings::cancel_rebind_without_panel,
                 pause::window_sounds,
@@ -136,6 +143,7 @@ impl Plugin for UiPlugin {
                 hud::spawn_hud,
                 toasts::spawn_toast_column,
                 hover::spawn_hover_label,
+                selection::spawn_selection_hint,
             ),
         )
         .add_systems(OnEnter(PauseState::Paused), pause::spawn_pause_menu)
@@ -158,6 +166,10 @@ impl Plugin for UiPlugin {
                 toasts::expire_toasts,
                 // The mouse ray cast needs meshes (headless tests and demos may have none).
                 hover::update_hover_label.run_if(resource_exists::<Assets<Mesh>>),
+                // Gizmos exist only with `DefaultPlugins` (not in headless tests).
+                selection::draw_selection_markers
+                    .run_if(resource_exists::<selection::SelectionGizmosReady>),
+                selection::update_selection_hint,
                 inventory::toggle_inventory,
                 inventory::refresh_inventory_windows,
                 inventory::handle_inventory_actions,

@@ -24,6 +24,7 @@ pub enum KeyAction {
     ArmorSpell2,
     Throw,
     QuickSlot(usize),
+    Interact,
     Map,
     Inventory,
     Pause,
@@ -31,7 +32,7 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
-    pub const ALL: [KeyAction; 13] = [
+    pub const ALL: [KeyAction; 14] = [
         KeyAction::WeaponSpell1,
         KeyAction::WeaponSpell2,
         KeyAction::ArmorSpell1,
@@ -41,6 +42,7 @@ impl KeyAction {
         KeyAction::QuickSlot(1),
         KeyAction::QuickSlot(2),
         KeyAction::QuickSlot(3),
+        KeyAction::Interact,
         KeyAction::Map,
         KeyAction::Inventory,
         KeyAction::Pause,
@@ -55,6 +57,7 @@ impl KeyAction {
             KeyAction::ArmorSpell2 => "Armor spell 2".into(),
             KeyAction::Throw => "Throw".into(),
             KeyAction::QuickSlot(i) => format!("Quick slot {}", i + 1),
+            KeyAction::Interact => "Interact".into(),
             KeyAction::Map => "Map".into(),
             KeyAction::Inventory => "Inventory".into(),
             KeyAction::Pause => "Pause / close".into(),
@@ -71,6 +74,7 @@ impl KeyAction {
             KeyAction::ArmorSpell2 => keys.armor_spell_2,
             KeyAction::Throw => keys.throw,
             KeyAction::QuickSlot(i) => keys.quick_slots[i.min(3)],
+            KeyAction::Interact => keys.interact,
             KeyAction::Map => keys.map,
             KeyAction::Inventory => keys.inventory,
             KeyAction::Pause => keys.pause,
@@ -86,6 +90,7 @@ impl KeyAction {
             KeyAction::ArmorSpell2 => &mut keys.armor_spell_2,
             KeyAction::Throw => &mut keys.throw,
             KeyAction::QuickSlot(i) => &mut keys.quick_slots[i.min(3)],
+            KeyAction::Interact => &mut keys.interact,
             KeyAction::Map => &mut keys.map,
             KeyAction::Inventory => &mut keys.inventory,
             KeyAction::Pause => &mut keys.pause,
@@ -263,6 +268,15 @@ fn spawn_settings_content(
                         small.width(120.0),
                     ));
                 });
+                // The other button selects; it follows the move button, so it's just a note.
+                let select_name = match settings.select_button() {
+                    MouseButton::Right => "Right click",
+                    _ => "Left click",
+                };
+                right.spawn(theme::small(format!(
+                    "{select_name} selects; {} interacts with the selection.",
+                    key_name(settings.keys.interact)
+                )));
 
                 right.spawn(theme::heading("Volume"));
                 for channel in VolumeChannel::ALL {
@@ -368,6 +382,31 @@ pub fn capture_rebind(
     keys.clear();
 }
 
+/// A one-time notice for the player about their controls, shown as a toast once a run starts
+/// (settings load in the main menu, where there are no toasts).
+#[derive(Resource, Debug, Default)]
+pub struct ControlsNotice(pub Option<String>);
+
+/// Settings files from before the Interact key had the map on Space, which is now Interact:
+/// moves the map to M (see `Keybindings::upgrade_old_bindings`) and tells the player once.
+///
+/// Runs whenever `Settings` change (a profile was loaded). Fixing them changes `Settings` again,
+/// so `persistence` saves the fixed file and the notice never shows twice.
+pub fn upgrade_old_settings(mut settings: ResMut<Settings>, mut notice: ResMut<ControlsNotice>) {
+    // Only take the settings mutably when something must change: `bypass_change_detection`
+    // reads without marking them changed (which would make `persistence` save for nothing).
+    let mut keys = settings.bypass_change_detection().keys.clone();
+    let Some(map_key) = keys.upgrade_old_bindings() else {
+        return;
+    };
+    settings.keys = keys;
+    notice.0 = Some(format!(
+        "The map moved to {}: {} now interacts",
+        key_name(map_key),
+        key_name(settings.keys.interact)
+    ));
+}
+
 /// Leaving a screen with a pending rebind cancels it.
 pub fn cancel_rebind_without_panel(
     panels: Query<(), With<SettingsPanel>>,
@@ -390,9 +429,13 @@ mod tests {
         assert_eq!(keys.inventory, KeyCode::KeyQ);
         assert_eq!(keys.weapon_spell_1, KeyCode::KeyI);
         // A free key: nothing else changes.
-        rebind(&mut keys, KeyAction::Map, KeyCode::KeyM);
-        assert_eq!(keys.map, KeyCode::KeyM);
+        rebind(&mut keys, KeyAction::Map, KeyCode::KeyN);
+        assert_eq!(keys.map, KeyCode::KeyN);
         assert_eq!(keys.inventory, KeyCode::KeyQ);
+        // Interact onto the map's key: they swap.
+        rebind(&mut keys, KeyAction::Interact, KeyCode::KeyN);
+        assert_eq!(keys.interact, KeyCode::KeyN);
+        assert_eq!(keys.map, KeyCode::Space);
     }
 
     #[test]

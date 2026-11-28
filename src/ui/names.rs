@@ -165,7 +165,7 @@ pub(super) fn slot_name(slot: EquipSlot) -> &'static str {
 }
 
 /// A short readable key name: `KeyQ` → "Q", `Digit1` → "1", `Escape` → "Esc".
-pub(super) fn key_name(key: KeyCode) -> String {
+pub fn key_name(key: KeyCode) -> String {
     let debug = format!("{key:?}");
     match key {
         KeyCode::Escape => "Esc".into(),

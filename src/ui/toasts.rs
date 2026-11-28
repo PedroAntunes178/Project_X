@@ -25,6 +25,7 @@ use crate::progression::api::SkillLeveledUp;
 use crate::runes::api::{ReadMishap, RuneRead, RunesRefused};
 
 use super::names::{item_display_name, refusal_text, skill_name};
+use super::settings::ControlsNotice;
 use super::theme;
 use super::widgets::ui_sound;
 
@@ -87,7 +88,11 @@ pub fn spawn_toasts(
     mut interrupted: MessageReader<ChannelInterrupted>,
     // A tuple of readers counts as one system parameter (Bevy allows at most 16 per system).
     (mut keys_needed, mut runes_read, mut runes_refused, mut pickups_refused, mut out_of_reach): MoreReaders,
-    (abilities, names): (Res<Registry<AbilityDef>>, Query<&Name>),
+    (abilities, names, mut notice): (
+        Res<Registry<AbilityDef>>,
+        Query<&Name>,
+        ResMut<ControlsNotice>,
+    ),
     players: Query<(), With<Player>>,
     columns: Query<Entity, With<ToastColumn>>,
     toasts: Query<Entity, With<Toast>>,
@@ -106,6 +111,11 @@ pub fn spawn_toasts(
     // The audio module already plays a sound for level-ups, items gained, identified potions
     // and refusals (it listens to the same messages). Only toasts it has no sound for chime.
     let mut chime = false;
+    // A one-time note about the controls (old settings file upgraded), once there are toasts.
+    if notice.0.is_some() && !columns.is_empty() {
+        chime = true;
+        new.extend(notice.0.take().map(|text| (text, theme::GOLD)));
+    }
     for level_up in level_ups.read().filter(|m| players.contains(m.entity)) {
         new.push((
             format!(

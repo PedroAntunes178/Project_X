@@ -277,7 +277,29 @@ fn rebinding_takes_the_next_key() {
     activate(&mut app, UiAction::Rebind(KeyAction::Map));
     assert_eq!(app.world().resource::<Rebinding>().0, Some(KeyAction::Map));
 
-    press(&mut app, KeyCode::KeyM);
-    assert_eq!(app.world().resource::<Settings>().keys.map, KeyCode::KeyM);
+    press(&mut app, KeyCode::KeyN);
+    assert_eq!(app.world().resource::<Settings>().keys.map, KeyCode::KeyN);
     assert_eq!(app.world().resource::<Rebinding>().0, None);
+}
+
+/// Task 26: a settings file from before the Interact key (map on Space) gets the map moved to M,
+/// and the player is told once, with a toast when the run starts.
+#[test]
+fn old_settings_with_the_map_on_space_move_it_to_m_once() {
+    let mut app = app_in(AppState::MainMenu);
+    let old: Settings = ron::from_str("(keys: (map: Space))").unwrap();
+    app.world_mut().insert_resource(old);
+    app.update();
+    let keys = &app.world().resource::<Settings>().keys;
+    assert_eq!(keys.map, KeyCode::KeyM);
+    assert_eq!(keys.interact, KeyCode::Space);
+
+    app.world_mut()
+        .resource_mut::<NextState<AppState>>()
+        .set(AppState::InRun);
+    settle(&mut app);
+    assert_eq!(count::<Toast>(&mut app), 1);
+    // Only once.
+    settle(&mut app);
+    assert_eq!(count::<Toast>(&mut app), 1);
 }
