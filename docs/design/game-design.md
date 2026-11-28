@@ -135,7 +135,24 @@ potion appearances.
   between point positions); gameplay code does the same (neighbours, paths, nearest point).
 
 ## Player and controls
-- 1 character (Wanderer). Weapons: **Sword** and basic **Staff**. Later, weapons branch into
+- 4 characters, chosen on the character select screen (each card shows the turning model, race,
+  starting stats, talent and a short description): the **Wanderer** (Human), the **Avian
+  Swordsman** (Avian), the **Tiefling** (Tiefling) and the **Orc Raider** (Orc).
+- **Races differ in shape, not in power.** Each race (`RaceDef`) has its own **starting stats**
+  (all total 50) and an **inherent talent**: one or more stats gain XP faster, +30% in all.
+  Stats grow to 999, so the starting points fade over a run and the talents keep each race's
+  character. First numbers, to tune after playing:
+
+  | Race (character) | Str | Tou | Agi | Dex | Mag | Talent (XP gain) | Feel |
+  |---|---|---|---|---|---|---|---|
+  | Human (Wanderer) | 10 | 10 | 10 | 10 | 10 | every stat ×1.06 | the all-rounder |
+  | Avian (Avian Swordsman) | 8 | 6 | 16 | 12 | 8 | Agility, Dexterity ×1.15 | fast and precise, fragile |
+  | Tiefling | 8 | 8 | 10 | 8 | 16 | Magic, Dexterity ×1.15 | the natural caster, good with thrown potions |
+  | Orc (Orc Raider) | 16 | 14 | 6 | 7 | 7 | Strength, Toughness ×1.15 | hits hard, takes hits, slow |
+
+  Every character starts with the greeter's kit. The run save and the leaderboard remember who
+  was played.
+- Weapons: **Sword** and basic **Staff**. Later, weapons branch into
   trees (Staff → Fire / Frost / Arcane Staff...); Bow later too.
 - **Click-to-move** with the move button chosen in settings (left or right):
   click ground = walk there (A* path), click enemy = approach and auto-attack,
@@ -357,17 +374,22 @@ flickering light in the palette's light colour. **Doors** are terrain, not model
 Opening a door turns it into an `OpenDoor`, and floor memory brings it back as one, so an opened
 door still looks open when you return. The ore node and the tree are modelled as decoration
 (not gatherables) and not placed on floors yet.
-**Humanoids are skinned** (KayKit's `Rig_Medium` skeleton), always: the Wanderer, the NPCs, the
+**Humanoids are skinned** (KayKit's `Rig_Medium` skeleton), always: the four playable characters
+(Wanderer, Avian Swordsman, Tiefling, Orc Raider), the NPCs, the
 skeleton, the golem, the Rat King and the Stone Warden. Everything else (rats, slimes, floating
 things, props) is built from **rigid parts** named after a rig template. See `rigs.md`.
 
-**Armor and races.** Characters have a **race** (body type). Armor is universal in gameplay
-(any race can wear any armor), but each armor has one *look* per race, since body shapes differ.
-A look is a set of **overlay pieces** named after the race's rig parts (a chestplate named
+**Armor and body types.** Characters have a **race**, and each race has a **body type**. Armor is
+universal in gameplay (any race can wear any armor), but each armor has one *look* per body
+type, since body shapes differ. Today all four races share the `medium` body (KayKit
+`Rig_Medium`, all about the same size), so one look fits everyone; a race with a different
+shape gets its own body type. Playable characters start **without armor** (the converted KayKit
+models keep clothes and body parts such as horns, tails and crests, and lose helmets, plates and
+packs). A look is a set of **overlay pieces** named after the body's rig parts (a chestplate named
 `Body`, pauldrons `ArmLeft`/`ArmRight`, a helmet `Head`) that are attached to those parts when
 worn (on a skinned body, to the bone that moves that part: `Body` is the `spine`), so they
 animate with the body for free. Backpacks hang on a `BackSocket`, weapons sit in
-`HandRightSocket`. Armor without a look for a race yet still works, it just isn't shown.
+`HandRightSocket`. Armor without a look for a body type yet still works, it just isn't shown.
 Variety comes cheaply from tints per tier, and a faint glow per inscribed ability.
 A few **special racial items** can only be worn by one race (`Requirement::Race`); normal
 armor never has that restriction.
