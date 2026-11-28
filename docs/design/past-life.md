@@ -31,11 +31,37 @@ struct PastLife {
 }
 ```
 
+## How it works in the game
+- **Drop chance.** `chests/open.rs` passes the active profile's `PastLife::depth_reached` to
+  the loot roll (`difficulty::past_knowledge_orb_chance`): 30% on that floor, 15% two floors
+  away, 5% ten floors away. No profile, no past life, or a pool already used up ⇒ no orbs.
+- **Using an orb.** `effects` refuses the orb (and keeps it: "Your past life has nothing more to
+  teach you") when there is nothing left to recall. Otherwise it is used up and `effects` writes
+  `RecallPastLifeRequested`. `progression` (`past_life.rs`) picks a skill or stat with XP left,
+  weighted by the past life's original total, rolls 15–25% of that total (capped at what is
+  left) and writes `SkillXpGained` / `StatXpGained` (no diminishing returns; a race talent
+  still applies to stat XP) plus the fact `PastLifeRecalled`.
+- **Randomness.** `RunRng::fork("past_life_orb_<XP left in the pool>")`: the label changes with
+  every orb, so the same seed and the same pool always give the same result (also after
+  "Continue"), with no counter to save.
+- **The pool.** `persistence` reads `PastLifeRecalled`, takes the amount out of
+  `PastLife::remaining` / `stat_remaining` and writes `past_life.ron` at once (in the same fixed
+  tick, so the next orb sees the smaller pool). Quitting or starting a new run doesn't refill it;
+  only the next death (or victory) replaces the whole record.
+- **Toast.** The UI shows "You remember your past life… +45 Foraging XP" for `PastLifeRecalled`.
+- **Co-op (later).** Each orb should use the profile of the player who used it: the drop chance
+  that of the player opening the chest, the refusal check, the draw and the pool that of the
+  user. Local co-op shares one profile for now, so everything uses the active profile. When
+  players get their own profiles, `PastLifeRecalled::entity` already says whose pool to shrink.
+
 ## Where it is built
 | Piece | When | Module |
 |---|---|---|
 | Orb item definition | Phase 0 (done) | `content/items.rs` |
-| `PastLife` type, save on `RunEnded`, load per profile | Phase 1, task 11 | `persistence/` |
-| Orb in chest loot, drop chance by distance to past death depth | Phase 2 | `chests/` + `difficulty.rs` |
-| Using an orb: pick skill/stat, roll %, draw from pool, write `SkillXpGained`/`StatXpGained` | Phase 2 | `progression/` + `effects/` |
-| Toast: "You remember your past life… +X Foraging XP" | Phase 2 | `ui/` |
+| `PastLife` type, save on `RunEnded`, load per profile | Phase 1, task 11 (done) | `persistence/` |
+| Orb in chest loot, drop chance by distance to past death depth | Phase 2, task 32 (done) | `chests/open.rs` + `difficulty.rs` |
+| Refuse (keep) the orb when there is nothing left to recall | Phase 2, task 32 (done) | `effects/` |
+| Using an orb: pick skill/stat, roll %, draw from pool, write `SkillXpGained`/`StatXpGained` | Phase 2, task 32 (done) | `progression/past_life.rs` |
+| Shrink the pool and save `past_life.ron` on every orb | Phase 2, task 32 (done) | `persistence/` |
+| Toast: "You remember your past life… +X Foraging XP" | Phase 2, task 32 (done) | `ui/toasts.rs` |
+| Per-player profiles in co-op | Later (with co-op profiles) | `persistence/`, `progression/`, `chests/` |

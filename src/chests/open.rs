@@ -26,6 +26,7 @@ use crate::core::grid::{FloorGrid, PointId, Terrain};
 use crate::core::items::{Inventory, ItemDef, KeyKind};
 use crate::core::messages::{GoldGained, InteractIntent, ItemGained};
 use crate::core::models::ModelDef;
+use crate::core::profiles::Profiles;
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, RunState};
@@ -105,6 +106,21 @@ pub struct LootSources<'w> {
     abilities: Res<'w, Registry<AbilityDef>>,
     models: Res<'w, Registry<ModelDef>>,
     run_rng: Option<Res<'w, RunRng>>,
+    /// For the Past Knowledge Orb chance (`Option`: tests and demos may have no profiles).
+    profiles: Option<Res<'w, Profiles>>,
+}
+
+/// The depth where the active profile's past life ended, for the Past Knowledge Orb chance
+/// (`difficulty::past_knowledge_orb_chance`). `None`, so chests never hold orbs, when there is
+/// no profile or no past life yet, and also once its pool is used up (an orb would be useless).
+///
+/// Co-op (later): it should be the profile of the player opening the chest. Local co-op shares
+/// one profile for now.
+pub fn past_death_depth(profiles: Option<&Profiles>) -> Option<u32> {
+    profiles
+        .and_then(Profiles::active_past_life)
+        .filter(|life| !life.is_exhausted())
+        .map(|life| life.depth_reached)
 }
 
 /// `InteractIntent` on a closed chest within reach: a locked chest takes a Gold Key (or says
@@ -170,8 +186,7 @@ pub fn open_chests(
                     depth: chest.depth,
                     items: &sources.items,
                     abilities: &sources.abilities,
-                    // Phase 2: the active profile's past life death depth (`PastLife`).
-                    past_death_depth: None,
+                    past_death_depth: past_death_depth(sources.profiles.as_deref()),
                 };
                 roll_loot(table, &ctx, &mut rng)
             }

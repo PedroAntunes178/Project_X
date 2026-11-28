@@ -93,6 +93,8 @@ pub enum UseRefusal {
     Busy,
     /// Returning Feather: no city to go to, or on a boss floor.
     CantReturn(ReturnBlocked),
+    /// Past Knowledge Orb: no past life, or its XP pool is used up. The orb is kept.
+    NothingToRecall,
 }
 
 /// An intent was refused. The UI can show a short message ("You can't use that here").

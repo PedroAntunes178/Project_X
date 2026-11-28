@@ -158,7 +158,7 @@ pub const ORB_CHANCE_AT_DEATH_DEPTH: f32 = 0.3;
 /// How quickly the orb chance falls off with every floor between the chest and that depth.
 pub const ORB_FALLOFF_PER_FLOOR: f32 = 0.5;
 
-/// **Phase 2 hook.** The chance (0..1) that a chest able to hold an orb (`LootTableDef::orb`)
+/// The chance (0..1) that a chest able to hold an orb (`LootTableDef::orb`)
 /// holds a Past Knowledge Orb, given the depth where the past life died (see
 /// `docs/design/past-life.md`):
 ///
@@ -167,8 +167,7 @@ pub const ORB_FALLOFF_PER_FLOOR: f32 = 0.5;
 /// - every floor away from it (above or below) makes it rarer: 15% two floors away, 5% ten
 ///   floors away. So orbs are rare on early floors and reward going back down.
 ///
-/// Rolled by the chests module. Until Phase 2 (when using an orb does something), it always
-/// passes `None`.
+/// Rolled by the chests module, with the active profile's past life.
 pub fn past_knowledge_orb_chance(depth: u32, past_death_depth: Option<u32>) -> f32 {
     let Some(death) = past_death_depth else {
         return 0.0;

@@ -152,6 +152,7 @@ pub fn refusal_text(reason: UseRefusal) -> &'static str {
         UseRefusal::CantReturn(ReturnBlocked::BossFloor) => "The feather won't fly on a boss floor",
         UseRefusal::CantReturn(ReturnBlocked::NoCity) => "No city to return to yet",
         UseRefusal::CantReturn(ReturnBlocked::AlreadyThere) => "You're already in that city",
+        UseRefusal::NothingToRecall => "Your past life has nothing more to teach you",
     }
 }
 

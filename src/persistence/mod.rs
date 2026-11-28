@@ -32,6 +32,7 @@ use bevy::prelude::*;
 
 use crate::core::settings::Settings;
 use crate::core::states::AppState;
+use crate::progression::api::ProgressionSystems;
 
 pub use api::{Profiles, SaveProblems};
 pub use files::{LoadError, SAVE_DIR_ENV, SaveDir, SaveFile, default_save_dir};
@@ -50,6 +51,7 @@ impl Plugin for PersistencePlugin {
     fn build(&self, app: &mut App) {
         api::register(app);
         crate::world_gen::api::register(app); // messages we send or read
+        crate::progression::api::register(app); // PastLifeRecalled
         // `init_resource` keeps a `SaveDir` that a test or demo inserted before.
         app.init_resource::<SaveDir>()
             .init_resource::<Settings>()
@@ -69,6 +71,11 @@ impl Plugin for PersistencePlugin {
                     // chained systems, so e.g. a restore finished this frame is visible to
                     // the floor save right after it.
                     .chain(),
+            )
+            // Orbs are used on the gameplay clock; shrink the pool in the same fixed tick.
+            .add_systems(
+                FixedUpdate,
+                systems::shrink_past_life_pool.after(ProgressionSystems),
             )
             .add_systems(PostUpdate, systems::record_run_end);
     }
@@ -347,6 +354,172 @@ mod tests {
         assert_eq!(board.entries[0].character, ORC_RAIDER);
         let life = profiles(&app).get(0).unwrap().past_life.clone().unwrap();
         assert_eq!(life.stat_xp[&Stat::Strength], total_stat_xp(16, 17, 0.0));
+    }
+
+    /// Past Knowledge Orbs, end to end: using one grants XP from the profile's past life, the
+    /// pool shrinks on disk (so quitting doesn't refill it), and once it is used up the orb is
+    /// refused and kept.
+    #[test]
+    fn orbs_draw_from_the_saved_past_life_until_it_runs_out() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        use crate::content::items::PAST_KNOWLEDGE_ORB;
+        use crate::core::items::{Inventory, InventorySlot};
+        use crate::core::rng::RunRng;
+        use crate::effects::EffectsPlugin;
+        use crate::effects::api::UseItemIntent;
+        use crate::inventory::InventoryPlugin;
+        use crate::progression::ProgressionPlugin;
+
+        const FORAGING: SkillId = SkillId("foraging");
+
+        // A headless run where every `update()` runs exactly one fixed (gameplay) step.
+        fn orb_app(dir: &TempDir) -> App {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+                .insert_resource(SaveDir(dir.0.clone()))
+                .add_plugins((CorePlugin, BaseContentPlugin, PersistencePlugin))
+                // Effects uses the orb, inventory removes it (`ItemConsumed`), progression
+                // grants the XP.
+                .add_plugins((EffectsPlugin, InventoryPlugin, ProgressionPlugin))
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                    1.0 / crate::core::GAMEPLAY_HZ,
+                )));
+            app.update();
+            app
+        }
+
+        fn orbs(app: &App, player: Entity) -> u32 {
+            app.world()
+                .get::<Inventory>(player)
+                .unwrap()
+                .count(PAST_KNOWLEDGE_ORB)
+        }
+
+        fn total_foraging_xp(app: &App, player: Entity) -> f32 {
+            let skills = app.world().get::<Skills>(player).unwrap();
+            skills
+                .progress
+                .get(&FORAGING)
+                .map_or(0.0, |p| total_skill_xp(p.level, p.xp))
+        }
+
+        fn pool(app: &App) -> f32 {
+            let life = profiles(app).get(0).unwrap().past_life.as_ref().unwrap();
+            life.remaining
+                .values()
+                .chain(life.stat_remaining.values())
+                .sum()
+        }
+
+        let dir = TempDir::new("plugin_orbs");
+        let start_pool;
+        {
+            let mut app = orb_app(&dir);
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 0,
+                    name: "Ada".into(),
+                },
+            );
+            // A past life that only trained Foraging (to level 3).
+            let mut skills = Skills::default();
+            skills
+                .progress
+                .insert(FORAGING, SkillProgress { level: 3, xp: 0.0 });
+            let life = PastLife::from_character(
+                CharacterId("wanderer"),
+                5,
+                &skills,
+                &Stats::new([10; 5]),
+                [10; 5],
+            );
+            start_pool = life.skill_xp[&FORAGING];
+            app.world_mut()
+                .resource_mut::<Profiles>()
+                .active_profile_mut()
+                .unwrap()
+                .past_life = Some(life);
+
+            app.world_mut()
+                .insert_resource(NextState::Pending(AppState::InRun));
+            app.update();
+            app.insert_resource(RunRng::new(11));
+            let player = app
+                .world_mut()
+                .spawn((
+                    Player,
+                    Stats::new([10; 5]),
+                    Inventory {
+                        slots: vec![InventorySlot::Stack {
+                            item: PAST_KNOWLEDGE_ORB,
+                            amount: 20,
+                        }],
+                    },
+                ))
+                .id();
+            app.update();
+
+            // One orb: 15–25% of the original Foraging XP, out of the pool and into the player.
+            app.world_mut().write_message(UseItemIntent {
+                user: player,
+                item: PAST_KNOWLEDGE_ORB,
+            });
+            app.update();
+            app.update();
+            assert_eq!(orbs(&app, player), 19);
+            let gained = total_foraging_xp(&app, player);
+            assert!(
+                (0.15 * start_pool - 1e-3..=0.25 * start_pool + 1e-3).contains(&gained),
+                "{gained} of {start_pool}"
+            );
+            assert!((pool(&app) - (start_pool - gained)).abs() < 1e-3);
+        }
+
+        // "Quit" and start again: the smaller pool was saved.
+        let mut app = orb_app(&dir);
+        let saved = pool(&app);
+        assert!(saved < start_pool, "{saved} of {start_pool}");
+
+        // Use orbs until the pool is empty: at most 25% each, so at least 4 in all.
+        send(&mut app, SelectProfileRequested { slot: 0 });
+        app.world_mut()
+            .insert_resource(NextState::Pending(AppState::InRun));
+        app.update();
+        app.insert_resource(RunRng::new(11));
+        let player = app
+            .world_mut()
+            .spawn((
+                Player,
+                Stats::new([10; 5]),
+                Inventory {
+                    slots: vec![InventorySlot::Stack {
+                        item: PAST_KNOWLEDGE_ORB,
+                        amount: 10,
+                    }],
+                },
+            ))
+            .id();
+        app.update();
+        for _ in 0..10 {
+            app.world_mut().write_message(UseItemIntent {
+                user: player,
+                item: PAST_KNOWLEDGE_ORB,
+            });
+            app.update();
+            app.update();
+        }
+        assert!(pool(&app) <= 0.0);
+        let used = 10 - orbs(&app, player);
+        assert!((3..10).contains(&used), "{used} orbs used");
+        assert!((total_foraging_xp(&app, player) - saved).abs() < 1e-2);
+        // The pool is empty on disk too, and the leftover orbs were kept.
+        drop(app);
+        let app = orb_app(&dir);
+        assert!(pool(&app) <= 0.0);
     }
 
     #[test]

@@ -20,6 +20,7 @@ use crate::core::skills::Skills;
 use crate::core::states::{AppState, RunState};
 use crate::core::stats::Stats;
 use crate::core::status::StatusEffects;
+use crate::progression::api::{PastLifeRecalled, take_from_pool};
 use crate::world_gen::api::TravelRequested;
 
 use super::api::{
@@ -409,6 +410,42 @@ pub(crate) fn save_on_floor_entry(
             format!("could not save run: {error}"),
         )),
     }
+}
+
+/// A Past Knowledge Orb was used: take what it gave back out of the active profile's past-life
+/// pool and save `past_life.ron` right away, so the pool can't be refilled by quitting (or by
+/// starting a new run without dying) and orbs can't be farmed.
+///
+/// Runs in `FixedUpdate` right after `ProgressionSystems`, so the next orb (even one used in
+/// the next fixed tick of the same frame) already sees the smaller pool.
+pub(crate) fn shrink_past_life_pool(
+    mut recalled: MessageReader<PastLifeRecalled>,
+    save_dir: Res<SaveDir>,
+    mut profiles: ResMut<Profiles>,
+    mut problems: ResMut<SaveProblems>,
+) {
+    if recalled.is_empty() {
+        return;
+    }
+    let Some(slot) = profiles.active else {
+        recalled.clear();
+        return;
+    };
+    let Some(life) = profiles
+        .active_profile_mut()
+        .and_then(|p| p.past_life.as_mut())
+    else {
+        recalled.clear();
+        return;
+    };
+    // Co-op (later): each recall should shrink the pool of the profile of the player who used
+    // the orb. Local co-op shares one profile for now.
+    for recall in recalled.read() {
+        take_from_pool(life, recall.what, recall.amount);
+    }
+    let dir = save_dir.path();
+    let result = profile::save_past_life(dir, slot, Some(&*life));
+    problems.check_write(&profile::slot_dir(dir, slot), result);
 }
 
 /// End of a run: leaderboard entry, profile stats, past life, and the run save is deleted.
