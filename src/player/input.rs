@@ -48,6 +48,7 @@ use crate::core::states::AppState;
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
 use super::api::{InteractionOutOfReach, QuickInteractIntent, SelectIntent, Selection};
+use super::gamepad::{Candidate, assist_target};
 use super::movement::{WalkPath, facing_direction};
 use super::reach::within_reach;
 
@@ -363,7 +364,7 @@ fn remove_click_markers(commands: &mut Commands, markers: &Query<Entity, With<Cl
 
 /// Is this faction a creature you attack (rather than talk to or open)? The same rule a click
 /// uses (see [`kind_of`]).
-fn is_creature(faction: Option<&Faction>) -> bool {
+pub(super) fn is_creature(faction: Option<&Faction>) -> bool {
     matches!(faction, Some(Faction::Hostile | Faction::Passive))
 }
 
@@ -527,7 +528,10 @@ pub(super) fn selection_keys(
     let (interacts, selects) = &mut writers;
     if keys.just_pressed(settings.keys.interact) {
         for (player, _) in &players {
-            interacts.write(QuickInteractIntent { player });
+            interacts.write(QuickInteractIntent {
+                player,
+                attack_nearest: false,
+            });
         }
     }
     let pause = settings.keys.pause;
@@ -544,7 +548,7 @@ pub(super) fn selection_keys(
 }
 
 /// Every potion can be thrown (each has a drink and a thrown effect).
-fn is_throwable(items: &Registry<ItemDef>, item: ItemId) -> bool {
+pub(super) fn is_throwable(items: &Registry<ItemDef>, item: ItemId) -> bool {
     items
         .get(item)
         .is_some_and(|def| matches!(def.kind, ItemKind::Potion(_)))
@@ -688,6 +692,8 @@ pub enum QuickAction {
     WalkAndInteract(Entity, Vec3),
     /// Interact with this thing right away: it is already in reach.
     InteractNow(Entity),
+    /// Select this monster and attack it (the controller's A with nothing selected or near).
+    SelectAndAttack(Entity),
     /// Nothing selected and nothing in reach.
     Nothing,
 }
@@ -731,6 +737,7 @@ pub(super) fn quick_interact(
     >,
     targets: Query<(&GlobalTransform, Option<&Faction>, Has<Interactable>)>,
     nearby: Query<(Entity, &GlobalTransform, &Interactable, Option<&Faction>), Without<Player>>,
+    nearby_monsters: Query<(Entity, &GlobalTransform, &Faction), (Without<Player>, Without<Dead>)>,
     mut writers: (
         MessageWriter<AttackIntent>,
         MessageWriter<MoveToIntent>,
@@ -738,7 +745,12 @@ pub(super) fn quick_interact(
     ),
 ) {
     let (attacks, moves, interacts) = &mut writers;
-    for QuickInteractIntent { player } in intents.read() {
+    for &QuickInteractIntent {
+        player,
+        attack_nearest,
+    } in intents.read()
+    {
+        let player = &player;
         let Ok((transform, selection, mut path)) = players.get_mut(*player) else {
             continue;
         };
@@ -756,8 +768,29 @@ pub(super) fn quick_interact(
                         position: at.translation(),
                         radius: interactable.radius,
                     });
-                nearest_in_reach(grid.as_deref(), transform.translation, candidates)
-                    .map_or(QuickAction::Nothing, QuickAction::InteractNow)
+                let in_reach = nearest_in_reach(grid.as_deref(), transform.translation, candidates);
+                // The controller's A: nothing to use here, so attack the nearest monster.
+                let monster = || {
+                    let monsters: Vec<Candidate> = nearby_monsters
+                        .iter()
+                        .filter(|(_, _, faction)| is_creature(Some(*faction)))
+                        .map(|(entity, at, _)| Candidate {
+                            entity,
+                            position: at.translation(),
+                            monster: true,
+                        })
+                        .collect();
+                    let facing = facing_direction(transform).xz();
+                    let facing = facing.try_normalize().unwrap_or(Vec2::Y);
+                    assist_target(transform.translation, facing, &monsters)
+                };
+                match in_reach {
+                    Some(thing) => QuickAction::InteractNow(thing),
+                    None if attack_nearest => {
+                        monster().map_or(QuickAction::Nothing, QuickAction::SelectAndAttack)
+                    }
+                    None => QuickAction::Nothing,
+                }
             }
         };
         debug!("{player} interact key: {action:?}");
@@ -785,6 +818,16 @@ pub(super) fn quick_interact(
                     target: Some(target),
                 });
                 commands.entity(*player).remove::<PendingInteraction>();
+            }
+            QuickAction::SelectAndAttack(target) => {
+                attacks.write(AttackIntent {
+                    attacker: *player,
+                    target: AttackTarget::Entity(target),
+                });
+                commands
+                    .entity(*player)
+                    .insert(Selection { target })
+                    .remove::<PendingInteraction>();
             }
             QuickAction::Nothing => {}
         }

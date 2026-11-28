@@ -1,7 +1,8 @@
 //! Isometric camera that follows the player.
 //!
 //! The camera looks down at a fixed angle (no rotation) and follows the first player smoothly.
-//! The scroll wheel zooms in and out within limits.
+//! The scroll wheel zooms in and out within limits. With a controller, the camera looks a
+//! little ahead of where the player walks ([`CameraTuning::look_ahead`]).
 //!
 //! ## Smoothing
 //! Both the follow and the zoom use `core::motion::SecondOrder`: a small spring-like equation
@@ -19,7 +20,8 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 
-use crate::core::components::Player;
+use crate::core::components::{Player, Velocity};
+use crate::core::input::{InputDevice, LastInput};
 use crate::core::messages::Teleported;
 use crate::core::motion::{MotionParams, SecondOrder};
 use crate::core::states::{AppState, PauseState};
@@ -72,6 +74,10 @@ pub struct CameraTuning {
     pub zoom_per_notch: f32,
     /// The camera looks at this point above the player's feet (meters).
     pub look_height: f32,
+    /// While playing with a controller, the camera looks this far (meters) ahead of the player
+    /// in the direction they walk, so you see more of where you're going. The mouse already
+    /// points where you go, so it gets no look-ahead.
+    pub look_ahead: f32,
 }
 
 impl Default for CameraTuning {
@@ -87,6 +93,7 @@ impl Default for CameraTuning {
             max_distance: 60.0,
             zoom_per_notch: 0.12,
             look_height: 1.0,
+            look_ahead: 2.0,
         }
     }
 }
@@ -205,13 +212,25 @@ fn zoom_with_scroll_wheel(
     }
 }
 
+/// The look-ahead offset for a player walking at `velocity` (meters per second): up to
+/// `distance` meters in the walking direction, growing with speed up to 4 m/s.
+pub fn look_ahead(velocity: Vec3, distance: f32) -> Vec3 {
+    let ground = Vec3::new(velocity.x, 0.0, velocity.z);
+    let speed = ground.length();
+    if !speed.is_finite() || speed < 0.1 {
+        return Vec3::ZERO;
+    }
+    ground / speed * distance * (speed / 4.0).min(1.0)
+}
+
 /// Moves the camera after the (first) player, smoothly.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn follow_player(
     time: Res<Time>,
     tuning: Res<CameraTuning>,
+    last_input: Option<Res<LastInput>>,
     mut teleports: MessageReader<Teleported>,
-    players: Query<(Entity, &Transform), (With<Player>, Without<CameraRig>)>,
+    players: Query<(Entity, &Transform, Option<&Velocity>), (With<Player>, Without<CameraRig>)>,
     mut cameras: Query<(&mut Transform, &mut CameraRig, &mut Projection)>,
 ) {
     // `Time` in `Update` is virtual time: it stops while the game is paused or frozen, and so
@@ -219,15 +238,20 @@ fn follow_player(
     let dt = time.delta_secs();
     let teleported: Vec<Entity> = teleports.read().map(|t| t.entity).collect();
     // "First" player = lowest entity id, so it doesn't change from frame to frame.
-    let followed = players.iter().min_by_key(|(entity, _)| *entity);
+    let followed = players.iter().min_by_key(|(entity, ..)| *entity);
+    let pad = last_input.is_some_and(|last| last.device == InputDevice::Gamepad);
 
     for (mut transform, mut rig, mut projection) in &mut cameras {
         // Someone tweaked the tuning (e.g. in an inspector): apply the new f, ζ, r.
         if tuning.is_changed() && !tuning.is_added() {
             rig.retune(&tuning);
         }
-        if let Some((player, player_transform)) = followed {
-            let target = player_transform.translation + Vec3::Y * tuning.look_height;
+        if let Some((player, player_transform, velocity)) = followed {
+            let ahead = match velocity {
+                Some(velocity) if pad => look_ahead(velocity.0, tuning.look_ahead),
+                _ => Vec3::ZERO,
+            };
+            let target = player_transform.translation + Vec3::Y * tuning.look_height + ahead;
             if rig.following != Some(player) || teleported.contains(&player) {
                 rig.focus.reset(target);
                 rig.following = Some(player);
@@ -262,6 +286,16 @@ mod tests {
         // Looking along the camera's forward from the eye passes through the focus.
         let forward = tuning.rotation() * Vec3::NEG_Z;
         assert!((eye + forward * 20.0).distance(focus) < 1e-3);
+    }
+
+    #[test]
+    fn the_camera_looks_ahead_where_you_walk() {
+        assert_eq!(look_ahead(Vec3::ZERO, 2.0), Vec3::ZERO);
+        assert_eq!(look_ahead(Vec3::NAN, 2.0), Vec3::ZERO);
+        let fast = look_ahead(Vec3::new(8.0, 3.0, 0.0), 2.0);
+        assert!((fast - Vec3::new(2.0, 0.0, 0.0)).length() < 1e-5);
+        let slow = look_ahead(Vec3::new(0.0, 0.0, 2.0), 2.0);
+        assert!((slow - Vec3::new(0.0, 0.0, 1.0)).length() < 1e-5);
     }
 
     #[test]

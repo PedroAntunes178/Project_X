@@ -30,8 +30,8 @@ pub struct Selection {
     pub target: Entity,
 }
 
-/// Select `target` for `player`, or clear the selection (`None`). Written by input (mouse select
-/// button, Esc); a controller (task 27) can write it too, e.g. to cycle through targets.
+/// Select `target` for `player`, or clear the selection (`None`). Written by input: the mouse
+/// select button and Esc, and on a controller the next-target button, right-stick flicks and B.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SelectIntent {
     pub player: Entity,
@@ -44,9 +44,13 @@ pub struct SelectIntent {
 /// - with nothing selected: interact with the nearest thing in reach (loot or a plant at your
 ///   feet, a chest next to you, an NPC); nothing near → nothing happens. It never walks across
 ///   the map without a selection.
+///
+/// `attack_nearest` (the controller's A button): with nothing selected and nothing in reach,
+/// select the nearest monster close by or in front and attack it.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuickInteractIntent {
     pub player: Entity,
+    pub attack_nearest: bool,
 }
 
 /// The player clicked something interactable, but couldn't get to it: the walk ended and it is

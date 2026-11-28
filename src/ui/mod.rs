@@ -11,7 +11,8 @@
 //! | `inventory.rs` | the inventory / character window (I) |
 //! | `settings.rs` | settings content: move button, key rebinding, volume sliders |
 //! | `leaderboard.rs` | the leaderboard table |
-//! | `widgets.rs` | buttons, keyboard navigation, scrolling, UI sounds |
+//! | `widgets.rs` | buttons, keyboard and controller navigation, scrolling, UI sounds |
+//! | `gamepad.rs` | controller B / Start / Select as Esc, map and inventory key taps; pause when the controller is unplugged |
 //! | `names.rs` | pure helpers: item names (potion identification), status labels, times |
 //! | `theme.rs` | colors and small builders |
 //!
@@ -28,6 +29,7 @@
 pub mod api;
 
 mod blur;
+mod gamepad;
 mod hover;
 mod hud;
 mod inventory;
@@ -48,6 +50,7 @@ use bevy::input::InputSystems;
 use bevy::prelude::*;
 
 use crate::bug_report::api::BugReportSystems;
+use crate::core::input::{LastInput, track_last_input_device};
 use crate::core::settings::Settings;
 use crate::core::states::{AppState, PauseState};
 use crate::inventory::api::InventorySystems;
@@ -74,6 +77,9 @@ impl Plugin for UiPlugin {
         app.add_message::<widgets::ButtonActivated>()
             .init_resource::<widgets::NavMemory>()
             .init_resource::<settings::Rebinding>()
+            .init_resource::<settings::PadRebinding>()
+            .init_resource::<gamepad::MapButtonHeld>()
+            .init_resource::<LastInput>()
             .init_resource::<settings::ControlsNotice>()
             .init_resource::<menu::MenuScreen>()
             .init_resource::<pause::WindowStack>()
@@ -85,6 +91,7 @@ impl Plugin for UiPlugin {
             (
                 widgets::keyboard_navigation,
                 widgets::style_buttons,
+                widgets::outline_other_buttons,
                 widgets::scroll_with_wheel,
                 widgets::click_sounds,
                 settings::handle_settings_actions,
@@ -100,7 +107,19 @@ impl Plugin for UiPlugin {
         )
         .add_systems(
             PreUpdate,
-            settings::capture_rebind
+            (
+                // The controller: rebind capture first (it swallows the press), then B / Start /
+                // Select become key taps, which the keyboard rebind capture must see (B cancels).
+                settings::capture_pad_rebind,
+                gamepad::gamepad_menu_keys,
+                settings::capture_rebind,
+                // Before `LastInput` forgets an unplugged controller.
+                gamepad::pause_when_controller_lost.run_if(resource_exists::<
+                    Messages<bevy::input::gamepad::GamepadConnectionEvent>,
+                >),
+                track_last_input_device,
+            )
+                .chain()
                 .after(InputSystems)
                 .before(BugReportSystems),
         );

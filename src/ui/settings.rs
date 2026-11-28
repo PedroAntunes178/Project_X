@@ -1,4 +1,5 @@
-//! The settings screen: which mouse button moves, key rebinding and volume sliders.
+//! The settings screen: which mouse button moves, key rebinding, volume sliders and the
+//! controller (button rebinding, stick dead zone, vibration).
 //!
 //! The same content is shown in two places: as a main-menu screen and as an in-run window
 //! (from the pause menu). Both contain a [`SettingsPanel`] node; [`refresh_settings_panels`]
@@ -9,9 +10,12 @@
 
 use bevy::prelude::*;
 
-use crate::core::settings::{AudioSettings, Keybindings, Settings};
+use crate::core::settings::{
+    AudioSettings, DEAD_ZONE_RANGE, GamepadBindings, GamepadSettings, Keybindings, PAD_PAUSE,
+    Settings,
+};
 
-use super::names::key_name;
+use super::names::{key_name, pad_button_name};
 use super::theme;
 use super::widgets::{ButtonActivated, ButtonLook, ButtonOptions, UiAction, button_with};
 
@@ -112,6 +116,134 @@ pub fn rebind(keys: &mut Keybindings, action: KeyAction, key: KeyCode) {
     *action.key_mut(keys) = key;
 }
 
+/// A rebindable controller button (see `GamepadBindings`; menu buttons are fixed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PadAction {
+    Interact,
+    WeaponSpell1,
+    WeaponSpell2,
+    ArmorSpell1,
+    ArmorSpell2,
+    Throw,
+    NextTarget,
+    QuickSlot(usize),
+    Map,
+}
+
+impl PadAction {
+    pub const ALL: [PadAction; 12] = [
+        PadAction::Interact,
+        PadAction::WeaponSpell1,
+        PadAction::WeaponSpell2,
+        PadAction::ArmorSpell1,
+        PadAction::ArmorSpell2,
+        PadAction::Throw,
+        PadAction::NextTarget,
+        PadAction::QuickSlot(0),
+        PadAction::QuickSlot(1),
+        PadAction::QuickSlot(2),
+        PadAction::QuickSlot(3),
+        PadAction::Map,
+    ];
+
+    pub fn label(self) -> String {
+        match self {
+            PadAction::Interact => "Interact / attack".into(),
+            PadAction::WeaponSpell1 => "Weapon spell 1".into(),
+            PadAction::WeaponSpell2 => "Weapon spell 2".into(),
+            PadAction::ArmorSpell1 => "Armor spell 1".into(),
+            PadAction::ArmorSpell2 => "Armor spell 2".into(),
+            PadAction::Throw => "Throw".into(),
+            PadAction::NextTarget => "Next target".into(),
+            PadAction::QuickSlot(i) => format!("Quick slot {}", i + 1),
+            PadAction::Map => "Map (hold: inventory)".into(),
+        }
+    }
+
+    /// The button bound to this action.
+    pub fn button(self, pad: &GamepadBindings) -> GamepadButton {
+        match self {
+            PadAction::Interact => pad.interact,
+            PadAction::WeaponSpell1 => pad.weapon_spell_1,
+            PadAction::WeaponSpell2 => pad.weapon_spell_2,
+            PadAction::ArmorSpell1 => pad.armor_spell_1,
+            PadAction::ArmorSpell2 => pad.armor_spell_2,
+            PadAction::Throw => pad.throw,
+            PadAction::NextTarget => pad.next_target,
+            PadAction::QuickSlot(i) => pad.quick_slots[i.min(3)],
+            PadAction::Map => pad.map,
+        }
+    }
+
+    fn button_mut(self, pad: &mut GamepadBindings) -> &mut GamepadButton {
+        match self {
+            PadAction::Interact => &mut pad.interact,
+            PadAction::WeaponSpell1 => &mut pad.weapon_spell_1,
+            PadAction::WeaponSpell2 => &mut pad.weapon_spell_2,
+            PadAction::ArmorSpell1 => &mut pad.armor_spell_1,
+            PadAction::ArmorSpell2 => &mut pad.armor_spell_2,
+            PadAction::Throw => &mut pad.throw,
+            PadAction::NextTarget => &mut pad.next_target,
+            PadAction::QuickSlot(i) => &mut pad.quick_slots[i.min(3)],
+            PadAction::Map => &mut pad.map,
+        }
+    }
+
+    /// The controller action shown next to a keyboard action in the HUD, if there is one.
+    pub fn for_key(action: KeyAction) -> Option<PadAction> {
+        Some(match action {
+            KeyAction::WeaponSpell1 => PadAction::WeaponSpell1,
+            KeyAction::WeaponSpell2 => PadAction::WeaponSpell2,
+            KeyAction::ArmorSpell1 => PadAction::ArmorSpell1,
+            KeyAction::ArmorSpell2 => PadAction::ArmorSpell2,
+            KeyAction::Throw => PadAction::Throw,
+            KeyAction::QuickSlot(i) => PadAction::QuickSlot(i),
+            KeyAction::Interact => PadAction::Interact,
+            KeyAction::Map => PadAction::Map,
+            KeyAction::Inventory | KeyAction::Pause | KeyAction::BugReport => return None,
+        })
+    }
+}
+
+/// Binds `button` to `action`, swapping with the action that had it (like [`rebind`]).
+/// Start stays the pause button, so it can't be bound.
+pub fn rebind_pad(pad: &mut GamepadBindings, action: PadAction, button: GamepadButton) {
+    if button == PAD_PAUSE {
+        return;
+    }
+    let old = action.button(pad);
+    if let Some(other) = PadAction::ALL
+        .into_iter()
+        .find(|other| *other != action && other.button(pad) == button)
+    {
+        *other.button_mut(pad) = old;
+    }
+    *action.button_mut(pad) = button;
+}
+
+/// The name of the button or key that does `action` with the device used last: "Q" or "X".
+pub fn prompt(action: KeyAction, settings: &Settings, pad: bool) -> String {
+    match PadAction::for_key(action).filter(|_| pad) {
+        Some(pad_action) => pad_button_name(pad_action.button(&settings.gamepad.buttons)),
+        None if pad && action == KeyAction::Inventory => {
+            format!("Hold {}", pad_button_name(settings.gamepad.buttons.map))
+        }
+        None if pad && action == KeyAction::Pause => "B".into(),
+        None => key_name(action.key(&settings.keys)),
+    }
+}
+
+/// A dead zone moved by `steps` × 0.05, kept within `DEAD_ZONE_RANGE`, rounded to 0.05.
+pub fn stepped_dead_zone(value: f32, steps: i8) -> f32 {
+    let value = if value.is_finite() {
+        value
+    } else {
+        GamepadSettings::default().dead_zone
+    };
+    let stepped = ((value * 20.0).round() + steps as f32) / 20.0;
+    stepped.clamp(DEAD_ZONE_RANGE.0, DEAD_ZONE_RANGE.1)
+}
+
 /// A volume slider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum VolumeChannel {
@@ -172,6 +304,10 @@ pub fn stepped_volume(value: f32, steps: i8) -> f32 {
 #[derive(Resource, Debug, Default)]
 pub struct Rebinding(pub Option<KeyAction>);
 
+/// The controller action waiting for a button press ("Press a button..."), if any.
+#[derive(Resource, Debug, Default)]
+pub struct PadRebinding(pub Option<PadAction>);
+
 /// A node that shows the settings. [`refresh_settings_panels`] fills it.
 #[derive(Component, Debug, Default)]
 pub struct SettingsPanel;
@@ -183,16 +319,17 @@ pub fn refresh_settings_panels(
     mut commands: Commands,
     settings: Res<Settings>,
     rebinding: Res<Rebinding>,
+    pad_rebinding: Res<PadRebinding>,
     panels: Query<(Entity, Ref<SettingsPanel>)>,
 ) {
-    let changed = settings.is_changed() || rebinding.is_changed();
+    let changed = settings.is_changed() || rebinding.is_changed() || pad_rebinding.is_changed();
     for (entity, panel) in &panels {
         if !(changed || panel.is_added()) {
             continue;
         }
         commands.entity(entity).despawn_related::<Children>();
         commands.entity(entity).with_children(|parent| {
-            spawn_settings_content(parent, &settings, rebinding.0);
+            spawn_settings_content(parent, &settings, rebinding.0, pad_rebinding.0);
         });
     }
 }
@@ -201,6 +338,7 @@ fn spawn_settings_content(
     parent: &mut ChildSpawnerCommands,
     settings: &Settings,
     rebinding: Option<KeyAction>,
+    pad_rebinding: Option<PadAction>,
 ) {
     let small = ButtonOptions::default().small();
     parent
@@ -320,7 +458,70 @@ fn spawn_settings_content(
                     });
                 }
             });
+
+            // Third column: the controller.
+            columns.spawn(theme::column(4.0)).with_children(|pad| {
+                spawn_controller_settings(pad, &settings.gamepad, pad_rebinding);
+            });
         });
+}
+
+/// The controller column: a button per rebindable action, the stick dead zone and vibration.
+fn spawn_controller_settings(
+    column: &mut ChildSpawnerCommands,
+    gamepad: &GamepadSettings,
+    rebinding: Option<PadAction>,
+) {
+    let small = ButtonOptions::default().small();
+    let label = |text: String, width: f32| {
+        (
+            theme::body(text),
+            Node {
+                width: px(width),
+                ..default()
+            },
+        )
+    };
+    column.spawn(theme::heading("Controller"));
+    for action in PadAction::ALL {
+        let waiting = rebinding == Some(action);
+        let name = if waiting {
+            "Press a button...".to_string()
+        } else {
+            pad_button_name(action.button(&gamepad.buttons))
+        };
+        let look = if waiting {
+            ButtonLook::Chosen
+        } else {
+            ButtonLook::Normal
+        };
+        column.spawn(theme::row(10.0)).with_children(|row| {
+            row.spawn(label(action.label(), 170.0));
+            row.spawn(button_with(
+                name,
+                UiAction::RebindPad(action),
+                small.look(look).width(120.0),
+            ));
+        });
+    }
+    column.spawn(theme::small("D-pad/stick move, A confirms, B goes back,"));
+    column.spawn(theme::small("Start pauses (Start cancels a rebind)."));
+    column.spawn(button_with("Reset controller", UiAction::ResetPad, small));
+    column.spawn(theme::row(8.0)).with_children(|row| {
+        row.spawn(label("Stick dead zone".into(), 120.0));
+        row.spawn(button_with("-", UiAction::DeadZone(-1), small));
+        row.spawn(label(format!("{:.2}", gamepad.dead_zone), 44.0));
+        row.spawn(button_with("+", UiAction::DeadZone(1), small));
+    });
+    column.spawn(theme::row(8.0)).with_children(|row| {
+        row.spawn(label("Vibration".into(), 120.0));
+        let state = if gamepad.vibration { "On" } else { "Off" };
+        row.spawn(button_with(
+            state,
+            UiAction::ToggleVibration,
+            small.width(60.0),
+        ));
+    });
 }
 
 /// Handles the settings buttons. Only changes `Settings` when something really changes, so
@@ -329,9 +530,29 @@ pub fn handle_settings_actions(
     mut activated: MessageReader<ButtonActivated>,
     mut settings: ResMut<Settings>,
     mut rebinding: ResMut<Rebinding>,
+    mut pad_rebinding: ResMut<PadRebinding>,
 ) {
     for ButtonActivated { action, .. } in activated.read() {
         match *action {
+            UiAction::RebindPad(pad_action) => {
+                pad_rebinding.0 = (pad_rebinding.0 != Some(pad_action)).then_some(pad_action);
+            }
+            UiAction::ResetPad => {
+                pad_rebinding.0 = None;
+                if settings.gamepad.buttons != GamepadBindings::default() {
+                    settings.gamepad.buttons = GamepadBindings::default();
+                }
+            }
+            UiAction::DeadZone(steps) => {
+                let old = settings.gamepad.dead_zone;
+                let new = stepped_dead_zone(old, steps);
+                if new != old {
+                    settings.gamepad.dead_zone = new;
+                }
+            }
+            UiAction::ToggleVibration => {
+                settings.gamepad.vibration = !settings.gamepad.vibration;
+            }
             UiAction::ToggleMoveButton => {
                 settings.move_button = match settings.move_button {
                     MouseButton::Left => MouseButton::Right,
@@ -382,6 +603,30 @@ pub fn capture_rebind(
     keys.clear();
 }
 
+/// While waiting for a controller button: the next button pressed becomes the binding (Start
+/// cancels). Runs in `PreUpdate`, right after Bevy reads the controllers, and clears that press
+/// so nothing else (menu navigation, gameplay) reacts to it this frame.
+pub fn capture_pad_rebind(
+    mut gamepads: Query<&mut Gamepad>,
+    mut rebinding: ResMut<PadRebinding>,
+    mut settings: ResMut<Settings>,
+) {
+    let Some(action) = rebinding.0 else {
+        return;
+    };
+    for mut gamepad in &mut gamepads {
+        let Some(&button) = gamepad.get_just_pressed().next() else {
+            continue;
+        };
+        if button != PAD_PAUSE {
+            rebind_pad(&mut settings.gamepad.buttons, action, button);
+        }
+        rebinding.0 = None;
+        gamepad.digital_mut().clear_just_pressed(button);
+        return;
+    }
+}
+
 /// A one-time notice for the player about their controls, shown as a toast once a run starts
 /// (settings load in the main menu, where there are no toasts).
 #[derive(Resource, Debug, Default)]
@@ -411,9 +656,13 @@ pub fn upgrade_old_settings(mut settings: ResMut<Settings>, mut notice: ResMut<C
 pub fn cancel_rebind_without_panel(
     panels: Query<(), With<SettingsPanel>>,
     mut rebinding: ResMut<Rebinding>,
+    mut pad_rebinding: ResMut<PadRebinding>,
 ) {
     if rebinding.0.is_some() && panels.is_empty() {
         rebinding.0 = None;
+    }
+    if pad_rebinding.0.is_some() && panels.is_empty() {
+        pad_rebinding.0 = None;
     }
 }
 
@@ -436,6 +685,38 @@ mod tests {
         rebind(&mut keys, KeyAction::Interact, KeyCode::KeyN);
         assert_eq!(keys.interact, KeyCode::KeyN);
         assert_eq!(keys.map, KeyCode::Space);
+    }
+
+    #[test]
+    fn controller_rebinding_swaps_and_keeps_start_for_pause() {
+        let mut pad = GamepadBindings::default();
+        // Interact onto X: weapon spell 1 (was X) gets A.
+        rebind_pad(&mut pad, PadAction::Interact, GamepadButton::West);
+        assert_eq!(pad.interact, GamepadButton::West);
+        assert_eq!(pad.weapon_spell_1, GamepadButton::South);
+        // Start is the pause button: refused.
+        rebind_pad(&mut pad, PadAction::Map, GamepadButton::Start);
+        assert_eq!(pad.map, GamepadButton::Select);
+    }
+
+    #[test]
+    fn prompts_follow_the_device_used_last() {
+        let settings = Settings::default();
+        assert_eq!(prompt(KeyAction::WeaponSpell1, &settings, false), "Q");
+        assert_eq!(prompt(KeyAction::WeaponSpell1, &settings, true), "X");
+        assert_eq!(prompt(KeyAction::Interact, &settings, true), "A");
+        assert_eq!(prompt(KeyAction::QuickSlot(1), &settings, true), "D-Right");
+        assert_eq!(prompt(KeyAction::Inventory, &settings, true), "Hold Select");
+        assert_eq!(prompt(KeyAction::Pause, &settings, true), "B");
+        assert_eq!(prompt(KeyAction::Pause, &settings, false), "Esc");
+    }
+
+    #[test]
+    fn dead_zone_steps_stay_in_range() {
+        assert!((stepped_dead_zone(0.2, 1) - 0.25).abs() < 1e-6);
+        assert_eq!(stepped_dead_zone(0.6, 1), 0.6);
+        assert_eq!(stepped_dead_zone(0.05, -1), 0.05);
+        assert!((stepped_dead_zone(f32::NAN, 0) - 0.2).abs() < 1e-6);
     }
 
     #[test]

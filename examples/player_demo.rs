@@ -16,6 +16,9 @@
 //! - Click the cauldron: walk up to it, then `InteractIntent`.
 //! - Q/W/E/D abilities at the cursor, 1-4 quick slots (two potions are in them), F throw mode
 //!   then click; scroll to zoom.
+//! - With a controller: the left stick walks (try walking into the wall or off the edge: it
+//!   stops), LT selects the dummy or the cauldron, A attacks / uses, X/Y/LB/RB cast, D-pad uses
+//!   the quick slots, RT throws a potion at the selection, B clears it.
 //!
 //! The floor tiles here are simple boxes drawn by the demo; in the game the terrain module
 //! builds the real terrain from the same `FloorGrid`.
@@ -54,7 +57,8 @@ const ROWS: u32 = 12;
 
 const HELP: &str = "\
 Click: walk / attack the dummy / use the cauldron   Scroll: zoom
-Q W E D: abilities at the cursor   1-4: quick slots   F: throw mode, then click";
+Q W E D: abilities at the cursor   1-4: quick slots   F: throw mode, then click
+Controller: left stick walks, LT target, A attack/use, X Y LB RB spells, D-pad slots, RT throw";
 
 fn main() {
     App::new()
