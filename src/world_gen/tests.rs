@@ -1064,3 +1064,129 @@ mod ecs {
         );
     }
 }
+
+#[test]
+fn the_hub_has_two_houses_you_can_walk_into() {
+    let app = content_world(false);
+    let world = app.world();
+    let plan = plan_for(world, 1);
+    let (grid, layout) = crate::world_gen::generate(world, &RunRng::new(1), &plan, 0);
+    assert_eq!(layout.structures.len(), 2, "{:?}", layout.structures);
+    let start = grid
+        .spawns
+        .iter()
+        .find(|s| s.kind == SpawnKind::PlayerStart)
+        .unwrap()
+        .point;
+    let open = grid.flood_fill(start, |id| grid.is_walkable(id));
+    for building in &layout.structures {
+        assert!(building.kept);
+        assert!(building.inside.len() >= 6, "{} points inside", building.inside.len());
+        assert!(building.inside.iter().all(|p| open.contains(p)));
+        let walls = building
+            .outline
+            .iter()
+            .filter(|&&p| grid.terrain(p) == Terrain::BuildingWall)
+            .count();
+        assert!(walls >= 10, "{walls} wall points");
+        for &p in &building.furniture {
+            assert_eq!(grid.terrain(p), Terrain::Furniture);
+            assert!(!grid.is_walkable(p));
+        }
+    }
+}
+
+#[test]
+fn normal_floors_often_have_a_ruin() {
+    let app = content_world(false);
+    let floors = layouts_of_kind(app.world(), 0..20, FloorKind::Normal);
+    let with_ruins = floors.iter().filter(|(l, _)| !l.structures.is_empty()).count();
+    let ruins: usize = floors.iter().map(|(l, _)| l.structures.len()).sum();
+    println!("{with_ruins} of {} normal floors have ruins ({ruins} ruins)", floors.len());
+    assert!(
+        with_ruins * 2 > floors.len(),
+        "only {with_ruins} of {} normal floors have a ruin",
+        floors.len()
+    );
+    for (layout, _) in &floors {
+        assert!(layout.structures.iter().all(|s| !s.kept));
+    }
+}
+
+#[test]
+fn city_npcs_stand_inside_their_buildings() {
+    let app = content_world(false);
+    let floors = layouts_of_kind(app.world(), 0..40, FloorKind::City);
+    assert!(floors.len() > 20);
+    let mut housed = 0;
+    let mut npcs = 0;
+    for (layout, _) in &floors {
+        assert!(layout.structures.len() >= 3, "{} buildings", layout.structures.len());
+        for spawn in &layout.grid.spawns {
+            let SpawnKind::Npc(_) = spawn.kind else {
+                continue;
+            };
+            npcs += 1;
+            if layout.structures.iter().any(|s| s.inside.contains(&spawn.point)) {
+                housed += 1;
+            }
+        }
+    }
+    println!("{housed} of {npcs} city NPCs stand inside a building");
+    assert!(housed * 10 >= npcs * 8, "only {housed} of {npcs} NPCs are housed");
+}
+
+
+#[test]
+fn furniture_blocks_the_way_through_it() {
+    let app = content_world(false);
+    let world = app.world();
+    let mut floors = layouts_of_kind(world, 0..10, FloorKind::City);
+    floors.extend(layouts_of_kind(world, 0..3, FloorKind::Normal));
+    let (mut blocked, mut buildings, mut through, mut steps) = (0, 0, 0, 0);
+    for (layout, content) in &floors {
+        let grid = &layout.grid;
+        for building in &layout.structures {
+            buildings += 1;
+            blocked += building.furniture.len();
+            let blueprint = content
+                .structures
+                .iter()
+                .find(|b| b.def.id == building.id)
+                .unwrap();
+            let open = |p: PointId| {
+                p == building.door
+                    || Some(p) == building.npc_spot
+                    || grid.neighbors[p.index()].contains(&building.door)
+            };
+            for &(cell, letter) in &blueprint.plan.cells {
+                let blocks = blueprint.def.furniture.iter().any(|f| f.letter == letter && f.blocks);
+                if !blocks {
+                    continue;
+                }
+                let at = building.to_world(blueprint.plan.furniture_spot(cell).0);
+                for &a in &building.inside {
+                    for (b, _) in grid.steps(a) {
+                        if !building.inside.contains(&b) || open(a) || open(b) {
+                            continue;
+                        }
+                        let (pa, pb) = (grid.point(a).pos, grid.point(b).pos);
+                        let t = ((at - pa).dot(pb - pa) / (pb - pa).length_squared()).clamp(0.0, 1.0);
+                        let gap = at.distance(pa + (pb - pa) * t);
+                        steps += 1;
+                        if gap < 1.0 {
+                            through += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "{blocked} furniture points in {buildings} buildings; {through} of {steps} steps through \
+         furniture"
+    );
+    assert!(blocked > buildings / 2, "{blocked} furniture points in {buildings} buildings");
+    // Only kept open where blocking would cut the room in two (rare).
+    assert!(through * 20 < steps, "{through} of {steps} steps go through furniture");
+}

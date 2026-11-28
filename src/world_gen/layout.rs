@@ -14,7 +14,7 @@ use bevy::prelude::*;
 
 use crate::core::grid::{FloorGrid, PointId, Spawn, SpawnKind, Terrain};
 
-use super::api::{FloorLayout, RoomInfo, RoomRole};
+use super::api::{FloorLayout, PlacedStructure, RoomInfo, RoomRole};
 
 /// A room: a set of points with a role (see `RoomRole`).
 #[derive(Debug, Clone)]
@@ -63,6 +63,8 @@ pub struct Layout {
     pub outline: Vec<bool>,
     /// Building footprints (cities, hub): groups of points kept free for buildings.
     pub footprints: Vec<Vec<usize>>,
+    /// Buildings placed so far (`structures.rs`).
+    pub structures: Vec<PlacedStructure>,
     /// Highest height level on this floor (0 = flat).
     pub max_level: u8,
 }
@@ -90,6 +92,7 @@ impl Layout {
             reserved: vec![false; len],
             outline,
             footprints: Vec::new(),
+            structures: Vec::new(),
             max_level,
         }
     }
@@ -345,6 +348,7 @@ impl Layout {
                 .iter()
                 .map(|f| f.iter().map(|&p| id(p)).collect())
                 .collect(),
+            structures: self.structures,
         };
         (self.grid, info)
     }

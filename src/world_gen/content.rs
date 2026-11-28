@@ -8,9 +8,11 @@ use crate::core::biomes::{BiomeDef, GatherableDef, LayoutRules, gatherables_for}
 use crate::core::ids::{BiomeId, ItemId, MonsterId};
 use crate::core::monsters::{MonsterDef, MonsterRank, monsters_for};
 use crate::core::registry::Registry;
+use crate::core::structures::{StructureDef, StructurePlan};
 use crate::core::tower::{FloorKind, TowerPlan};
 
 use super::stamp::Stamp;
+use super::structures::Blueprint;
 
 /// What lives on one floor, and what kind of floor it is.
 #[derive(Debug, Clone)]
@@ -31,6 +33,9 @@ pub struct FloorContent {
     pub gatherables: Vec<(ItemId, u32)>,
     /// The boss's hand-made arena (boss floors). `None` = use a simple round one.
     pub arena: Option<Stamp>,
+    /// Buildings that may stand on this floor (kept ones in safe zones, abandoned ones
+    /// elsewhere), sorted by id so the order never depends on registration.
+    pub structures: Vec<Blueprint>,
 }
 
 impl FloorContent {
@@ -87,6 +92,27 @@ impl FloorContent {
             }
         });
 
+        let mut structures: Vec<Blueprint> = world
+            .get_resource::<Registry<StructureDef>>()
+            .map(|registry| {
+                registry
+                    .iter()
+                    .filter(|def| structure_fits(def, kind, biome_id, depth))
+                    .filter_map(|def| match StructurePlan::parse(def.layout) {
+                        Ok(plan) => Some(Blueprint {
+                            def: def.clone(),
+                            plan,
+                        }),
+                        Err(error) => {
+                            warn!("structure {} doesn't parse ({error}); skipped", def.id);
+                            None
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        structures.sort_by_key(|b| b.def.id);
+
         Self {
             depth,
             kind,
@@ -100,10 +126,27 @@ impl FloorContent {
             critters,
             gatherables,
             arena,
+            structures,
         }
     }
 
     pub fn needs_stairs(&self) -> bool {
         !self.is_final
+    }
+}
+
+/// May structure `def` stand on a floor of this kind, biome and depth? Safe zones get kept
+/// buildings, every other floor abandoned ones.
+fn structure_fits(def: &StructureDef, kind: FloorKind, biome: Option<BiomeId>, depth: u32) -> bool {
+    let places = &def.places;
+    match kind {
+        FloorKind::Hub => def.kept && places.hub,
+        FloorKind::City => def.kept && places.city,
+        FloorKind::Normal | FloorKind::Boss => {
+            !def.kept
+                && places.normal
+                && (places.biomes.is_empty() || biome.is_some_and(|b| places.biomes.contains(&b)))
+                && (places.depths.0..=places.depths.1).contains(&depth)
+        }
     }
 }

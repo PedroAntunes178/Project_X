@@ -20,6 +20,7 @@ use crate::core::motion::facing_rotation;
 use crate::core::registry::RegisterContent;
 use crate::core::rigs::{ClipSet, ClipSetDef, RigTemplate};
 use crate::core::states::AppState;
+use crate::world_gen::api::FloorLayout;
 
 /// How close (meters) the player walks to an NPC before talking.
 pub const NPC_REACH: f32 = 1.8;
@@ -157,9 +158,14 @@ pub fn npc_bundle(name: &'static str, position: Vec3, facing: Vec3) -> Option<im
     ))
 }
 
-/// Which way an NPC at `point` faces: towards the player start, so they greet you as you come
-/// in (or +Z when there is none). Derived from the layout: no randomness involved.
-fn facing(grid: &FloorGrid, point: PointId) -> Vec3 {
+/// Which way an NPC at `point` faces: inside a building towards its doorway, elsewhere towards
+/// the player start, so they greet you as you come in (or +Z when there is none). Derived from
+/// the layout: no randomness involved.
+fn facing(grid: &FloorGrid, layout: Option<&FloorLayout>, point: PointId) -> Vec3 {
+    let building = layout.and_then(|l| l.structures.iter().find(|s| s.inside.contains(&point)));
+    if let Some(building) = building {
+        return grid.world_pos(building.door) - grid.world_pos(point);
+    }
     let start = grid
         .spawns
         .iter()
@@ -174,6 +180,7 @@ pub(super) fn spawn_npcs(
     mut commands: Commands,
     mut floors: MessageReader<FloorGenerated>,
     grid: Option<Res<FloorGrid>>,
+    layout: Option<Res<FloorLayout>>,
     old: Query<Entity, With<NpcsFloorEntity>>,
     mut teleported: MessageWriter<Teleported>,
 ) {
@@ -193,7 +200,7 @@ pub(super) fn spawn_npcs(
             continue;
         };
         let position = grid.world_pos(spawn.point);
-        let Some(bundle) = npc_bundle(name, position, facing(&grid, spawn.point)) else {
+        let Some(bundle) = npc_bundle(name, position, facing(&grid, layout.as_deref(), spawn.point)) else {
             warn!("floor {}: unknown NPC {name:?}, not spawned", floor.depth);
             continue;
         };

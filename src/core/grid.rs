@@ -76,6 +76,12 @@ pub enum Terrain {
     /// walkable like `Ground`, doesn't block sight. The terrain draws the open door in its frame.
     OpenDoor,
     StairsDown,
+    /// A building's wall (see `core::structures`): blocks movement and sight like `Wall`, but
+    /// the terrain draws plain ground under it; the building's own wall pieces stand on it.
+    BuildingWall,
+    /// Furniture inside a building (a bed, a table, a bar): blocks movement but not sight. The
+    /// terrain draws plain ground; the building draws the furniture.
+    Furniture,
 }
 
 impl Terrain {
@@ -94,7 +100,7 @@ impl Terrain {
     pub fn blocks_sight(self) -> bool {
         matches!(
             self,
-            Terrain::Wall | Terrain::SecretWall | Terrain::LockedDoor
+            Terrain::Wall | Terrain::SecretWall | Terrain::LockedDoor | Terrain::BuildingWall
         )
     }
 }
@@ -445,6 +451,8 @@ impl FloorGrid {
                     | Terrain::SecretWall
                     | Terrain::LockedDoor
                     | Terrain::StairsDown
+                    | Terrain::BuildingWall
+                    | Terrain::Furniture
             )
         });
         let heights = corners.map(|c| self.point(c).height);

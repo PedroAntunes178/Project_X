@@ -146,6 +146,9 @@ pub fn point_color(terrain: Terrain, height: u8, explored: bool, secrets_shown: 
         Terrain::SecretWall if secrets_shown => [190, 80, 220, 255],
         Terrain::SecretWall => [62, 56, 52, 255],
         Terrain::LockedDoor => [205, 135, 50, 255],
+        Terrain::BuildingWall => [92, 80, 70, 255],
+        // Seen from above you can't walk there, but it's inside a room: a darker floor.
+        Terrain::Furniture => lift([110, 96, 72]),
     }
 }
 

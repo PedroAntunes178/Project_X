@@ -1,8 +1,9 @@
 //! Cities: calm, mostly flat islands built from hand-made templates. Each city picks a
-//! template, turns and mirrors it at random, and shuffles its NPCs and stations over the
+//! template, turns and mirrors it at random and puts a building on each footprint (`H`): the
+//! tavern, market hall, healer's house and rune study first, with their NPC inside, then
+//! houses (`structures.rs`). NPCs without a building and the stations are shuffled over the
 //! template's stall slots (`s`), so no two cities are laid out quite the same.
-//! No monsters: cities are safe zones. The blocks of `H` are building footprints, kept free
-//! for buildings (task 30).
+//! No monsters: cities are safe zones.
 
 use rand::RngExt;
 use rand::seq::SliceRandom;
@@ -45,16 +46,18 @@ terrain:
    ........................
   ....s....s......s....s....
   ..........................
-  ...HHH.....~~~~.....HHH...
-  ...HHH....~~~~~~....HHH...
-  ...HHH....~~~~~~....HHH...
-  ..........~~~~~~..........
+  .HHHHH.....~~~~.....HHHHH.
+  .HHHHH....~~~~~~....HHHHH.
+  .HHHHH....~~~~~~....HHHHH.
+  .HHHHH....~~~~~~....HHHHH.
   ...........~~~~...........
   ....s.................s...
   ..........................
-   ......HH........HH......
-   ......HH...F....HH......
-    ..s................s...
+  .HHHHH..............HHHHH.
+  .HHHHH......F.......HHHHH.
+  .HHHHH..............HHHHH.
+  .HHHHH..s........s..HHHHH.
+  ..........................
      ......................
       ........@.........
         ..............
@@ -80,15 +83,19 @@ terrain:
   ~~~~~~~~=~~~~~~~~~=~~~~~~~
   ~~~~~~~~=~~~~~~~~~=~~~~~~~
    ........................
-   ..HHH....s....s....HHH..
-   ..HHH..............HHH..
-   ........................
-   ...s......F.......s.....
-   ........................
-    ......HH......HH......
-     .....HH..@...HH.....
-       ................
-          ..........
+  .HHHHH..s......s..HHHHH.
+  .HHHHH............HHHHH.
+  .HHHHH............HHHHH.
+  .HHHHH............HHHHH.
+  ...s......F.......s.....
+  ........................
+  .HHHHH............HHHHH.
+  .HHHHH............HHHHH.
+  .HHHHH.....@......HHHHH.
+  .HHHHH............HHHHH.
+  ........................
+     ..................
+        ............
 "#;
 
 pub fn build(content: &FloorContent, run_rng: &RunRng) -> Layout {
@@ -99,11 +106,34 @@ pub fn build(content: &FloorContent, run_rng: &RunRng) -> Layout {
         .transformed(rng.random_range(0..4), rng.random());
 
     let mut grid_rng = run_rng.for_floor(content.depth, "grid");
-    let (mut layout, stamped) = town::paint(&stamp, content, &mut grid_rng, &mut rng);
-    let mut stalls: Vec<usize> = stamped.marked(Mark::Stall).collect();
+    let (layout, stamped) = town::paint(&stamp, content, &mut grid_rng, &mut rng);
+    let mut layout = town::finish(layout, &stamped, content, &mut rng);
+
+    // NPCs with a building stand inside it; everyone else gets a stall.
+    let mut housed = Vec::new();
+    for building in &layout.structures {
+        let role = content
+            .structures
+            .iter()
+            .find(|b| b.def.id == building.id)
+            .map(|b| b.def.role);
+        if let (Some(name), Some(spot)) = (role.and_then(|r| r.npc()), building.npc_spot) {
+            housed.push((spot.index(), SpawnKind::Npc(name)));
+        }
+    }
+    for &(spot, kind) in &housed {
+        layout.spawn(spot, kind);
+    }
+    let mut stalls: Vec<usize> = stamped
+        .marked(Mark::Stall)
+        .filter(|&p| layout.is_walkable(p))
+        .collect();
     stalls.shuffle(&mut rng);
-    for (slot, kind) in stalls.into_iter().zip(STALLS) {
+    let at_stalls = STALLS
+        .into_iter()
+        .filter(|kind| !housed.iter().any(|(_, k)| k == kind));
+    for (slot, kind) in stalls.into_iter().zip(at_stalls) {
         layout.spawn(slot, kind);
     }
-    town::finish(layout, &stamped)
+    layout
 }

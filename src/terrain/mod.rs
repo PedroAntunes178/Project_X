@@ -26,6 +26,7 @@ mod check;
 mod layout;
 mod look;
 mod mesher;
+mod structures;
 mod style;
 mod variety;
 mod wfc;
@@ -55,6 +56,7 @@ use crate::core::messages::FloorGenerated;
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, RunState};
+use crate::world_gen::api::FloorLayout;
 
 /// The block set for floors without a biome (the hub) or whose biome names none.
 pub const DEFAULT_BLOCK_SET: &str = "models/terrain_blocks.glb";
@@ -92,6 +94,7 @@ impl Plugin for TerrainPlugin {
                     .run_if(in_state(AppState::InRun)),
             )
             .add_systems(OnExit(AppState::InRun), forget_floor);
+        structures::build(app);
     }
 }
 
@@ -276,6 +279,7 @@ fn rebuild_floor(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut debug: ResMut<TerrainDebug>,
+    floor_layout: Option<Res<FloorLayout>>,
 ) {
     let (Some(depth), Some(grid)) = (pending.0, grid) else {
         return;
@@ -314,7 +318,10 @@ fn rebuild_floor(
         .prop_density_override
         .or(biome.map(|b| b.layout.props))
         .unwrap_or(LayoutRules::DEFAULT.props);
-    let choices = variety::choose(&grid, &layout, blocks, style, density, &mut rng);
+    let mut choices = variety::choose(&grid, &layout, blocks, style, density, &mut rng);
+    if let Some(floor_layout) = &floor_layout {
+        structures::clear_indoor_decor(&grid, floor_layout, &mut choices);
+    }
     let chunks = build_chunks(&grid, &layout, blocks, &choices, &look, None);
 
     let materials = make_materials(&look, &mut materials);

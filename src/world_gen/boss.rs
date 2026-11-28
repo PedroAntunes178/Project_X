@@ -30,6 +30,7 @@ use super::rooms::{assign_early_roles, assign_late_roles, place_rooms};
 use super::spawns::{Populate, place_start, populate};
 use super::stamp::{Mark, Stamp};
 use super::stream_label;
+use super::structures::build_ruins;
 use super::walkways::{connect_leftovers, connect_rooms, widen};
 
 /// Abyss kept free of land around the arena, in meters (walkways bridge it).
@@ -164,6 +165,9 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
     {
         layout.spawn(at, SpawnKind::Monster(boss));
     }
+    // Abandoned buildings on the approach (never in the arena: it is sealed).
+    let mut ruin_rng = run_rng.for_floor(depth, &stream_label("structures", attempt));
+    build_ruins(&mut layout, &content.structures, start, &mut ruin_rng);
     let mut spawn_rng = run_rng.for_floor(depth, &stream_label("spawns", attempt));
     let mut field_rng = run_rng.for_floor(depth, "field_stations");
     populate(

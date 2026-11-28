@@ -89,8 +89,23 @@ potion appearances.
 - **Hand-made floors:** the hub, the city templates and the boss arenas are text templates
   painted onto the grid (each grid point takes the template cell under it; ramps and bridges
   that fall between points are repaired by the same connecting step). Cities and the hub mark
-  **building footprints** (`H`) kept free for buildings. A boss floor stamps the arena at the
+  **building footprints** (`H`) where buildings stand. A boss floor stamps the arena at the
   far end and builds the approach (islands, rooms, walkways) leading to its entrances.
+- **Buildings you can walk into:** small rectangles of 2 m modules (walls, windows, one
+  doorway, furniture), from text layouts in the content. **Kept** buildings stand only in safe
+  zones: two houses on the hub; in cities the tavern, market hall, healer's house and rune
+  study, each with its NPC inside facing the door (NPCs without a building keep a stall).
+  Everywhere else buildings are **abandoned ruins** (cracked walls, scaffolding, some walls
+  fallen into walkable rubble, a dirt floor), 1–2 per normal or boss floor in ordinary rooms,
+  sometimes with monsters or a chest inside. No roofs: while a player is inside, the walls
+  facing the camera sink to a low stub and rise again when everyone has left.
+  Big furniture (beds, tables, shelves, the bar) blocks the grid points around it (`Furniture`:
+  blocks movement, not sight), so you walk around it; candles and chairs don't. The doorway and
+  the NPC's spot stay free, and no room is ever cut in two.
+  The irregular grid is **fitted to the walls**: the grid points nearest each wall line move
+  onto it (a meter at most, quads stay convex), so the wall points (`BuildingWall`: block
+  movement and sight) make the walls exactly, and walking, sight, the map and the fog follow
+  them. A building's pieces appear in the fog once ground around them has been explored.
 - **Blender blocks:** each biome has a block set modelled in Blender as unit cubes: 5 shapes
   (one corner, edge, diagonal, inner corner, full) plus ramps, liquids, bridges and variants. For each cell
   and height layer, the cell's 4 corners pick a block and rotation (marching squares), and the

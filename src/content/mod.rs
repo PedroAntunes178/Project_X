@@ -21,6 +21,7 @@ pub mod skills;
 pub mod sounds;
 pub mod stations;
 pub mod statuses;
+pub mod structures;
 
 use bevy::prelude::*;
 
@@ -43,6 +44,7 @@ impl Plugin for BaseContentPlugin {
         characters::register(app);
         appearances::register(app);
         stations::register(app);
+        structures::register(app);
     }
 }
 
