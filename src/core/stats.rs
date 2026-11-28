@@ -73,7 +73,7 @@ pub struct Stats {
 }
 
 impl Stats {
-    /// Starting stats, e.g. from `CharacterDef::starting_stats`.
+    /// Starting stats, e.g. from `RaceDef::starting_stats`.
     pub fn new(starting: [u32; 5]) -> Self {
         Self {
             trained: starting.map(|value| StatProgress { value, xp: 0.0 }),

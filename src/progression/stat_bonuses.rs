@@ -8,7 +8,8 @@
 //! The curves are gentle: a character with the starting 10 in every stat is almost exactly
 //! "base", and a stat at S grade (900+) roughly doubles what it affects.
 
-use crate::core::stats::MAX_STAT;
+use crate::core::races::RaceDef;
+use crate::core::stats::{MAX_STAT, Stat};
 
 /// Cleans a stat value: NaN → 0, clamped to `0..=2 × MAX_STAT`.
 fn sane(value: f32) -> f32 {
@@ -22,6 +23,26 @@ fn sane(value: f32) -> f32 {
 /// A stat as a fraction of `MAX_STAT` (0 at 0, 1 at 999).
 fn fraction(value: f32) -> f32 {
     sane(value) / MAX_STAT as f32
+}
+
+// ---------------------------------------------------------------------------------------------
+// Race talent
+// ---------------------------------------------------------------------------------------------
+
+/// How much faster `race` trains `stat`: the race's talent (`RaceDef::talent`), 1.0 for the
+/// stats it has no talent for. Multiplies every `StatXpGained` before it's added. Kept within
+/// `1.0..=2.0` so broken content can't stall or explode growth.
+pub fn talent_multiplier(race: &RaceDef, stat: Stat) -> f32 {
+    race.talent
+        .iter()
+        .find(|(s, _)| *s == stat)
+        .map_or(1.0, |(_, m)| {
+            if m.is_finite() {
+                m.clamp(1.0, 2.0)
+            } else {
+                1.0
+            }
+        })
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -146,6 +167,27 @@ pub fn throw_range_multiplier(dexterity: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn talent_multiplies_only_the_talented_stats() {
+        use crate::core::ids::{BodyId, RaceId};
+        use crate::core::rigs::RigTemplate;
+        let mut avian = RaceDef {
+            id: RaceId("avian"),
+            name: "Avian",
+            rig: RigTemplate::Skinned,
+            body: BodyId("medium"),
+            starting_stats: [10; 5],
+            talent: &[(Stat::Agility, 1.15), (Stat::Dexterity, 1.15)],
+        };
+        assert_eq!(talent_multiplier(&avian, Stat::Agility), 1.15);
+        assert_eq!(talent_multiplier(&avian, Stat::Dexterity), 1.15);
+        assert_eq!(talent_multiplier(&avian, Stat::Strength), 1.0);
+        // Broken numbers are kept in range.
+        avian.talent = &[(Stat::Agility, f32::NAN), (Stat::Magic, 50.0)];
+        assert_eq!(talent_multiplier(&avian, Stat::Agility), 1.0);
+        assert_eq!(talent_multiplier(&avian, Stat::Magic), 2.0);
+    }
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3

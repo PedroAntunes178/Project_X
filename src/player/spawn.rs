@@ -15,6 +15,7 @@ use crate::core::grid::{FloorGrid, PointId, SpawnKind};
 use crate::core::items::{Equipment, Gold, Inventory};
 use crate::core::messages::{FloorGenerated, Teleported};
 use crate::core::monsters::CharacterDef;
+use crate::core::races::RaceDef;
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::{AppState, RunState};
@@ -44,13 +45,14 @@ pub fn start_points(grid: &FloorGrid, start: PointId, count: usize) -> Vec<Point
 /// On `FloorGenerated`: spawn the player if there is none yet, otherwise move every player to
 /// the new floor's start. Either way, send `Teleported` so smoothed visuals (camera, animation)
 /// jump instead of swinging across the map.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn place_players_on_new_floor(
     mut commands: Commands,
     mut floors: MessageReader<FloorGenerated>,
     grid: Option<Res<FloorGrid>>,
     run: Option<Res<RunState>>,
     characters: Res<Registry<CharacterDef>>,
+    races: Res<Registry<RaceDef>>,
     mut players: Query<
         (
             Entity,
@@ -84,8 +86,15 @@ pub(super) fn place_players_on_new_floor(
             error!("no CharacterDef for {character}; can't spawn the player");
             return;
         };
+        // The race gives the starting stats (a missing race only happens with broken content,
+        // which validation reports at startup).
+        let stats = races
+            .get(def.race)
+            .map_or([10; 5], |race| race.starting_stats);
         let position = grid.world_pos(start);
-        let player = commands.spawn(player_bundle(def, position, start)).id();
+        let player = commands
+            .spawn(player_bundle(def, stats, position, start))
+            .id();
         info!(
             "spawned {} at point {} on floor {}",
             def.name, start.0, floor.depth
@@ -120,7 +129,12 @@ pub(super) fn place_players_on_new_floor(
 /// Other modules add their own parts when `Player` appears: progression adds `XpFatigue`,
 /// inventory adds `QuickSlots`, `CarryLoad`, `ActiveGear`... Persistence may overwrite health,
 /// stats, skills, inventory and gold right after, when continuing a saved run.
-fn player_bundle(def: &CharacterDef, position: Vec3, point: PointId) -> impl Bundle {
+fn player_bundle(
+    def: &CharacterDef,
+    starting_stats: [u32; 5],
+    position: Vec3,
+    point: PointId,
+) -> impl Bundle {
     (
         (
             Name::new(def.name),
@@ -137,7 +151,7 @@ fn player_bundle(def: &CharacterDef, position: Vec3, point: PointId) -> impl Bun
             Health::new(def.max_health),
             BaseMaxHealth(def.max_health),
             MoveSpeed(def.move_speed),
-            Stats::new(def.starting_stats),
+            Stats::new(starting_stats),
             Level(1),
             Skills::default(),
             StatusEffects::default(),

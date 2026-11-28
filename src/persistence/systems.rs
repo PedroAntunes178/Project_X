@@ -12,6 +12,7 @@ use crate::core::components::{Health, Player};
 use crate::core::items::{Equipment, Gold, Inventory};
 use crate::core::messages::{FloorGenerated, RunEnded};
 use crate::core::monsters::CharacterDef;
+use crate::core::races::{RaceDef, starting_stats};
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::settings::Settings;
@@ -422,6 +423,7 @@ pub(crate) fn record_run_end(
     run: Option<Res<RunState>>,
     players: Query<(Entity, PlayerData), With<Player>>,
     characters: Res<Registry<CharacterDef>>,
+    races: Res<Registry<RaceDef>>,
     save_dir: Res<SaveDir>,
     mut profiles: ResMut<Profiles>,
     mut leaderboard: ResMut<Leaderboard>,
@@ -479,10 +481,7 @@ pub(crate) fn record_run_end(
     let live = snapshot_players(&players).into_iter().next();
     let saved = active.run.as_ref().and_then(|s| s.players.first().cloned());
     let player = live.or(saved).unwrap_or_default();
-    let starting_stats = characters
-        .get(run.character)
-        .map(|c| c.starting_stats)
-        .unwrap_or([0; 5]);
+    let starting_stats = starting_stats(&characters, &races, run.character).unwrap_or([0; 5]);
     // Victory also ends this character's life, so it is remembered the same way as a death.
     let life = PastLife::from_character(
         run.character,

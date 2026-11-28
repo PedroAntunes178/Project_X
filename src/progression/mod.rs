@@ -232,6 +232,29 @@ mod tests {
     }
 
     #[test]
+    fn race_talent_speeds_up_its_stats() {
+        use crate::content::races::ORC;
+        use crate::core::components::Race;
+        let mut app = test_app();
+        let player = spawn_player(&mut app);
+        app.world_mut().entity_mut(player).insert(Race(ORC));
+        // 11 XP: two points for anyone at 10 needs 12.1 (6.0 + 6.1). The orc's talent
+        // (Strength ×1.15) makes it 12.65; Agility isn't a talent and stays at one point.
+        for stat in [Stat::Strength, Stat::Agility] {
+            app.world_mut().write_message(StatXpGained {
+                entity: player,
+                stat,
+                amount: 11.0,
+                source: None,
+            });
+        }
+        run(&mut app, 3);
+        let stats = app.world().get::<Stats>(player).unwrap();
+        assert_eq!(stats.trained(Stat::Strength), 12);
+        assert_eq!(stats.trained(Stat::Agility), 11);
+    }
+
+    #[test]
     fn nothing_happens_while_paused() {
         let mut app = test_app();
         let player = spawn_player(&mut app);

@@ -197,7 +197,7 @@ impl PastLife {
     /// Builds the record from a character's final skills and stats.
     ///
     /// `starting_stats` are the values the character began the run with
-    /// (`CharacterDef::starting_stats`): only what was trained *above* them counts as earned.
+    /// (`RaceDef::starting_stats` of its race): only what was trained *above* them counts as earned.
     /// Skills and stats with no XP earned are left out of the maps.
     pub fn from_character(
         character: CharacterId,

@@ -15,15 +15,16 @@
 use bevy::prelude::*;
 
 use crate::content::skills::armor_proficiency;
-use crate::core::components::{Level, Player};
+use crate::core::components::{Level, Player, Race};
 use crate::core::difficulty::xp_scale;
 use crate::core::ids::SkillId;
 use crate::core::items::{Equipment, ItemDef, ItemKind};
 use crate::core::messages::{DamageDealt, DamageKind, EntityDied, SkillXpGained, StatXpGained};
+use crate::core::races::RaceDef;
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::stats::{Stat, Stats};
-use crate::progression::api::SkillLeveledUp;
+use crate::progression::api::{SkillLeveledUp, talent_multiplier};
 
 use super::xp::{XpFatigue, apply_stat_xp as add_stat_xp, apply_xp, character_level};
 
@@ -196,17 +197,28 @@ pub(super) fn apply_skill_xp(
 /// `StatXpGained` → `Stats::trained`, capped at `MAX_STAT`.
 ///
 /// Senders already apply `difficulty::xp_scale` where they know a source level; gains with a
-/// `source` also get diminishing returns here (see `fatigue_factor`).
+/// `source` also get diminishing returns here (see `fatigue_factor`), and the character's race
+/// talent makes its talented stats grow a little faster (see `talent_multiplier`).
+#[allow(clippy::type_complexity)]
 pub(super) fn apply_stat_xp(
     mut gains: MessageReader<StatXpGained>,
-    mut characters: Query<(&mut Stats, Option<&Level>, Option<&mut XpFatigue>)>,
+    mut characters: Query<(
+        &mut Stats,
+        Option<&Level>,
+        Option<&mut XpFatigue>,
+        Option<&Race>,
+    )>,
     levels: Query<&Level>,
+    races: Option<Res<Registry<RaceDef>>>,
 ) {
     for gain in gains.read() {
-        let Ok((mut stats, level, fatigue)) = characters.get_mut(gain.entity) else {
+        let Ok((mut stats, level, fatigue, race)) = characters.get_mut(gain.entity) else {
             continue;
         };
-        let amount = gain.amount * fatigue_factor(gain.source, level, fatigue, &levels);
+        let talent = race
+            .and_then(|race| races.as_deref()?.get(race.0))
+            .map_or(1.0, |race| talent_multiplier(race, gain.stat));
+        let amount = gain.amount * talent * fatigue_factor(gain.source, level, fatigue, &levels);
         let progress = &mut stats.trained[gain.stat.index()];
         if add_stat_xp(progress, amount) > 0 {
             debug!(
