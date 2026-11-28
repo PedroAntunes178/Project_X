@@ -1,164 +1,141 @@
 //! Boss floors: the boss's hand-made arena, stamped at the far end of the floor, and a
-//! procedural approach (zones, as on normal floors) leading from the player start to it.
+//! procedural approach (noise islands, rooms and walkways, as on normal floors) leading from
+//! the player start to it.
 //!
 //! Layout (looking down, the arena "south"):
 //!
 //! ```text
-//!   . . . approach zones . . .      <- the player starts in the zone farthest from the arena
-//!   . . . . [ plaza ] . . . . .     <- root zone: always flat ground in front of the entrances
-//!            = = =                  <- bridges over a two-point gap of abyss
-//!          [ E E E ]                <- the arena, turned so its entrances face the approach
-//!          [  ...B ]
+//!   [start]  . . . rooms and walkways . . .   <- the start room is the one farthest away
+//!         . . . . [room] . . . .
+//!                   =                         <- a walkway bridges the abyss around the arena
+//!               [ E E E ]                     <- the arena, turned so its entrances face the
+//!               [  ...B ]                        approach
 //! ```
+//!
+//! The arena is a sealed room: walkways may end at its entrances but never cross it.
 
 use bevy::prelude::*;
 use rand::RngExt;
 
-use crate::core::biomes::Barrier;
-use crate::core::difficulty::floor_size;
-use crate::core::grid::{SpawnKind, Terrain};
+use crate::core::grid::{FloorGrid, POINT_SPACING, SpawnKind, Terrain};
 use crate::core::rng::RunRng;
 
-use super::canvas::Canvas;
+use super::api::RoomRole;
 use super::content::FloorContent;
-use super::features::{furnish, shaping};
-use super::island::{Island, IslandSpec, ZoneKind};
+use super::features::build_walls;
+use super::land::{NoiseSeed, assign_heights, shape_land};
+use super::layout::{Layout, Room};
+use super::normal::{ensure_a_room, floor_radius, room_count};
+use super::rooms::{assign_early_roles, assign_late_roles, place_rooms};
 use super::spawns::{Populate, place_start, populate};
 use super::stamp::{Mark, Stamp};
 use super::stream_label;
-use super::styles::outline;
+use super::walkways::{connect_leftovers, connect_rooms, widen};
 
-/// Rows of abyss between the approach and the arena (crossed by bridges).
-const GAP_ROWS: u32 = 2;
-/// The plaza in front of the arena: rows deep, and points wider than the entrances on each side.
-const PLAZA_ROWS: u32 = 3;
-const PLAZA_MARGIN: u32 = 3;
+/// Abyss kept free of land around the arena, in meters (walkways bridge it).
+const ARENA_GAP: f32 = 2.0 * POINT_SPACING;
+/// Room for the approach in front of the arena, in meters.
+const APPROACH: f32 = 34.0;
+/// The approach is smaller than a whole floor: this share of a normal floor's rooms.
+const APPROACH_ROOMS: f32 = 0.6;
 
-pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
+pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
     let depth = content.depth;
-    let mut rng = run_rng.for_floor(depth, &stream_label("layout", attempt));
-    let arena = face_north(content.arena.clone().unwrap_or_else(Stamp::round_arena));
-
-    // Room for the arena at the south end plus an approach of at least ~20 rows.
-    let size = floor_size(depth).max(arena.width + 10).max(arena.rows + 24);
-    let canvas = Canvas::new(size, size);
-    let arena_x = (size - arena.width) / 2;
-    let arena_z = size - 2 - arena.rows;
-
-    // Entrances, in canvas coordinates.
-    let entrances: Vec<UVec2> = arena
-        .marked(Mark::Entrance)
-        .map(|e| UVec2::new(arena_x + e.x, arena_z + e.y))
-        .collect();
-    let entrance_height = entrances
-        .first()
-        .map_or(0, |e| arena.get(e.x - arena_x, e.y - arena_z).1);
-    let min_x = entrances.iter().map(|e| e.x).min().unwrap_or(size / 2);
-    let max_x = entrances.iter().map(|e| e.x).max().unwrap_or(size / 2);
-
-    // The plaza: flat ground right in front of the entrances (rows above the gap).
-    let last_row = arena_z - GAP_ROWS - 1;
-    let plaza: Vec<usize> = (last_row + 1 - PLAZA_ROWS..=last_row)
-        .flat_map(|z| {
-            let from = min_x.saturating_sub(PLAZA_MARGIN).max(1);
-            let to = (max_x + PLAZA_MARGIN).min(size - 2);
-            (from..=to).map(move |x| (x, z))
-        })
-        .map(|(x, z)| canvas.index(x, z))
-        .collect();
-
-    // The approach's outline fills the rows above the plaza.
-    let half_width = size as f32 / 2.0 - 1.5;
-    let half_height = (last_row as f32 - 1.0) / 2.0;
-    let centre = Vec2::new((size - 1) as f32 / 2.0, 1.0 + half_height);
-    let radii = Vec2::new(
-        half_width * rng.random_range(0.85..1.0),
-        half_height * rng.random_range(0.95..1.15),
-    );
-    let mut shape = outline(content.style, &canvas, centre, radii, 0.0, &plaza, &mut rng);
-    for p in 0..canvas.len() {
-        if canvas.xz(p).1 > last_row {
-            shape.land[p] = false;
-            shape.rock[p] = false;
-        }
-    }
-
-    // The plaza is the root zone. In cliff biomes, keep the arena level with the plaza.
-    let shaping = shaping(content, &mut rng);
-    let cliff = content.barrier == Barrier::Cliff;
-    let root_height = entrance_height.max(if cliff {
-        rng.random_range(0..=2)
-    } else {
-        rng.random_range(0..=shaping.max_height.min(1))
-    });
-    // The approach is smaller than a whole floor: at most 5 zones.
     let rules = &content.rules;
-    let (min_zones, max_zones) = (rules.zones.0.min(4), rules.zones.1.clamp(1, 5));
-    let spec = IslandSpec {
-        land: shape.land,
-        zone_count: rng.random_range(min_zones..=max_zones.max(min_zones)) as usize,
-        barrier: content.barrier,
-        root_seed: plaza[plaza.len() / 2],
-        root_points: plaza.clone(),
-        root_height,
-        locked_rooms: usize::from(rng.random::<f32>() < rules.locked_zone_chance),
-        secret_rooms: usize::from(rng.random::<f32>() < rules.secret_zone_chance),
-        shaping,
-    };
-    let mut island = Island::build(size, size, spec, &mut rng);
+    let mut rng = run_rng.for_floor(depth, &stream_label("layout", attempt));
+    let mut grid_rng = run_rng.for_floor(depth, &stream_label("grid", attempt));
+    let arena = face_north(content.arena.clone().unwrap_or_else(Stamp::round_arena));
+    let extent = arena.extent();
 
-    // Stamp the arena, lifted so its entrances are level with the plaza. Arena points belong
-    // to no zone and are reserved, so plateaus, pillars and spawns leave them alone.
-    let lift = root_height - entrance_height;
-    let arena_points = arena.paint(&mut island.canvas, arena_x, arena_z, lift);
+    let radius = floor_radius(depth)
+        .max(extent.y + APPROACH)
+        .max(extent.x / 2.0 + ARENA_GAP + APPROACH / 2.0);
+    let grid = FloorGrid::hex_quads(
+        depth,
+        FloorGrid::hex_rings_for_radius(radius),
+        &mut grid_rng,
+    );
+    let levels = rng.random_range(rules.height_levels.0..=rules.height_levels.1);
+    let arena_top = arena.cells.iter().map(|&(_, h)| h).max().unwrap_or(0);
+    let mut layout = Layout::new(grid, levels.max(arena_top));
+
+    // The arena at the far (+z) end, as far out as the floor's circle allows: its corners stay
+    // inside `radius`. Its entrances (row 0) face the centre.
+    let half_width = extent.x / 2.0 + POINT_SPACING;
+    let far_row = (radius * radius - half_width * half_width).max(0.0).sqrt() - POINT_SPACING;
+    let origin = Vec2::new(-extent.x / 2.0, far_row - extent.y);
+    let stamped = arena.paint_on(&mut layout, origin, 0);
+    for &p in &stamped.points {
+        layout.reserved[p] = true;
+    }
+    // No approach land beside or behind the arena: it stands alone at the end of the floor.
+    let keep_out: Vec<bool> = (0..layout.len())
+        .map(|i| layout.pos(i).y >= origin.y - ARENA_GAP)
+        .collect();
+
+    // The approach's land and rooms, then the arena as a sealed room entered at its entrances.
+    let seed = NoiseSeed::draw(&mut rng);
+    shape_land(&mut layout, rules, radius, &keep_out, seed);
+    let wanted = (room_count(rules, radius, &mut rng) as f32 * APPROACH_ROOMS).ceil() as usize;
+    place_rooms(
+        &mut layout,
+        rules,
+        wanted.max(1),
+        radius,
+        &keep_out,
+        &mut rng,
+    );
+    ensure_a_room(&mut layout);
+
+    let arena_points: Vec<usize> = stamped
+        .points
+        .iter()
+        .copied()
+        .filter(|&p| layout.is_land(p))
+        .collect();
+    let boss_at = stamped.marked(Mark::Boss).next();
+    let entrances: Vec<usize> = stamped.marked(Mark::Entrance).collect();
+    let centre = boss_at.unwrap_or(arena_points[0]);
+    let arena_room = layout.rooms.len();
     for &p in &arena_points {
-        island.reserved[p] = true;
+        layout.room_of[p] = Some(arena_room);
     }
-    // Bridges from each entrance straight across the gap to the plaza.
-    for e in &entrances {
-        let entrance = island.canvas.index(e.x, e.y);
-        if island.canvas.height[entrance] != root_height {
-            continue; // an entrance on another level: reached from inside the arena only
-        }
-        for row in 1..=GAP_ROWS {
-            let p = island.canvas.index(e.x, e.y - row);
-            island.canvas.set(p, Terrain::Bridge, root_height);
-            island.crossing[p] = true;
-            island.reserved[p] = true;
-        }
+    layout.rooms.push(Room {
+        role: RoomRole::Arena,
+        centre,
+        level: entrances.first().map_or(0, |&e| layout.height(e)),
+        anchors: if entrances.is_empty() {
+            vec![centre]
+        } else {
+            entrances.clone()
+        },
+        points: arena_points.clone(),
+        door: None,
+        links: 0,
+    });
+
+    let arena_pos = layout.pos(centre);
+    let start_room = assign_early_roles(&mut layout, rules, Some(arena_pos), &mut rng);
+    if levels > 0 {
+        assign_heights(&mut layout, start_room, &mut rng);
     }
+    connect_rooms(&mut layout, rules, &mut rng);
+    widen(
+        &mut layout,
+        rng.random_range(rules.walkway_width.0..=rules.walkway_width.1),
+    );
+    let start = place_start(&mut layout, start_room, &mut rng);
+    build_walls(&mut layout, rules, seed, &mut rng);
+    connect_leftovers(&mut layout, start, Some(&stamped.prefer));
 
-    // The player starts as far from the arena as the crossings go.
-    let start_zone = (0..island.zones.len())
-        .filter(|&z| island.zones[z].kind == ZoneKind::Main && island.zones[z].connected)
-        .max_by_key(|&z| {
-            let far = island
-                .canvas
-                .distance(island.zones[z].seed, island.zones[0].seed);
-            (island.zones[z].tree_depth, far as u32)
-        })
-        .unwrap_or(0);
-    let start = place_start(&mut island, start_zone, &mut rng);
-    furnish(&mut island, content, &shape.rock, start, &mut rng);
-    island.settle_liquids();
-
-    // Stairs (except on the final floor) wait behind the boss: the arena ground farthest
-    // from the entrances.
-    let boss_at = arena
-        .marked(Mark::Boss)
-        .next()
-        .map(|b| island.canvas.index(arena_x + b.x, arena_z + b.y));
+    // Stairs (except on the final floor) wait behind the boss: the arena ground farthest from
+    // the entrances.
     if !content.is_final {
-        let open = island.canvas.reachable_openly(start);
-        let entrance_points: Vec<usize> = entrances
-            .iter()
-            .map(|e| island.canvas.index(e.x, e.y))
-            .collect();
-        let c = &island.canvas;
-        let distance_to_entrances = |p: usize| {
-            entrance_points
+        let open = layout.reachable_openly(start);
+        let from_entrances = |p: usize| {
+            entrances
                 .iter()
-                .map(|&e| c.distance(p, e))
+                .map(|&e| layout.distance(p, e))
                 .fold(f32::MAX, f32::min)
         };
         let stairs = arena_points
@@ -166,39 +143,41 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Canvas {
             .copied()
             .filter(|&p| {
                 open[p]
-                    && c.terrain[p] == Terrain::Ground
+                    && layout.terrain(p) == Terrain::Ground
                     && Some(p) != boss_at
-                    && c.neighbors(p)
-                        .all(|q| c.is_walkable(q) && c.height[q] == c.height[p])
+                    && layout
+                        .neighbors(p)
+                        .all(|q| layout.is_walkable(q) && layout.height(q) == layout.height(p))
             })
-            .max_by(|&a, &b| distance_to_entrances(a).total_cmp(&distance_to_entrances(b)));
+            .max_by(|&a, &b| from_entrances(a).total_cmp(&from_entrances(b)));
         if let Some(stairs) = stairs {
-            island.canvas.terrain[stairs] = Terrain::StairsDown;
+            let height = layout.height(stairs);
+            layout.set(stairs, Terrain::StairsDown, height);
         }
     }
-    island.canvas.prune_unreachable();
+    assign_late_roles(&mut layout, start, &mut rng);
+    layout.prune_unreachable();
 
     // The boss on its mark, then the approach's monsters and loot.
     if let (Some(boss), Some(at)) = (content.boss, boss_at)
-        && island.canvas.is_walkable(at)
+        && layout.is_walkable(at)
     {
-        island.canvas.spawn(at, SpawnKind::Monster(boss));
+        layout.spawn(at, SpawnKind::Monster(boss));
     }
     let mut spawn_rng = run_rng.for_floor(depth, &stream_label("spawns", attempt));
     let mut field_rng = run_rng.for_floor(depth, "field_stations");
     populate(
-        &mut island,
+        &mut layout,
         content,
         start,
         Populate {
-            monsters: true,
             mini_boss: false,
             field_stations: false,
         },
         &mut spawn_rng,
         &mut field_rng,
     );
-    island.canvas
+    layout
 }
 
 /// Turns the arena so that most of its entrances are on its first row (facing the approach).

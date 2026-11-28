@@ -4,14 +4,13 @@
 use bevy::prelude::*;
 
 use crate::core::arena::{ArenaDef, ArenaLayout};
-use crate::core::biomes::{Barrier, BiomeDef, GatherableDef, LayoutRules, gatherables_for};
+use crate::core::biomes::{BiomeDef, GatherableDef, LayoutRules, gatherables_for};
 use crate::core::ids::{BiomeId, ItemId, MonsterId};
 use crate::core::monsters::{MonsterDef, MonsterRank, monsters_for};
 use crate::core::registry::Registry;
 use crate::core::tower::{FloorKind, TowerPlan};
 
 use super::stamp::Stamp;
-use super::styles::Style;
 
 /// What lives on one floor, and what kind of floor it is.
 #[derive(Debug, Clone)]
@@ -20,11 +19,8 @@ pub struct FloorContent {
     pub kind: FloorKind,
     pub biome: Option<BiomeId>,
     pub biome_name: &'static str,
-    /// What separates zones (from the biome).
-    pub barrier: Barrier,
     /// How the floor is shaped (from the biome, with depth applied: `LayoutRules::at_depth`).
     pub rules: LayoutRules,
-    pub style: Style,
     /// The last floor (final boss): no stairs down.
     pub is_final: bool,
     pub boss: Option<MonsterId>,
@@ -96,9 +92,7 @@ impl FloorContent {
             kind,
             biome: biome_id,
             biome_name: biome.map_or("none", |b| b.name),
-            barrier: biome.map_or(Barrier::Wall, |b| b.barrier),
             rules,
-            style: Style::from_name(rules.generator),
             is_final: plan.is_final_floor(depth),
             boss,
             mini_boss: floor.and_then(|f| f.mini_boss),

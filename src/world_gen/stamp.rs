@@ -2,7 +2,13 @@
 //!
 //! A stamp is a small rectangle of terrain and heights plus *marks* (where the player starts,
 //! where an NPC stands...). Generators can turn and mirror a stamp for variety, then paint it
-//! onto a `Canvas`.
+//! onto the floor's grid (`paint_on`).
+//!
+//! The template is a raster (cell `(x, z)` lies `(x, z) · POINT_SPACING` from its corner) and
+//! the grid is not, so painting gives each grid point the terrain of the cell under it. Thin
+//! things (a one-cell ramp, a bridge) can fall between grid points; the floor builders repair
+//! that afterwards with `walkways::connect_leftovers`, which prefers points where the template
+//! is walkable (`Stamped::prefer`).
 //!
 //! ## Template format
 //! Like boss arenas (see `core::arena`): a `terrain:` section and an optional `heights:`
@@ -18,6 +24,7 @@
 //! | `C` `R` `F` | city-quality cauldron, rune desk, campfire |
 //! | `c` | a passive critter |
 //! | `s` | a stall slot (cities): NPCs and stations are shuffled over these |
+//! | `H` | a building footprint (a wall for now; task 30 puts buildings there) |
 //!
 //! Every mark stands on ground.
 
@@ -29,7 +36,9 @@ use crate::core::arena::ArenaLayout;
 use crate::core::grid::{SpawnKind, StationKind, StationQuality, Terrain, npc};
 use crate::core::ids::MonsterId;
 
-use super::canvas::Canvas;
+use crate::core::grid::POINT_SPACING;
+
+use super::layout::Layout;
 use super::spawns::pick_weighted;
 
 /// Something a stamp wants at one of its points.
@@ -44,6 +53,8 @@ pub enum Mark {
     Boss,
     /// Boss arenas: where the approach connects (always on the stamp's edge).
     Entrance,
+    /// Part of a building footprint.
+    Footprint,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -120,6 +131,7 @@ impl Stamp {
                     'F' => (Terrain::Ground, Some(Mark::Station(StationKind::Campfire))),
                     'c' => (Terrain::Ground, Some(Mark::Critter)),
                     's' => (Terrain::Ground, Some(Mark::Stall)),
+                    'H' => (Terrain::Wall, Some(Mark::Footprint)),
                     other => return Err(format!("unknown terrain {other:?} at ({x}, {z})")),
                 };
                 let height = match height_row.get(x as usize).copied().unwrap_or('0') {
@@ -233,41 +245,132 @@ impl Stamp {
             .map(|(at, _)| *at)
     }
 
-    /// Paints the stamp onto `canvas` with its top-left point at `(x0, z0)`, raising every
-    /// height by `lift`. Void cells are painted too (they carve out the stamp's shape).
-    /// Returns the canvas index of each stamp point, row by row.
-    pub fn paint(&self, canvas: &mut Canvas, x0: u32, z0: u32, lift: u8) -> Vec<usize> {
-        let mut indices = Vec::with_capacity(self.cells.len());
-        for z in 0..self.rows {
-            for x in 0..self.width {
-                let i = canvas.index(x0 + x, z0 + z);
-                let (terrain, height) = self.get(x, z);
-                let height = if terrain == Terrain::Void {
-                    0
-                } else {
-                    height + lift
-                };
-                canvas.set(i, terrain, height);
-                indices.push(i);
+    /// Paints the stamp onto the grid with the centre of its cell `(0, 0)` at `origin`, raising
+    /// every height by `lift`. Every grid point over the stamp takes the terrain of the cell
+    /// under it (void cells too: they carve out the stamp's shape). The stairs and every mark
+    /// go to the nearest suitable grid point.
+    pub fn paint_on(&self, layout: &mut Layout, origin: Vec2, lift: u8) -> Stamped {
+        let mut stamped = Stamped {
+            points: Vec::new(),
+            prefer: vec![true; layout.len()],
+            marks: Vec::new(),
+            stairs: None,
+            footprints: Vec::new(),
+        };
+        let cell_of = |pos: Vec2| {
+            let cell = ((pos - origin) / POINT_SPACING).round();
+            let inside = cell.x >= 0.0
+                && cell.y >= 0.0
+                && cell.x < self.width as f32
+                && cell.y < self.rows as f32;
+            inside.then(|| UVec2::new(cell.x as u32, cell.y as u32))
+        };
+        let centre_of = |cell: UVec2| origin + cell.as_vec2() * POINT_SPACING;
+        let mut footprint = vec![false; layout.len()];
+        let marked_cells: Vec<UVec2> = self.marked(Mark::Footprint).collect();
+        for (i, on_footprint) in footprint.iter_mut().enumerate() {
+            let Some(cell) = cell_of(layout.pos(i)) else {
+                continue;
+            };
+            let (terrain, height) = self.get(cell.x, cell.y);
+            let height = if terrain == Terrain::Void {
+                0
+            } else {
+                height + lift
+            };
+            // The stairs are placed on one point below; around them it's ground.
+            let painted = if terrain == Terrain::StairsDown {
+                Terrain::Ground
+            } else {
+                terrain
+            };
+            layout.set(i, painted, height);
+            stamped.prefer[i] = terrain.is_walkable();
+            *on_footprint = marked_cells.contains(&cell);
+            stamped.points.push(i);
+        }
+        stamped.footprints = layout.components(&footprint);
+
+        // The nearest point to `cell` that is plain ground and not taken yet.
+        let points = stamped.points.clone();
+        let nearest_free = |layout: &Layout, cell: UVec2, taken: &[usize]| {
+            let at = centre_of(cell);
+            points
+                .iter()
+                .copied()
+                .filter(|&p| layout.terrain(p) == Terrain::Ground && !taken.contains(&p))
+                .min_by(|&a, &b| {
+                    let d = |p: usize| layout.pos(p).distance(at);
+                    d(a).total_cmp(&d(b)).then(a.cmp(&b))
+                })
+        };
+        let mut taken = Vec::new();
+        let stairs_cell = (0..self.rows)
+            .flat_map(|z| (0..self.width).map(move |x| UVec2::new(x, z)))
+            .find(|c| self.get(c.x, c.y).0 == Terrain::StairsDown);
+        if let Some(cell) = stairs_cell
+            && let Some(p) = nearest_free(layout, cell, &taken)
+        {
+            let height = self.get(cell.x, cell.y).1 + lift;
+            layout.set(p, Terrain::StairsDown, height);
+            stamped.stairs = Some(p);
+            taken.push(p);
+        }
+        // The player start first, so it gets the closest spot.
+        let mut marks: Vec<(UVec2, Mark)> = self
+            .marks
+            .iter()
+            .copied()
+            .filter(|(_, m)| *m != Mark::Footprint)
+            .collect();
+        marks.sort_by_key(|(_, m)| *m != Mark::PlayerStart);
+        for (cell, mark) in marks {
+            if let Some(p) = nearest_free(layout, cell, &taken) {
+                stamped.marks.push((p, mark));
+                taken.push(p);
             }
         }
-        indices
+        stamped
+    }
+
+    /// The stamp's size in meters, from the centre of its first cell to its last.
+    pub fn extent(&self) -> Vec2 {
+        Vec2::new(self.width as f32 - 1.0, self.rows as f32 - 1.0) * POINT_SPACING
     }
 }
 
-impl Stamp {
-    /// Spawns what the marks ask for (player start, NPCs, city-quality stations, critters),
-    /// for a stamp painted at `(x0, z0)`. Stall slots and boss marks are left to the caller.
+/// A stamp painted onto the grid (see `Stamp::paint_on`).
+#[derive(Debug, Clone)]
+pub struct Stamped {
+    /// The grid points over the stamp.
+    pub points: Vec<usize>,
+    /// Per grid point: false where the stamp has something you can't walk on (walls, liquid,
+    /// abyss). Repairs prefer to convert the other points.
+    pub prefer: Vec<bool>,
+    /// The grid point for each mark.
+    pub marks: Vec<(usize, Mark)>,
+    pub stairs: Option<usize>,
+    /// Groups of grid points under building footprints (`H`).
+    pub footprints: Vec<Vec<usize>>,
+}
+
+impl Stamped {
+    pub fn marked(&self, mark: Mark) -> impl Iterator<Item = usize> + '_ {
+        self.marks
+            .iter()
+            .filter(move |(_, m)| *m == mark)
+            .map(|(p, _)| *p)
+    }
+
+    /// Spawns what the marks ask for (player start, NPCs, city-quality stations, critters).
+    /// Stall slots, boss marks and entrances are left to the caller.
     pub fn spawn_marks(
         &self,
-        canvas: &mut Canvas,
-        x0: u32,
-        z0: u32,
+        layout: &mut Layout,
         critters: &[(MonsterId, u32)],
         rng: &mut ChaCha8Rng,
     ) {
-        for &(at, mark) in &self.marks {
-            let i = canvas.index(x0 + at.x, z0 + at.y);
+        for &(p, mark) in &self.marks {
             let kind = match mark {
                 Mark::PlayerStart => SpawnKind::PlayerStart,
                 Mark::Npc(name) => SpawnKind::Npc(name),
@@ -278,9 +381,11 @@ impl Stamp {
                 Mark::Critter if !critters.is_empty() => {
                     SpawnKind::Monster(pick_weighted(rng, critters))
                 }
-                Mark::Critter | Mark::Stall | Mark::Boss | Mark::Entrance => continue,
+                Mark::Critter | Mark::Stall | Mark::Boss | Mark::Entrance | Mark::Footprint => {
+                    continue;
+                }
             };
-            canvas.spawn(i, kind);
+            layout.spawn(p, kind);
         }
     }
 }

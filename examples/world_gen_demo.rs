@@ -4,41 +4,42 @@
 //!
 //! Keys: `N` next floor (sends `DescendRequested`, like the stairs), `P` previous floor
 //! (`TravelRequested`), `B` cycle the shown floor's biome (same seed, so you see what each
-//! biome's layout style and rules do with it), `R` new run (new seed), `Left`/`Right` orbit,
+//! biome's layout rules do with it), `H` toggle height levels on every biome (flat is the
+//! default; on: 1–2 levels above the ground), `R` new run (new seed), `Left`/`Right` orbit,
 //! `Up`/`Down` tilt, mouse wheel zoom.
 //!
 //! What you see:
 //! - one dot per floor point, coloured by terrain (legend on screen), at its height;
-//! - grid lines between neighbours on the same level, coloured by height (blue low → orange
+//! - grid lines between neighbours on the same level, coloured by height (grey low → orange
 //!   high); a level change without a ramp (a cliff) has no line;
-//! - spawns as crosses and spheres: player start (white), stairs (magenta), monsters (red,
-//!   mini-boss and boss big), chests (yellow, gold-locked: orange), Iron Keys (cyan),
-//!   stations (purple), NPCs (green), plants (lime).
-//!
-//! The demo adds two demo-only biomes ("Demo Peaks": cliffs between zones, up to five levels;
-//! "Demo Rift": caverns cut by chasms), so all four barrier kinds show up. Set `DEMO_BIOMES=0` to see only the base game's biomes.
+//! - **rooms**: a ring on every point of the room's outline and a big ring at its centre, in
+//!   the colour of the room's role (legend on screen);
+//! - **walkways**: thick white lines along the paths between rooms (bridges and fords too);
+//! - spawns as crosses and spheres: player start (white), monsters (red, mini-boss and boss
+//!   big), chests (yellow, gold-locked: orange), keys (cyan), stations (purple), NPCs (green),
+//!   plants (lime); the stairs are a magenta pole.
 //!
 //! `SEED=42` replays a tower; `FLOOR=10` starts on that floor; `BIOME=frost_caverns` (with
-//! `FLOOR=`) gives that floor another biome; `SCREENSHOT=out.png` saves a screenshot and quits.
-//!
-//! (On startup, `core`'s content check logs that no monsters live in the two demo biomes.
-//! That's expected: they only exist to show the layouts.)
+//! `FLOOR=`) gives that floor another biome; `HEIGHTS=1` starts with heights on;
+//! `SCREENSHOT=out.png` saves a screenshot and quits.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::input::mouse::MouseWheel;
+use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use project_x::content::BaseContentPlugin;
 use project_x::core::CorePlugin;
-use project_x::core::biomes::{Barrier, BiomeDef, Habitat, LayoutRules};
-use project_x::core::grid::{FloorGrid, SpawnKind, StationQuality, Terrain};
-use project_x::core::ids::{BiomeId, MonsterId};
+use project_x::core::biomes::BiomeDef;
+use project_x::core::grid::{FloorGrid, LAYER_HEIGHT, PointId, SpawnKind, StationQuality, Terrain};
+use project_x::core::ids::BiomeId;
 use project_x::core::items::KeyKind;
 use project_x::core::monsters::{MonsterDef, MonsterRank};
-use project_x::core::registry::{RegisterContent, Registry};
+use project_x::core::registry::Registry;
 use project_x::core::rng::RunRng;
 use project_x::core::states::{AppState, RunState};
 use project_x::world_gen::WorldGenPlugin;
-use project_x::world_gen::api::{DescendRequested, TravelRequested};
+use project_x::world_gen::api::{DescendRequested, FloorLayout, RoomRole, TravelRequested};
 
 fn main() {
     let mut app = App::new();
@@ -52,9 +53,9 @@ fn main() {
     .add_plugins((CorePlugin, BaseContentPlugin, WorldGenPlugin))
     .insert_resource(ClearColor(Color::srgb(0.04, 0.04, 0.07)))
     .insert_resource(Orbit {
-        yaw: 0.8,
-        pitch: 55f32.to_radians(),
-        distance: 90.0,
+        yaw: 1.2,
+        pitch: 70f32.to_radians(),
+        distance: 85.0,
     })
     .insert_state(AppState::InRun)
     .add_systems(Startup, setup)
@@ -64,92 +65,49 @@ fn main() {
         (
             start_on_floor.run_if(resource_exists::<RunState>),
             floor_keys,
+            heights_key,
             camera_keys,
             update_camera,
             draw_floor,
+            build_map_mesh,
             update_text,
             screenshot_and_quit,
         ),
     );
-    if std::env::var("DEMO_BIOMES").map_or(true, |v| v != "0") {
-        add_demo_biomes(&mut app);
+    if std::env::var("HEIGHTS").is_ok_and(|v| v != "0") {
+        let mut heights = Heights(false);
+        toggle_heights(app.world_mut(), &mut heights);
+        app.insert_resource(heights);
+    } else {
+        app.insert_resource(Heights(false));
     }
     app.run();
 }
 
-/// Where the demo monster lives: both demo biomes, from floor 1.
-const DEMO_HABITATS: &[Habitat] = &[
-    Habitat {
-        biome: BiomeId("demo_peaks"),
-        from_depth: 1,
-        weight: 1,
-    },
-    Habitat {
-        biome: BiomeId("demo_rift"),
-        from_depth: 1,
-        weight: 1,
-    },
-];
+/// Are height levels switched on (`H`)?
+#[derive(Resource)]
+struct Heights(bool);
 
-/// Biomes with the barriers the base game doesn't use yet, plus one monster living there (a copy
-/// of a base-game monster): content validation wants every biome to have monsters.
-fn add_demo_biomes(app: &mut App) {
-    let monster = app
-        .world()
-        .resource::<Registry<MonsterDef>>()
-        .iter()
-        .find(|m| m.rank == MonsterRank::Normal)
-        .cloned();
-    if let Some(monster) = monster {
-        app.register_content(MonsterDef {
-            id: MonsterId("demo_wanderer"),
-            habitats: DEMO_HABITATS,
-            ..monster
-        });
+/// Height levels used when `H` switches them on.
+const DEMO_HEIGHT_LEVELS: (u8, u8) = (1, 2);
+
+/// Switches every biome between its own height levels and `DEMO_HEIGHT_LEVELS`. Registries
+/// can't change a definition in place, so this builds a new biome registry and swaps it in
+/// (the original levels of all base biomes are flat).
+fn toggle_heights(world: &mut World, heights: &mut Heights) {
+    heights.0 = !heights.0;
+    let old = world.resource::<Registry<BiomeDef>>();
+    let mut new = Registry::<BiomeDef>::default();
+    for biome in old.iter() {
+        let mut biome = biome.clone();
+        biome.layout.height_levels = if heights.0 {
+            DEMO_HEIGHT_LEVELS
+        } else {
+            (0, 0)
+        };
+        new.register(biome);
     }
-    let peaks = LayoutRules {
-        height_levels: (3, 5),
-        ..LayoutRules::DEFAULT
-    };
-    let rift = LayoutRules {
-        generator: "caverns",
-        chasms: 0.12,
-        ..LayoutRules::DEFAULT
-    };
-    for (id, name, barrier, color, layout) in [
-        (
-            "demo_peaks",
-            "Demo Peaks",
-            Barrier::Cliff,
-            Color::srgb(0.6, 0.6, 0.55),
-            peaks,
-        ),
-        (
-            "demo_rift",
-            "Demo Rift",
-            Barrier::Chasm,
-            Color::srgb(0.5, 0.4, 0.6),
-            rift,
-        ),
-    ] {
-        app.register_content(BiomeDef {
-            id: BiomeId(id),
-            name,
-            min_depth: 1,
-            max_depth: None,
-            weight: 1,
-            floor_color: color,
-            wall_color: Color::BLACK,
-            block_set: "models/terrain_blocks.glb",
-            barrier,
-            layout,
-            terrain_style: "ruins",
-            music: None,
-            ambience: None,
-            ground_footstep: None,
-            arena_only: false,
-        });
-    }
+    world.insert_resource(new);
 }
 
 #[derive(Resource)]
@@ -168,7 +126,7 @@ fn setup(mut commands: Commands) {
         InfoText,
         Text::new(""),
         TextFont {
-            font_size: FontSize::Px(15.0),
+            font_size: FontSize::Px(13.0),
             ..default()
         },
         Node {
@@ -244,6 +202,114 @@ fn floor_keys(
     }
 }
 
+/// `H`: toggle height levels, then rebuild the shown floor. An exclusive system (`&mut World`),
+/// because it swaps a whole registry.
+fn heights_key(world: &mut World) {
+    if !world
+        .resource::<ButtonInput<KeyCode>>()
+        .just_pressed(KeyCode::KeyH)
+    {
+        return;
+    }
+    let Some(depth) = world.get_resource::<RunState>().map(|r| r.depth) else {
+        return;
+    };
+    world.resource_scope(|world, mut heights: Mut<Heights>| {
+        toggle_heights(world, &mut heights);
+    });
+    world.write_message(TravelRequested { depth });
+}
+
+/// The floor drawn as one flat-coloured mesh (a "map"): every quad of the grid, its corners
+/// coloured by their terrain, walls raised. Rebuilt whenever the floor changes; the camera
+/// zooms out to fit the floor.
+#[derive(Component)]
+struct MapMesh;
+
+fn build_map_mesh(
+    grid: Option<Res<FloorGrid>>,
+    old: Query<Entity, With<MapMesh>>,
+    mut orbit: ResMut<Orbit>,
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(grid) = grid else { return };
+    if !grid.is_changed() {
+        return;
+    }
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let (mut positions, mut colors, mut indices) = (Vec::new(), Vec::new(), Vec::new());
+    for quad in &grid.quads {
+        if quad.iter().all(|&c| grid.terrain(c) == Terrain::Void) {
+            continue;
+        }
+        let first = positions.len() as u32;
+        for &corner in quad {
+            let point = grid.point(corner);
+            let raise = if point.terrain.blocks_sight() {
+                1.0
+            } else {
+                0.0
+            };
+            let y = if point.terrain == Terrain::Void {
+                -1.0
+            } else {
+                point.height as f32 * LAYER_HEIGHT + raise
+            };
+            positions.push([point.pos.x, y - 0.3, point.pos.y]);
+            // Higher ground is drawn lighter, so terraces show from above.
+            let lift = 1.0 + 0.45 * point.height as f32;
+            let color = map_color(point.terrain).to_linear();
+            colors.push([color.red * lift, color.green * lift, color.blue * lift, 1.0]);
+        }
+        indices.extend([first, first + 1, first + 2, first, first + 2, first + 3]);
+    }
+    let normals = vec![[0.0, 1.0, 0.0]; positions.len()];
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_indices(Indices::U32(indices));
+    commands.spawn((
+        MapMesh,
+        Mesh3d(meshes.add(mesh)),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            unlit: true,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        })),
+    ));
+    let reach = grid
+        .points
+        .iter()
+        .map(|p| p.pos.length())
+        .fold(0.0, f32::max);
+    orbit.distance = (reach * 2.0).clamp(40.0, 200.0);
+}
+
+/// Softer terrain colours for the map mesh (the dots use the brighter `terrain_color`).
+fn map_color(terrain: Terrain) -> Color {
+    match terrain {
+        Terrain::Void => Color::srgb(0.05, 0.05, 0.09),
+        Terrain::Ground => Color::srgb(0.32, 0.5, 0.28),
+        Terrain::Ramp => Color::srgb(0.7, 0.62, 0.3),
+        Terrain::ShallowLiquid => Color::srgb(0.35, 0.65, 0.8),
+        Terrain::Liquid => Color::srgb(0.12, 0.3, 0.7),
+        Terrain::Bridge => Color::srgb(0.55, 0.35, 0.18),
+        Terrain::Wall => Color::srgb(0.5, 0.5, 0.52),
+        Terrain::SecretWall => Color::srgb(0.85, 0.45, 0.85),
+        Terrain::LockedDoor => Color::srgb(1.0, 0.5, 0.0),
+        Terrain::StairsDown => Color::srgb(1.0, 0.2, 0.8),
+    }
+}
+
 /// Camera keys: arrows orbit and tilt, the wheel zooms.
 fn camera_keys(
     keys: Res<ButtonInput<KeyCode>>,
@@ -302,12 +368,62 @@ fn on_ground(position: Vec3) -> Isometry3d {
     )
 }
 
+fn role_color(role: RoomRole) -> Color {
+    match role {
+        RoomRole::Start => Color::WHITE,
+        RoomRole::Stairs => Color::srgb(1.0, 0.2, 0.8),
+        RoomRole::Treasure => Color::srgb(1.0, 0.85, 0.1),
+        RoomRole::Locked => Color::srgb(1.0, 0.5, 0.0),
+        RoomRole::Secret => Color::srgb(1.0, 0.65, 0.75),
+        RoomRole::Lair => Color::srgb(0.95, 0.15, 0.15),
+        RoomRole::Station => Color::srgb(0.6, 0.35, 1.0),
+        RoomRole::Plain => Color::srgb(0.2, 0.8, 0.8),
+        RoomRole::Arena => Color::srgb(0.6, 0.0, 0.0),
+        RoomRole::Town => Color::srgb(0.3, 0.9, 0.4),
+    }
+}
+
+/// Rooms (outline and centre rings in their role's colour) and walkways (white lines).
+fn draw_layout(grid: &FloorGrid, layout: &FloorLayout, gizmos: &mut Gizmos) {
+    for room in &layout.rooms {
+        if room.role == RoomRole::Town {
+            continue; // the whole hand-made floor: nothing to outline
+        }
+        let color = role_color(room.role);
+        let inside = |p: &PointId| room.points.contains(p);
+        for &p in &room.points {
+            let on_outline = grid.neighbors[p.index()].iter().any(|n| !inside(n));
+            if on_outline {
+                gizmos.circle(on_ground(grid.world_pos(p) + Vec3::Y * 0.1), 0.8, color);
+            }
+        }
+        let centre = grid.world_pos(room.centre) + Vec3::Y * 0.15;
+        gizmos.circle(on_ground(centre), 2.2, color);
+        gizmos.circle(on_ground(centre), 2.0, color);
+    }
+    let walkway = |p: PointId| layout.walkways.binary_search(&p).is_ok();
+    for &p in &layout.walkways {
+        for &q in &grid.neighbors[p.index()] {
+            if q > p && walkway(q) && grid.can_step(p, q) {
+                let lift = Vec3::Y * 0.3;
+                let (a, b) = (grid.world_pos(p) + lift, grid.world_pos(q) + lift);
+                gizmos.line(a, b, Color::WHITE);
+                gizmos.line(a + Vec3::Y * 0.05, b + Vec3::Y * 0.05, Color::WHITE);
+            }
+        }
+    }
+}
+
 fn draw_floor(
     grid: Option<Res<FloorGrid>>,
+    layout: Option<Res<FloorLayout>>,
     monsters: Res<Registry<MonsterDef>>,
     mut gizmos: Gizmos,
 ) {
     let Some(grid) = grid else { return };
+    if let Some(layout) = layout {
+        draw_layout(&grid, &layout, &mut gizmos);
+    }
     for id in grid.ids() {
         let point = grid.point(id);
         let position = grid.world_pos(id);
@@ -378,8 +494,12 @@ fn draw_floor(
     }
 }
 
+// Bevy systems often take many parameters; that's fine here.
+#[allow(clippy::too_many_arguments)]
 fn update_text(
     grid: Option<Res<FloorGrid>>,
+    layout: Option<Res<FloorLayout>>,
+    heights: Res<Heights>,
     run: Option<Res<RunState>>,
     rng: Option<Res<RunRng>>,
     biomes: Res<Registry<BiomeDef>>,
@@ -389,7 +509,7 @@ fn update_text(
     let (Some(grid), Some(run), Some(rng)) = (grid, run, rng) else {
         return;
     };
-    if !grid.is_changed() && !run.is_changed() {
+    if !grid.is_changed() && !run.is_changed() && !heights.is_changed() {
         return;
     }
     let plan = run.plan.floor(grid.depth);
@@ -397,9 +517,10 @@ fn update_text(
         .and_then(|f| f.biome)
         .and_then(|b| biomes.get(b))
         .map_or("-".to_string(), |b| {
+            let l = &b.layout;
             format!(
-                "{}  ({} style, {:?} barrier)",
-                b.name, b.layout.generator, b.barrier
+                "{}  (rooms {:?}, liquid {:.2}, chasms {:.2}, rock {:.2}, room walls {:.2}, heights {:?})",
+                b.name, l.rooms, l.liquid, l.chasms, l.rock, l.room_walls, l.height_levels
             )
         });
     let name = |id| monsters.get(id).map_or("?", |m: &MonsterDef| m.name);
@@ -439,13 +560,40 @@ fn update_text(
         grid.points_with(Terrain::LockedDoor).count(),
         grid.points_with(Terrain::SecretWall).count()
     ));
+    if let Some(layout) = layout {
+        let roles: Vec<String> = layout
+            .rooms
+            .iter()
+            .map(|r| format!("{:?}", r.role))
+            .collect();
+        lines.push(format!(
+            "{} rooms: {}  |  {} walkway points",
+            layout.rooms.len(),
+            roles.join(", "),
+            layout.walkways.len()
+        ));
+    }
+    lines.push(format!(
+        "Heights: {}",
+        if heights.0 {
+            "on (H to turn off)"
+        } else {
+            "flat (H to turn on)"
+        }
+    ));
     lines.push(String::new());
     lines.push(
         "Dots: green ground, yellow ramp, blue liquid, light blue ford, brown bridge,".into(),
     );
     lines.push("grey wall, orange locked door, pink secret wall, magenta stairs".into());
     lines.push(
-        "N next floor  P previous  B next biome  R new seed  arrows orbit/tilt  wheel zoom".into(),
+        "Rooms: white start, magenta stairs, yellow treasure, orange locked, light pink secret,"
+            .into(),
+    );
+    lines
+        .push("red lair, purple station, teal plain, dark red arena. White lines: walkways".into());
+    lines.push(
+        "N next floor  P previous  B next biome  H heights  R new seed  arrows orbit/tilt  wheel zoom".into(),
     );
     text.0 = lines.join("\n");
 }

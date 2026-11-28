@@ -19,10 +19,9 @@ use crate::core::messages::FloorGenerated;
 use crate::core::rng::RunRng;
 use crate::core::states::{AppState, RunState};
 use crate::core::tower::FloorKind;
-use crate::world_gen::api::Stairs;
-use crate::world_gen::api::{DescendRequested, TravelRequested};
+use crate::world_gen::api::{DescendRequested, FloorLayout, Stairs, TravelRequested};
 
-use super::generate_floor;
+use super::{generate, generate_floor};
 
 /// How close (world units) a player must walk to the stairs to use them.
 const STAIRS_RADIUS: f32 = 2.0;
@@ -71,7 +70,7 @@ pub fn read_floor_requests(
 
 /// Does the floor change: despawns the old floor's stairs, updates `RunState`, generates the
 /// new floor, applies what the player already discovered there (`FloorMemory`), inserts the
-/// `FloorGrid` resource, spawns the stairs and sends `FloorGenerated`.
+/// `FloorGrid` and `FloorLayout` resources, spawns the stairs and sends `FloorGenerated`.
 ///
 /// An *exclusive system*: it takes `&mut World` instead of queries and resources, so it can
 /// hand the whole world to the floor generator. Exclusive systems run alone (nothing in
@@ -115,13 +114,15 @@ pub fn build_pending_floor(world: &mut World) {
         run.plan.clone()
     };
 
-    // 3. Generate (with the registered generator, so tests and demos can swap it).
-    let generator = world
-        .get_resource::<FloorGenerator>()
-        .map_or(generate_floor as crate::core::grid::FloorGeneratorFn, |g| {
-            g.0
-        });
-    let mut grid = generator(world, &rng, &plan, depth);
+    // 3. Generate (with the registered generator, so tests and demos can swap it). Our own
+    //    generator also tells us the floor's rooms and walkways.
+    let ours = generate_floor as crate::core::grid::FloorGeneratorFn;
+    let generator = world.get_resource::<FloorGenerator>().map_or(ours, |g| g.0);
+    let (mut grid, layout) = if std::ptr::fn_addr_eq(generator, ours) {
+        generate(world, &rng, &plan, depth)
+    } else {
+        (generator(world, &rng, &plan, depth), FloorLayout::default())
+    };
 
     // 4. Doors opened and secrets found on an earlier visit stay open.
     if let Some(memory) = world.resource::<RunState>().memory(depth) {
@@ -162,6 +163,7 @@ pub fn build_pending_floor(world: &mut World) {
         grid.spawns.len()
     );
     world.insert_resource(grid);
+    world.insert_resource(layout);
     world.write_message(FloorGenerated { depth });
 }
 
@@ -182,5 +184,6 @@ pub fn apply_memory(grid: &mut FloorGrid, memory: &FloorMemory) {
 /// `OnExit(AppState::InRun)`: the floor belongs to the run.
 pub fn forget_floor(mut commands: Commands, mut pending: ResMut<PendingFloor>) {
     commands.remove_resource::<FloorGrid>();
+    commands.remove_resource::<FloorLayout>();
     *pending = PendingFloor::None;
 }
