@@ -35,6 +35,7 @@ pub const VERDANT_PALETTE: Palette = Palette {
     accent: Color::srgb(0.84, 0.33, 0.27),
     light: Color::srgb(1.0, 0.68, 0.38),
     sky: Color::srgb(0.08, 0.1, 0.17),
+    cloud: Color::srgb(0.88, 0.9, 0.93),
     ambient: Color::srgb(0.8, 0.85, 1.0),
     ambient_brightness: 300.0,
     sun: Color::srgb(1.0, 0.96, 0.88),
@@ -55,6 +56,7 @@ pub const FROST_PALETTE: Palette = Palette {
     accent: Color::srgb(0.45, 0.85, 1.0),
     light: Color::srgb(0.5, 0.85, 1.0),
     sky: Color::srgb(0.04, 0.07, 0.12),
+    cloud: Color::srgb(0.82, 0.88, 0.95),
     ambient: Color::srgb(0.7, 0.82, 1.0),
     ambient_brightness: 280.0,
     sun: Color::srgb(0.86, 0.92, 1.0),
@@ -75,6 +77,7 @@ pub const ARENA_PALETTE: Palette = Palette {
     accent: Color::srgb(0.75, 0.18, 0.28),
     light: Color::srgb(1.0, 0.55, 0.3),
     sky: Color::srgb(0.07, 0.03, 0.05),
+    cloud: Color::srgb(0.7, 0.64, 0.66),
     ambient: Color::srgb(0.9, 0.8, 0.85),
     ambient_brightness: 200.0,
     sun: Color::srgb(1.0, 0.88, 0.8),
@@ -88,6 +91,10 @@ pub const HUB_PALETTE: Palette = VERDANT_PALETTE;
 pub const STAIRS_DOWN: ModelId = ModelId("stairs_down");
 /// Stairs down to a boss floor: they look ominous, as a warning.
 pub const OMINOUS_STAIRS: ModelId = ModelId("ominous_stairs");
+/// The puffs of the fog-of-war clouds (KayKit Medieval Hexagon, see `assets/models/LICENSES.md`).
+/// The `map` module loads only their mesh and paints it with the biome's `Palette::cloud`.
+pub const CLOUD_BIG: ModelId = ModelId("cloud_big");
+pub const CLOUD_SMALL: ModelId = ModelId("cloud_small");
 
 pub fn register(app: &mut App) {
     app.register_content(BiomeDef {
@@ -160,6 +167,20 @@ pub fn register(app: &mut App) {
         },
         color: Color::srgb(0.45, 0.08, 0.1),
         gltf: None,
+        rig: RigTemplate::Single,
+    })
+    .register_content(ModelDef {
+        id: CLOUD_BIG,
+        shape: PlaceholderShape::Sphere { radius: 1.6 },
+        color: Color::WHITE,
+        gltf: Some("models/kaykit/cloud_big.gltf"),
+        rig: RigTemplate::Single,
+    })
+    .register_content(ModelDef {
+        id: CLOUD_SMALL,
+        shape: PlaceholderShape::Sphere { radius: 1.0 },
+        color: Color::WHITE,
+        gltf: Some("models/kaykit/cloud_small.gltf"),
         rig: RigTemplate::Single,
     });
 }

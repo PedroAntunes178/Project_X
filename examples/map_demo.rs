@@ -13,16 +13,23 @@
 //! - Take the stairs (south east) to floor 2, then `B` to come back: floor 1 is remembered.
 //!
 //! What to look for:
-//! - Unexplored ground looks like the abyss; it appears as you walk (sight radius 12 m, blocked
+//! - Unexplored ground is under clouds; they part as you walk (sight radius 12 m, blocked
 //!   by walls and higher ground). The mini-map (top right) and the full map fill in too.
 //! - The room behind the secret wall stays hidden until you open the wall (or read the scroll).
 //! - The Ruin Rat (east) is only visible while you can see it.
 //! - Map icons: stairs, chests, the locked door, the NPC and campfire spawn points, you.
 //!
+//! The clouds: unexplored ground is under a bank of drifting clouds, misty (a little
+//! see-through) where it meets explored ground. They part as you explore; after a scroll, the
+//! log says how long the slowest frame of the fade took. `GENERATED=1` plays a real generated
+//! floor instead of the hand-made one (`SEED=` picks the tower).
+//!
 //! `SCREENSHOT=out.png cargo run --example map_demo` walks to the secret wall, opens it, steps
 //! inside, saves a screenshot and quits. Options: `MAP=1` takes it with the full map open,
 //! `REVEAL=1` reads the scroll instead of opening the wall, `REVISIT=1` goes to floor 2 and back instead of stepping
-//! into the room (the map and the opened wall are remembered).
+//! into the room (the map and the opened wall are remembered). `FRAMES=1` with `REVEAL=1` also
+//! saves frames of the clouds fading (`out_0.png`...). `HOLD=1` takes the screenshot at the
+//! start, without moving.
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;
@@ -100,8 +107,8 @@ const MEADOW: [&str; 12] = [
 ];
 
 fn main() {
-    App::new()
-        .add_plugins(DefaultPlugins)
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins)
         .add_plugins((CorePlugin, BaseContentPlugin, ArtPlugin))
         .add_plugins((
             WorldGenPlugin,
@@ -111,9 +118,6 @@ fn main() {
             EnemiesPlugin,
             MapPlugin,
         ))
-        // Replaces the generator `WorldGenPlugin` registered (inserting a resource again
-        // overwrites it). `core` also uses it to validate every floor when the run starts.
-        .insert_resource(FloorGenerator(demo_floor))
         .insert_state(AppState::InRun)
         .insert_resource(GlobalAmbientLight {
             brightness: 400.0,
@@ -124,8 +128,52 @@ fn main() {
         .add_systems(PostStartup, start_on_demo_floor)
         .add_systems(OnEnter(AppState::InRun), spawn_help)
         .add_systems(Update, keys)
-        .add_systems(PreUpdate, scripted_screenshot.after(InputSystems))
-        .run();
+        .add_systems(Update, measure_reveal)
+        .add_systems(PreUpdate, scripted_screenshot.after(InputSystems));
+    if std::env::var("GENERATED").is_err() {
+        // Replaces the generator `WorldGenPlugin` registered (inserting a resource again
+        // overwrites it). `core` also uses it to validate every floor when the run starts.
+        app.insert_resource(FloorGenerator(demo_floor));
+    }
+    app.run();
+}
+
+/// After a Cartographer's Scroll, logs the slowest frame of the next 1.5 seconds (the clouds
+/// over the whole floor fade away then). With `SCREENSHOT` and `FRAMES=1`, also saves a few
+/// frames of the fade (`out_0.png`, `out_1.png`...).
+fn measure_reveal(
+    mut commands: Commands,
+    time: Res<Time<Real>>,
+    mut reads: MessageReader<RevealFloorRequested>,
+    mut since: Local<Option<(f32, f32, u32, usize)>>, // (start, worst frame, frames, shots)
+) {
+    let now = time.elapsed_secs();
+    if reads.read().count() > 0 {
+        *since = Some((now, 0.0, 0, 0));
+        return;
+    }
+    let Some((start, worst, frames, shots)) = since.as_mut() else {
+        return;
+    };
+    *worst = worst.max(time.delta_secs());
+    *frames += 1;
+    const SHOT_TIMES: [f32; 4] = [0.05, 0.2, 0.35, 0.6];
+    if let (Ok(path), true) = (std::env::var("SCREENSHOT"), std::env::var("FRAMES").is_ok())
+        && SHOT_TIMES.get(*shots).is_some_and(|&t| now - *start >= t)
+    {
+        let path = path.replace(".png", &format!("_{shots}.png"));
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path));
+        *shots += 1;
+    }
+    if now - *start > 1.5 {
+        info!(
+            "after the scroll: {frames} frames in 1.5 s, the slowest {:.1} ms",
+            *worst * 1000.0
+        );
+        *since = None;
+    }
 }
 
 /// The demo's floor generator: hand-made layouts instead of random ones.
@@ -185,7 +233,19 @@ fn floor_from_ascii(depth: u32, rows: &[&str]) -> FloorGrid {
 
 fn start_on_demo_floor(run: Option<ResMut<RunState>>) {
     if let Some(mut run) = run {
-        run.depth = DEMO_DEPTH;
+        let biomes: Vec<String> = run
+            .plan
+            .floors
+            .iter()
+            .enumerate()
+            .map(|(depth, floor)| format!("{depth}: {:?}", floor.biome.map(|b| b.0)))
+            .collect();
+        info!("the tower's biomes: {}", biomes.join(", "));
+        // `DEPTH=n` (with `GENERATED=1`): start deeper in the tower.
+        run.depth = std::env::var("DEPTH")
+            .ok()
+            .and_then(|d| d.parse().ok())
+            .unwrap_or(DEMO_DEPTH);
     }
 }
 
@@ -257,6 +317,10 @@ fn scripted_screenshot(
         return;
     }
     *step += 1;
+    // `HOLD=1`: don't move or read anything, just take the screenshot.
+    if option("HOLD") && *step < 5 {
+        return;
+    }
     let columns = FLOOR_ONE[0].len() as u32;
     let at = |x: u32, z: u32| {
         grid.as_ref()
@@ -264,7 +328,9 @@ fn scripted_screenshot(
     };
     let player = players.iter().next();
     match *step {
-        1 if option("REVEAL") => {} // leave the wall closed: the scroll shows it in purple
+        // Leave the wall closed: the scroll shows it in purple. (`GENERATED`: no wall here.)
+        1 if option("REVEAL") || option("GENERATED") => {}
+        2 if option("GENERATED") => {}
         1 => {
             // Click the secret wall (8, 6).
             if let (Some(player), Some(wall)) = (player, at(8, 6)) {

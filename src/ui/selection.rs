@@ -84,16 +84,25 @@ fn is_monster(faction: Option<&Faction>) -> bool {
 pub fn draw_selection_markers(
     time: Res<Time<Real>>,
     selections: Query<&Selection, With<Player>>,
-    targets: Query<(&GlobalTransform, Option<&Faction>)>,
+    targets: Query<(
+        &GlobalTransform,
+        Option<&Faction>,
+        Option<&InheritedVisibility>,
+    )>,
     mut outline: Gizmos<SelectionOutlineGizmos>,
     mut ring: Gizmos<SelectionRingGizmos>,
 ) {
     let t = time.elapsed_secs();
     let pulse = 1.0 + PULSE * (t * PULSE_HZ * TAU).sin();
     for selection in &selections {
-        let Ok((transform, faction)) = targets.get(selection.target) else {
+        let Ok((transform, faction, visible)) = targets.get(selection.target) else {
             continue; // gone this frame; the player module clears the selection
         };
+        // The ring is drawn on top of everything, so it would show through the fog of war:
+        // no ring while the target itself is hidden (the map module hides what isn't seen).
+        if visible.is_some_and(|v| !v.get()) {
+            continue;
+        }
         let (scale, _, position) = transform.to_scale_rotation_translation();
         let center = position + Vec3::Y * RING_LIFT;
         let radius = RING_RADIUS * scale.x.clamp(0.5, 3.0) * pulse;
