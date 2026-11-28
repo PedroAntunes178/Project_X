@@ -70,8 +70,11 @@ pub enum Terrain {
     Wall,
     /// Looks like a wall (with a subtle hint) until found; then it becomes `Ground`.
     SecretWall,
-    /// Needs an Iron Key from this floor; then it becomes `Ground`.
+    /// Needs an Iron Key from this floor; then it becomes an `OpenDoor`.
     LockedDoor,
+    /// A door standing open (an unlocked `LockedDoor`, or a doorway that was never locked):
+    /// walkable like `Ground`, doesn't block sight. The terrain draws the open door in its frame.
+    OpenDoor,
     StairsDown,
 }
 
@@ -83,6 +86,7 @@ impl Terrain {
                 | Terrain::Ramp
                 | Terrain::ShallowLiquid
                 | Terrain::Bridge
+                | Terrain::OpenDoor
                 | Terrain::StairsDown
         )
     }

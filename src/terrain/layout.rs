@@ -79,12 +79,18 @@ impl PointLook {
     }
 }
 
-/// Terrain kinds that get a wall prop (and are joined by wall segments).
+/// Terrain kinds that stand in a wall line and get a wall prop: walls, secret walls and doors
+/// (locked or open). Wall segments join walls, but never run into a door.
 pub fn is_wall_like(terrain: Terrain) -> bool {
     matches!(
         terrain,
-        Terrain::Wall | Terrain::SecretWall | Terrain::LockedDoor
+        Terrain::Wall | Terrain::SecretWall | Terrain::LockedDoor | Terrain::OpenDoor
     )
+}
+
+/// Is this point a door (locked or standing open)?
+pub fn is_door(terrain: Terrain) -> bool {
+    matches!(terrain, Terrain::LockedDoor | Terrain::OpenDoor)
 }
 
 fn is_liquid(terrain: Terrain) -> bool {

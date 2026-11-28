@@ -4,7 +4,7 @@
 //! - `SpawnKind::Key(kind)` → the key lying on the ground as [`Loot`] (unless already taken).
 //!   Iron Keys are bound to their floor.
 //! - every `Terrain::LockedDoor` point → a [`Padlock`] to click. Doors opened earlier are already
-//!   `Terrain::Ground` (`world_gen` applies `FloorMemory::opened_points`), so they get none.
+//!   `Terrain::OpenDoor` (`world_gen` applies `FloorMemory::opened_points`), so they get none.
 
 use std::collections::HashSet;
 
@@ -24,6 +24,7 @@ use crate::core::messages::{FloorGenerated, Teleported};
 use crate::core::motion::facing_rotation;
 use crate::core::registry::Registry;
 use crate::core::states::{AppState, RunState};
+use crate::terrain::api::door_angle;
 
 /// How close (meters) the player walks to a chest before opening it.
 pub const CHEST_REACH: f32 = 1.5;
@@ -37,7 +38,8 @@ pub const PADLOCK_HEIGHT: f32 = 0.9;
 
 /// The points reachable from the player start without going through a locked door or a secret
 /// wall, *as the floor was generated*: doors opened since (`FloorMemory::opened_points`, now
-/// `Ground`) still count as closed. Chests outside this area are in locked or secret rooms.
+/// `OpenDoor`) and secret walls found since (now `Ground`) still count as closed. Chests outside
+/// this area are in locked or secret rooms.
 ///
 /// `None` if the floor has no player start (then every chest counts as out in the open).
 pub fn open_area(grid: &FloorGrid, opened: &HashSet<PointId>) -> Option<HashSet<PointId>> {
@@ -194,7 +196,9 @@ pub fn spawn_floor(
                     radius: PADLOCK_REACH,
                 },
                 Model(PADLOCK_MODEL),
-                Transform::from_translation(grid.world_pos(point) + Vec3::Y * PADLOCK_HEIGHT),
+                // Turned like the door, so a lock hangs on each of its faces.
+                Transform::from_translation(grid.world_pos(point) + Vec3::Y * PADLOCK_HEIGHT)
+                    .with_rotation(Quat::from_rotation_y(door_angle(&grid, point))),
                 FloorPos(point),
                 ChestsFloorEntity,
                 DespawnOnExit(AppState::InRun),

@@ -56,7 +56,9 @@ pub fn register(app: &mut App) {
             height: 0.5,
         },
         color: Color::srgb(0.9, 0.45, 0.1),
-        gltf: None,
+        // KayKit's stones and logs with our own fire (`tools/blender/world_objects.py`): the
+        // stones and the fire take the biome's colours, and the fire flickers (`art::flame`).
+        gltf: Some("models/world/campfire.glb"),
         rig: RigTemplate::Single,
     })
     .register_content(ModelDef {

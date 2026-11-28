@@ -68,7 +68,7 @@ pub enum Loot {
 }
 
 /// The lock on a locked door (`Terrain::LockedDoor` at `point`). Clicking it with an Iron Key
-/// from this floor opens the door: the point becomes `Terrain::Ground` and the lock goes away.
+/// from this floor opens the door: the point becomes `Terrain::OpenDoor` and the lock goes away.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Padlock {
     pub point: PointId,
@@ -79,7 +79,7 @@ pub struct Padlock {
 // ---------------------------------------------------------------------------------------------
 
 /// `actor` opened the locked door at `point` with an Iron Key (fact). The point is already
-/// `Terrain::Ground` and remembered in `FloorMemory::opened_points`.
+/// `Terrain::OpenDoor` and remembered in `FloorMemory::opened_points`.
 #[derive(Message, Debug, Clone, Copy)]
 pub struct DoorUnlocked {
     pub actor: Entity,

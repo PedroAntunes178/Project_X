@@ -63,7 +63,8 @@ Colours (vertex colours, linear):
         `wood` (it multiplies by wood / WOOD, so keep WOOD as it is or change `BLENDER_WOOD` in
         src/terrain/blocks.rs too).
     props: greys tinted with a palette colour (stone, foliage... see `Prop::tint` in
-        src/terrain/blocks.rs), except doors, torches and ice, which keep their own colours.
+        src/terrain/blocks.rs), except torches and ice, which keep their own colours, and doors,
+        whose greys (the stone frame) are tinted and colours (wood, iron) kept.
 
 ------------------------------------------------------------------------------------------------
 The pieces (mesh names are what the game looks for)
@@ -83,7 +84,9 @@ The pieces (mesh names are what the game looks for)
         pillar, ruin, boulder   on `Terrain::Wall` points (chosen by WFC, "ruins cluster")
         wall_segment            between neighbouring wall points: x from 0 to 1 (stretched)
         secret_wall             a ruin with a subtle crack (`Terrain::SecretWall`)
-        door                    locked door, spanning x = -1..1 (`Terrain::LockedDoor`)
+        door                    locked door, spanning x = -1..1 (`Terrain::LockedDoor`):
+                                KayKit's dungeon doorway cut down to its arch (see door_props)
+        door_open               the same, the door swung open (`Terrain::OpenDoor`)
         grass, rocks, rubble    decoration on flat ground (WFC, per terrain style)
         torch, crystal          light sources (the biome picks which; the game adds a light)
         icicles                 hang from a cliff edge: x = -1..1, from y = 0 down, in front of
@@ -569,18 +572,120 @@ def prop_boulder():
     return b.build("prop_boulder")
 
 
-def prop_door():
-    b = Builder()
-    b.box((-0.85, 1.15, 0.0), (0.3, 2.3, 0.5), STONE)
-    b.box((0.85, 1.15, 0.0), (0.3, 2.3, 0.5), STONE)
-    b.box((0.0, 2.4, 0.0), (2.0, 0.3, 0.5), STONE)
-    for i in range(4):
-        x = -0.525 + i * 0.35
-        b.box((x, 1.12, 0.0), (0.33, 2.2, 0.14), WOOD if i % 2 == 0 else WOOD_DARK)
-    b.box((0.0, 0.7, 0.0), (1.4, 0.12, 0.2), IRON)
-    b.box((0.0, 1.6, 0.0), (1.4, 0.12, 0.2), IRON)
-    b.box((0.35, 1.15, 0.0), (0.15, 0.25, 0.26), IRON)  # the lock
-    return b.build("prop_door")
+# The doors: KayKit's dungeon doorway (Dungeon Pack `wall_doorway.gltf`, copied unchanged into
+# assets/models/kaykit/source/, see assets/models/LICENSES.md), cut down to the arch around the
+# door. The stone is turned into greys, so the game paints it with the biome's stone colour
+# (`Tint::Greys` in src/terrain/blocks.rs); the wooden door and its iron keep KayKit's colours.
+KAYKIT_DOORWAY = os.path.join(PROJECT, "assets", "models", "kaykit", "source", "wall_doorway.gltf")
+# Half the width of the wall kept around the door (KayKit units), and the height it is cut at.
+DOORWAY_HALF_WIDTH = 1.35
+DOORWAY_HEIGHT = 3.0
+# Scaled so the cut wall spans x = -1..1, the gap between two wall points.
+DOORWAY_SCALE = 1.0 / DOORWAY_HALF_WIDTH
+# How far an open door is swung (radians, around its hinge).
+DOOR_OPEN_ANGLE = math.radians(100)
+
+
+def srgb_to_linear(c):
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def texture_colour(image, uv):
+    """The (linear) colour of a KayKit swatch texture at `uv`."""
+    w, h = image.size
+    x = min(w - 1, max(0, int(uv[0] * w)))
+    y = min(h - 1, max(0, int(uv[1] * h)))
+    i = (y * w + x) * 4
+    px = image.pixels
+    return tuple(srgb_to_linear(px[i + k]) for k in range(3))
+
+
+def kaykit_faces(obj, matrix):
+    """The faces of an imported KayKit mesh: (points in game coordinates, linear colour), with
+    `matrix` (Blender space) applied. Colours are sampled from the texture at each face's middle."""
+    mesh = obj.data
+    image = next(n.image for m in mesh.materials for n in m.node_tree.nodes
+                 if n.type == "TEX_IMAGE" and n.image)
+    uvs = mesh.uv_layers.active.data
+    faces = []
+    for poly in mesh.polygons:
+        pts = []
+        for vi in poly.vertices:
+            co = matrix @ (obj.matrix_world @ mesh.vertices[vi].co)
+            pts.append((co.x, co.z, -co.y))  # Blender -> game axes
+        uv = [sum(uvs[li].uv[k] for li in poly.loop_indices) / poly.loop_total for k in (0, 1)]
+        faces.append((pts, texture_colour(image, uv)))
+    return faces
+
+
+def door_props():
+    """Builds `prop_door` (closed) and `prop_door_open` (the door swung against its frame) from
+    KayKit's doorway. Both span x = -1..1 like the gap between two wall points."""
+    from mathutils import Matrix, Vector
+
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=KAYKIT_DOORWAY)
+    imported = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    wall = next(o for o in imported if o.name == "wall_doorway")
+    door = next(o for o in imported if o.name == "wall_doorway_door")
+    hinge = door.matrix_world.translation.copy()
+
+    # Cut the wall down to the arch around the door (bisect, then drop what's outside).
+    bm = bmesh.new()
+    bm.from_mesh(wall.data)
+    cuts = [((DOORWAY_HALF_WIDTH, 0, 0), (1, 0, 0)), ((-DOORWAY_HALF_WIDTH, 0, 0), (-1, 0, 0)),
+            ((0, 0, DOORWAY_HEIGHT), (0, 0, 1))]
+    uv_layer = bm.loops.layers.uv.active
+    for co, no in cuts:
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        result = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=co, plane_no=no, clear_outer=True)
+        cut_edges = [e for e in result["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
+        if not cut_edges:
+            continue
+        filled = bmesh.ops.holes_fill(bm, edges=cut_edges, sides=0)["faces"]
+        # The new faces closing the cut have no UVs: give them a neighbour's (the stone's).
+        for face in filled:
+            neighbour = next((f for e in face.edges for f in e.link_faces
+                              if f is not face and f not in filled), None)
+            if neighbour:
+                uv = neighbour.loops[0][uv_layer].uv.copy()
+                for loop in face.loops:
+                    loop[uv_layer].uv = uv
+    bm.to_mesh(wall.data)
+    bm.free()
+
+    scale = Matrix.Scale(DOORWAY_SCALE, 4)
+    frame_faces = kaykit_faces(wall, scale)
+    closed_faces = kaykit_faces(door, scale)
+    swing = (Matrix.Translation(hinge) @ Matrix.Rotation(DOOR_OPEN_ANGLE, 4, "Z")
+             @ Matrix.Translation(-hinge))
+    open_faces = kaykit_faces(door, scale @ swing)
+    for obj in imported:
+        bpy.data.objects.remove(obj)
+
+    # The stone becomes greys (its brightness relative to the mid stone, NEUTRAL = mid stone),
+    # so the game can tint it; colours far from grey would be kept, but KayKit's stone is grey.
+    def luminance(c):
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    lums = sorted(luminance(c) for _, c in frame_faces)
+    mid = lums[len(lums) // 2] or 1.0
+
+    def build(name, leaf):
+        b = Builder()
+        for pts, colour in frame_faces:
+            g = min(1.0, NEUTRAL * luminance(colour) / mid)
+            b.face(pts, grey(g), newell(pts))
+        for pts, colour in leaf:
+            # Keep the door's colours (never exactly grey, so the game won't tint them).
+            r, g, bl = colour
+            if abs(r - g) < 0.01 and abs(g - bl) < 0.01:
+                r = r * 1.04 + 0.005
+            b.face(pts, (r, g, bl, 1.0), newell(pts))
+        return b.build(name)
+
+    return [build("prop_door", closed_faces), build("prop_door_open", open_faces)]
 
 
 def prop_grass():
@@ -709,7 +814,7 @@ def prop_ice_floe():
     return b.build("prop_ice_floe")
 
 
-PROPS = [prop_pillar, prop_ruin, prop_secret_wall, prop_wall_segment, prop_boulder, prop_door,
+PROPS = [prop_pillar, prop_ruin, prop_secret_wall, prop_wall_segment, prop_boulder,
          prop_grass, prop_rocks, prop_rubble, prop_torch, prop_crystal, prop_waterfall,
          prop_icicles, prop_ice_floe]
 
@@ -733,7 +838,7 @@ def main():
     rows.append([ground_block(m, f"square_{m}", rounded=False) for m in SHAPES]
                 + [liquid_block(m, rounded=False) for m in SHAPES])
     rows.append([bridge_block(m) for m in SHAPES])
-    rows.append([make() for make in PROPS])
+    rows.append([make() for make in PROPS] + door_props())
 
     # Lay everything out in rows in the .blend so it's easy to look at; the game ignores it.
     for r, row in enumerate(rows):

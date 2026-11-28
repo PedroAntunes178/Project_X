@@ -56,7 +56,10 @@ pub struct FogCover {
 impl FogCover {
     /// Is any part of this point's ground visible (clear or misty)?
     pub fn shows(&self, grid: &FloorGrid, point: PointId) -> bool {
-        grid.terrain(point) != Terrain::Void
+        // A chunk of the previous floor can still be around for a frame after a floor change,
+        // with points the new (smaller) grid doesn't have.
+        point.index() < grid.len()
+            && grid.terrain(point) != Terrain::Void
             && self.cover.get(point.index()).is_some_and(|&c| c < 1.0)
     }
 }

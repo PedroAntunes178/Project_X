@@ -30,15 +30,16 @@ pub const CHEST_TABLE: LootTableId = LootTableId("chest");
 pub const HIDDEN_ROOM_TABLE: LootTableId = LootTableId("hidden_room");
 pub const GOLD_CHEST_TABLE: LootTableId = LootTableId("gold_chest");
 
-/// A closed chest. A real model should have a part named `Lid` (`animation::api::LID_PART`)
-/// with its pivot on the hinge; the placeholder box hops when opened instead.
+/// A closed chest. Its model has a part named `Lid` (`animation::api::LID_PART`) with its pivot
+/// on the hinge, which swings open; the placeholder box (the fallback) hops instead.
 pub const CHEST_MODEL: ModelId = ModelId("chest");
 /// A chest locked with a Gold Key.
 pub const GOLD_CHEST_MODEL: ModelId = ModelId("gold_chest");
 /// Chests opened on an earlier visit (lid already open, nothing inside).
 pub const CHEST_EMPTIED_MODEL: ModelId = ModelId("chest_emptied");
 pub const GOLD_CHEST_EMPTIED_MODEL: ModelId = ModelId("gold_chest_emptied");
-/// The lock hanging on a locked door: click it with an Iron Key from this floor.
+/// The lock hanging on a locked door: click it with an Iron Key from this floor. A lock on each
+/// face of the door (the chests module turns it like the door).
 pub const PADLOCK_MODEL: ModelId = ModelId("padlock");
 /// Gold coins that popped out of a chest.
 pub const GOLD_PILE_MODEL: ModelId = ModelId("gold_pile");
@@ -103,22 +104,41 @@ pub fn register(app: &mut App) {
     // --- Models.
     let chest = Vec3::new(0.9, 0.6, 0.6);
     let emptied = Vec3::new(0.9, 0.35, 0.6);
-    for (id, size, color) in [
-        (CHEST_MODEL, chest, WOOD),
-        (GOLD_CHEST_MODEL, chest, GILDED),
-        (CHEST_EMPTIED_MODEL, emptied, WOOD.darker(0.25)),
-        (GOLD_CHEST_EMPTIED_MODEL, emptied, GILDED.darker(0.3)),
+    // KayKit's dungeon chests and padlock (task 38, built by `tools/blender/world_objects.py`).
+    // They keep KayKit's colours, so they read the same on every biome; the gold chest is the
+    // larger, all-gold one. Chests have their lid as a part named `Lid`.
+    for (id, size, color, gltf) in [
+        (CHEST_MODEL, chest, WOOD, "models/world/chest.glb"),
+        (
+            GOLD_CHEST_MODEL,
+            chest,
+            GILDED,
+            "models/world/gold_chest.glb",
+        ),
+        (
+            CHEST_EMPTIED_MODEL,
+            emptied,
+            WOOD.darker(0.25),
+            "models/world/chest_emptied.glb",
+        ),
+        (
+            GOLD_CHEST_EMPTIED_MODEL,
+            emptied,
+            GILDED.darker(0.3),
+            "models/world/gold_chest_emptied.glb",
+        ),
         (
             PADLOCK_MODEL,
             Vec3::new(0.35, 0.4, 0.2),
             Color::srgb(0.45, 0.45, 0.5),
+            "models/world/padlock.glb",
         ),
     ] {
         app.register_content(ModelDef {
             id,
             shape: PlaceholderShape::Cuboid { size },
             color,
-            gltf: None,
+            gltf: Some(gltf),
             rig: RigTemplate::Single,
         });
     }

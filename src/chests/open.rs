@@ -327,7 +327,7 @@ pub fn pick_up_loot(
 }
 
 /// `InteractIntent` on a padlock within reach: an Iron Key found on this floor opens the door
-/// (the point becomes `Ground`, remembered in `FloorMemory::opened_points`, and the key is used
+/// (the point becomes an `OpenDoor`, remembered in `FloorMemory::opened_points`, and the key is used
 /// up); without one, `KeyNeeded`. The terrain, map and line of sight update by themselves when
 /// the `FloorGrid` changes.
 #[allow(clippy::too_many_arguments)]
@@ -385,7 +385,8 @@ pub fn unlock_doors(
             });
             continue;
         }
-        grid.point_mut(padlock.point).terrain = Terrain::Ground;
+        // The door swings open and stays open (the terrain draws it against its frame).
+        grid.point_mut(padlock.point).terrain = Terrain::OpenDoor;
         if let Some(memory) = run.as_deref_mut().and_then(|r| r.memory_mut(depth)) {
             memory.opened_points.insert(padlock.point);
         }

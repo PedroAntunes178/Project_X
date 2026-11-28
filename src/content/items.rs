@@ -382,8 +382,10 @@ pub fn register(app: &mut App) {
             ..item(TOWER_KEY, "Tower Key", 1, 0, ItemKind::Key(KeyKind::Tower))
         },
     );
-    add(
+    // The Iron and Gold Keys are KayKit's dungeon keys (task 38, `tools/blender/world_objects.py`).
+    add_with_gltf(
         app,
+        Some("models/world/iron_key.glb"),
         small,
         Color::srgb(0.4, 0.4, 0.45),
         ItemDef {
@@ -392,8 +394,9 @@ pub fn register(app: &mut App) {
             ..item(IRON_KEY, "Iron Key", 1, 0, ItemKind::Key(KeyKind::Iron))
         },
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/world/gold_key.glb"),
         small,
         Color::srgb(0.95, 0.8, 0.2),
         ItemDef {

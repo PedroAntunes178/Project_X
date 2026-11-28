@@ -577,7 +577,11 @@ fn memory_opens_doors_and_secrets() {
         ..default()
     };
     systems::apply_memory(&mut grid, &memory);
-    assert_eq!(grid.terrain(PointId(0)), Terrain::Ground);
+    assert_eq!(
+        grid.terrain(PointId(0)),
+        Terrain::OpenDoor,
+        "opened doors stand open when the floor is rebuilt"
+    );
     assert_eq!(grid.terrain(PointId(1)), Terrain::Ground);
     assert_eq!(
         grid.terrain(PointId(2)),
@@ -1055,7 +1059,8 @@ mod ecs {
         app.update();
         assert_eq!(
             app.world().resource::<FloorGrid>().terrain(door),
-            Terrain::Ground
+            Terrain::OpenDoor,
+            "the door stands open again when the floor is rebuilt"
         );
     }
 }
