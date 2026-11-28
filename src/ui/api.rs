@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 
 pub use super::names::{
-    bottle_name, format_time, item_display_color, item_display_name, key_name, refusal_text,
+    bottle_name, format_time, item_display_color, item_display_name, key_name, pad_button_name, refusal_text,
     status_label,
 };
 /// The game's colours, window layers and small text/panel builders, so other modules' windows

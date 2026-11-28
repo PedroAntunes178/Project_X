@@ -182,6 +182,34 @@ pub fn key_name(key: KeyCode) -> String {
     }
 }
 
+/// A controller button's name, Xbox style (the most common labels on PC pads): "A", "LB",
+/// "D-Up"... Bevy names buttons by position: `South` is A on Xbox and Cross on PlayStation.
+pub fn pad_button_name(button: GamepadButton) -> String {
+    use GamepadButton::*;
+    match button {
+        South => "A".into(),
+        East => "B".into(),
+        West => "X".into(),
+        North => "Y".into(),
+        LeftTrigger => "LB".into(),
+        RightTrigger => "RB".into(),
+        LeftTrigger2 => "LT".into(),
+        RightTrigger2 => "RT".into(),
+        Select => "Select".into(),
+        Start => "Start".into(),
+        Mode => "Home".into(),
+        LeftThumb => "L3".into(),
+        RightThumb => "R3".into(),
+        DPadUp => "D-Up".into(),
+        DPadDown => "D-Down".into(),
+        DPadLeft => "D-Left".into(),
+        DPadRight => "D-Right".into(),
+        C => "C".into(),
+        Z => "Z".into(),
+        Other(n) => format!("Button {n}"),
+    }
+}
+
 /// "elf" → "Elf".
 fn capitalize(word: &str) -> String {
     let mut chars = word.chars();

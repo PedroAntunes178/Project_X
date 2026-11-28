@@ -24,7 +24,10 @@ use crate::core::settings::Settings;
 use crate::core::states::AppState;
 use crate::player::api::Selection;
 
-use super::names::key_name;
+use crate::core::input::LastInput;
+
+use super::gamepad::pad_hints;
+use super::settings::{KeyAction, prompt};
 use super::theme;
 
 /// Gizmo group for the wide dark outline under the ring.
@@ -162,18 +165,16 @@ pub fn spawn_selection_hint(mut commands: Commands) {
 }
 
 /// What the hint says: "Goblin - Space: attack - Esc: clear".
-pub fn hint_text(name: &str, monster: bool, interact: KeyCode, clear: KeyCode) -> String {
+/// `interact` and `clear` are the key or button names (see `settings::prompt`).
+pub fn hint_text(name: &str, monster: bool, interact: &str, clear: &str) -> String {
     let verb = if monster { "attack" } else { "use" };
-    format!(
-        "{name} - {}: {verb} - {}: clear",
-        key_name(interact),
-        key_name(clear)
-    )
+    format!("{name} - {interact}: {verb} - {clear}: clear")
 }
 
 /// Shows the first player's selection in the hint, or hides it.
 pub fn update_selection_hint(
     settings: Res<Settings>,
+    last_input: Res<LastInput>,
     selections: Query<(Entity, &Selection), With<Player>>,
     targets: Query<(Option<&Name>, Option<&Faction>)>,
     mut hints: Query<(&mut Visibility, &Children), With<SelectionHint>>,
@@ -190,11 +191,12 @@ pub fn update_selection_hint(
         .and_then(|(_, selection)| targets.get(selection.target).ok())
         .map(|(name, faction)| {
             let name = name.map_or("Selected", Name::as_str);
+            let pad = pad_hints(&last_input);
             hint_text(
                 name,
                 is_monster(faction),
-                settings.keys.interact,
-                settings.keys.pause,
+                &prompt(KeyAction::Interact, &settings, pad),
+                &prompt(KeyAction::Pause, &settings, pad),
             )
         });
     let Some(text) = text else {
@@ -221,11 +223,11 @@ mod tests {
     #[test]
     fn the_hint_follows_the_bindings() {
         assert_eq!(
-            hint_text("Goblin", true, KeyCode::Space, KeyCode::Escape),
+            hint_text("Goblin", true, "Space", "Esc"),
             "Goblin - Space: attack - Esc: clear"
         );
         assert_eq!(
-            hint_text("Chest", false, KeyCode::KeyE, KeyCode::Escape),
+            hint_text("Chest", false, "E", "Esc"),
             "Chest - E: use - Esc: clear"
         );
     }

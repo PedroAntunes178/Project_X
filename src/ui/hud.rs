@@ -20,6 +20,7 @@ use crate::core::equipment::{ActiveGear, QUICK_SLOT_COUNT, QuickSlots};
 use crate::core::items::{Equipment, Gold, Inventory, ItemDef};
 use crate::core::messages::AbilitySlot;
 use crate::core::registry::Registry;
+use crate::core::input::LastInput;
 use crate::core::settings::Settings;
 use crate::core::skills::Skills;
 use crate::core::states::{AppState, PauseState, RunState};
@@ -31,7 +32,8 @@ use crate::enemies::api::BossPhase;
 use super::names::{
     floor_label, format_time, item_display_color, item_display_name, key_name, status_label,
 };
-use super::settings::KeyAction;
+use super::gamepad::pad_hints;
+use super::settings::{KeyAction, prompt};
 use super::theme;
 
 /// Everything of the HUD that hides while the pause menu is open.
@@ -934,13 +936,19 @@ pub fn update_quick_slots(
     }
 }
 
-/// Key labels follow rebinding.
-pub fn update_key_labels(settings: Res<Settings>, mut labels: Query<(&HudKeyLabel, &mut Text)>) {
-    if !settings.is_changed() {
+/// Key labels follow rebinding, and show controller buttons when the controller was used last.
+pub fn update_key_labels(
+    settings: Res<Settings>,
+    last_input: Res<LastInput>,
+    mut labels: Query<(&HudKeyLabel, &mut Text)>,
+    added: Query<(), Added<HudKeyLabel>>,
+) {
+    if !(settings.is_changed() || last_input.is_changed() || !added.is_empty()) {
         return;
     }
+    let pad = pad_hints(&last_input);
     for (label, mut text) in &mut labels {
-        set_text(&mut text, key_name(label.0.key(&settings.keys)));
+        set_text(&mut text, prompt(label.0, &settings, pad));
     }
 }
 

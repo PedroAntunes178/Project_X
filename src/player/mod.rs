@@ -3,6 +3,8 @@
 //!
 //! - [`spawn`]: on `FloorGenerated`, spawn the player at the floor's `PlayerStart`, or move the
 //!   existing players there (sending `Teleported`).
+//! - [`gamepad`]: controller → the same intents (left stick walks, buttons cast, use and
+//!   throw, LT and the right stick select).
 //! - [`input`]: mouse and keyboard → intents (`MoveToIntent`, `AttackIntent`, `InteractIntent`,
 //!   `UseAbilityIntent`, `UseItemIntent`, `ThrowItemIntent`, `SelectIntent`,
 //!   `QuickInteractIntent`), plus the click marker and each player's `Selection`.
@@ -20,6 +22,7 @@
 //! written in `Update` is always seen by the `FixedUpdate` systems.
 
 pub mod api;
+pub mod gamepad;
 pub mod health;
 pub mod input;
 pub mod movement;
@@ -60,6 +63,7 @@ impl Plugin for PlayerPlugin {
                         input::mouse_input,
                         input::keyboard_input,
                         input::selection_keys,
+                        gamepad::gamepad_buttons,
                     )
                         .in_set(PlayerInputSystems)
                         .run_if(in_state(PauseState::Running)),
@@ -80,6 +84,12 @@ impl Plugin for PlayerPlugin {
                     // The interact key becomes walks, attacks or interactions; before movement
                     // so a walk it starts begins this tick.
                     input::quick_interact.before(MovementSystems),
+                    // The left stick walks: a new short walk every tick while it's pushed.
+                    gamepad::stick_movement.before(MovementSystems),
+                    // Hits taken rumble the controller (needs Bevy's gilrs backend).
+                    gamepad::rumble_on_hits.run_if(resource_exists::<Messages<
+                        bevy::input::gamepad::GamepadRumbleRequest,
+                    >>),
                     (
                         movement::start_walks,
                         movement::follow_paths,
@@ -400,7 +410,10 @@ mod tests {
             Some(&api::Selection { target: chest })
         );
         app.world_mut()
-            .write_message(api::QuickInteractIntent { player });
+            .write_message(api::QuickInteractIntent {
+                player,
+                attack_nearest: false,
+            });
         let mut interactions = Vec::new();
         for _ in 0..60 * 5 {
             app.update();
@@ -417,7 +430,10 @@ mod tests {
         // Far away: Space does nothing (and doesn't walk there).
         let (_far, _) = spawn_chest(&mut app, 0, 5);
         app.world_mut()
-            .write_message(api::QuickInteractIntent { player });
+            .write_message(api::QuickInteractIntent {
+                player,
+                attack_nearest: false,
+            });
         for _ in 0..10 {
             app.update();
             assert!(messages::<InteractIntent>(&app).is_empty());
@@ -427,7 +443,10 @@ mod tests {
         let (near, _) = spawn_chest(&mut app, 0, 1);
         app.update();
         app.world_mut()
-            .write_message(api::QuickInteractIntent { player });
+            .write_message(api::QuickInteractIntent {
+                player,
+                attack_nearest: false,
+            });
         let mut interactions = Vec::new();
         for _ in 0..3 {
             app.update();
@@ -452,7 +471,10 @@ mod tests {
         });
         app.update();
         app.world_mut()
-            .write_message(api::QuickInteractIntent { player });
+            .write_message(api::QuickInteractIntent {
+                player,
+                attack_nearest: false,
+            });
         app.update();
         let attacks: Vec<AttackIntent> = messages(&app);
         assert_eq!(attacks.len(), 1);

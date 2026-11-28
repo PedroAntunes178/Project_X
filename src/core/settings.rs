@@ -16,6 +16,8 @@ pub struct Settings {
     /// Volume sliders. `#[serde(default)]`: settings files saved before audio existed still load.
     #[serde(default)]
     pub audio: AudioSettings,
+    /// Controller buttons, stick dead zone and vibration (task 27).
+    pub gamepad: GamepadSettings,
 }
 
 /// Volume per sound category, each `0.0..=1.0`, multiplied by `master`.
@@ -71,6 +73,7 @@ impl Default for Settings {
             keys: Keybindings::default(),
             move_button: MouseButton::Left,
             audio: AudioSettings::default(),
+            gamepad: GamepadSettings::default(),
         }
     }
 }
@@ -120,6 +123,103 @@ impl Default for Keybindings {
         }
     }
 }
+
+/// Controller settings.
+///
+/// Bevy names the buttons by position, not by label, so one layout works for every brand:
+/// `South` is Xbox A / PlayStation Cross, `East` is B / Circle, `West` is X / Square, `North` is
+/// Y / Triangle. `LeftTrigger` is the left *bumper* (LB / L1) and `LeftTrigger2` the left
+/// *trigger* (LT / L2); the same goes for the right side.
+#[derive(Debug, Clone, PartialEq, Reflect, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamepadSettings {
+    pub buttons: GamepadBindings,
+    /// How far (0..1) a stick must be pushed before it counts. Old or worn sticks drift a
+    /// little when released; raise this if the character walks on their own.
+    pub dead_zone: f32,
+    /// Rumble when you get hit (only on systems where Bevy supports rumble: not macOS).
+    pub vibration: bool,
+}
+
+/// The lowest and highest stick dead zone the settings allow.
+pub const DEAD_ZONE_RANGE: (f32, f32) = (0.05, 0.6);
+
+impl Default for GamepadSettings {
+    fn default() -> Self {
+        Self {
+            buttons: GamepadBindings::default(),
+            dead_zone: 0.2,
+            vibration: true,
+        }
+    }
+}
+
+impl GamepadSettings {
+    /// A stick position with the dead zone applied: zero inside it, and rescaled outside so
+    /// the length still goes smoothly from 0 to 1 (a "radial" dead zone, the same in every
+    /// direction).
+    pub fn apply_dead_zone(&self, stick: Vec2) -> Vec2 {
+        let dead = if self.dead_zone.is_finite() {
+            self.dead_zone.clamp(DEAD_ZONE_RANGE.0, DEAD_ZONE_RANGE.1)
+        } else {
+            GamepadSettings::default().dead_zone
+        };
+        let length = stick.length();
+        if !length.is_finite() || length <= dead {
+            return Vec2::ZERO;
+        }
+        // `length > dead > 0`, so the division is safe.
+        let scaled = ((length - dead) / (1.0 - dead)).min(1.0);
+        stick / length * scaled
+    }
+}
+
+/// Which controller button does what in a run. Menus always use the D-pad or left stick to
+/// move, A (`South`) to confirm and B (`East`) to go back; Start always pauses. Those are not
+/// in here, so nobody can lock themselves out of the menus.
+#[derive(Debug, Clone, PartialEq, Reflect, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GamepadBindings {
+    /// Interact with the selection, or attack the nearest monster when nothing is selected.
+    pub interact: GamepadButton,
+    pub weapon_spell_1: GamepadButton,
+    pub weapon_spell_2: GamepadButton,
+    pub armor_spell_1: GamepadButton,
+    pub armor_spell_2: GamepadButton,
+    /// Throw a potion from the quick slots at the selected (or nearest) monster.
+    pub throw: GamepadButton,
+    /// Select the next monster or thing nearby (what's in front first).
+    pub next_target: GamepadButton,
+    pub quick_slots: [GamepadButton; 4],
+    /// A short press opens the map; holding it opens the inventory.
+    pub map: GamepadButton,
+}
+
+impl Default for GamepadBindings {
+    fn default() -> Self {
+        Self {
+            interact: GamepadButton::South,
+            weapon_spell_1: GamepadButton::West,
+            weapon_spell_2: GamepadButton::North,
+            armor_spell_1: GamepadButton::LeftTrigger,
+            armor_spell_2: GamepadButton::RightTrigger,
+            throw: GamepadButton::RightTrigger2,
+            next_target: GamepadButton::LeftTrigger2,
+            quick_slots: [
+                GamepadButton::DPadUp,
+                GamepadButton::DPadRight,
+                GamepadButton::DPadDown,
+                GamepadButton::DPadLeft,
+            ],
+            map: GamepadButton::Select,
+        }
+    }
+}
+
+/// The fixed menu buttons (see [`GamepadBindings`]).
+pub const PAD_CONFIRM: GamepadButton = GamepadButton::South;
+pub const PAD_BACK: GamepadButton = GamepadButton::East;
+pub const PAD_PAUSE: GamepadButton = GamepadButton::Start;
 
 /// Keys an old settings file's map is moved to when its key is now taken by Interact: M first,
 /// then a few others in case the player had already bound M to something else.
@@ -196,5 +296,29 @@ mod tests {
         assert_eq!(current.keys.upgrade_old_bindings(), None);
         assert_eq!(current.keys.map, KeyCode::KeyM);
         assert_eq!(current.select_button(), MouseButton::Right);
+    }
+
+    #[test]
+    fn settings_without_a_gamepad_section_get_the_default_layout() {
+        let settings: Settings = ron::from_str("(move_button: Left)").unwrap();
+        assert_eq!(settings.gamepad, GamepadSettings::default());
+        assert_eq!(settings.gamepad.buttons.interact, GamepadButton::South);
+        // And the section survives a save and load.
+        let mut changed = Settings::default();
+        changed.gamepad.buttons.map = GamepadButton::Start;
+        changed.gamepad.vibration = false;
+        let text = ron::to_string(&changed).unwrap();
+        assert_eq!(ron::from_str::<Settings>(&text).unwrap(), changed);
+    }
+
+    #[test]
+    fn the_dead_zone_ignores_small_pushes_and_rescales_the_rest() {
+        let pad = GamepadSettings::default(); // dead zone 0.2
+        assert_eq!(pad.apply_dead_zone(Vec2::new(0.1, 0.1)), Vec2::ZERO);
+        assert_eq!(pad.apply_dead_zone(Vec2::NAN), Vec2::ZERO);
+        let full = pad.apply_dead_zone(Vec2::X);
+        assert!((full.length() - 1.0).abs() < 1e-5);
+        let half = pad.apply_dead_zone(Vec2::Y * 0.6);
+        assert!((half - Vec2::Y * 0.5).length() < 1e-5);
     }
 }

@@ -172,6 +172,41 @@ potion appearances.
 
   Settings saved before Interact existed had the map on Space: the map moves to M and a toast
   says so once.
+- **Controller (gamepad):** the whole game plays without a mouse. Mouse, keyboard and
+  controller work side by side; the last one used wins, and key hints (HUD slots, selection
+  hint) show controller buttons while the controller is in use.
+  - **Left stick walks directly** (no click-to-move): every tick the character heads for a floor
+    point one or two steps away in the stick's direction (relative to the screen), along the
+    floor graph, so it never walks off an edge or through a wall. Releasing the stick stops.
+    The camera looks a little ahead of where you walk.
+  - **Targeting** uses the selection: LT cycles through nearby monsters and things (what's in
+    front first, only what you can see), flicking the right stick selects what lies that way,
+    B clears it. Spells and throws aim at the selected monster; without one, at the nearest
+    monster in front (aim assist), else straight ahead. A with nothing selected and nothing in
+    reach selects and attacks the nearest monster.
+  - **Default layout (in-run buttons rebindable in Settings):**
+
+    | Button | Action |
+    |---|---|
+    | A | interact with the selection or nearest thing; else attack the nearest monster |
+    | X, Y | weapon active spells |
+    | LB, RB | armor active spells |
+    | RT | throw a quick-slot potion at the selection / nearest monster |
+    | LT | next target |
+    | right stick (flick) | select what lies that way |
+    | B | clear the selection; in menus and windows: back / close |
+    | D-pad up, right, down, left | quick slots 1–4 |
+    | Start | pause (in menus: back / close) |
+    | Select | map; hold for half a second: inventory |
+
+  - **Menus and windows** (every one, also the shop, crafting, rune desk and dialogue): D-pad or
+    left stick move the highlight to the nearest button that way, A presses it, B goes back or
+    closes. Long lists scroll to the highlight. The controller can't type: a profile created
+    with it gets the default name ("Adventurer 2"); the bug report needs a keyboard.
+  - **Settings:** a Controller section with rebinding (Start cancels; Start, A in menus and B
+    are fixed so nobody locks themselves out), stick dead zone, and vibration on/off (rumble
+    when hit; Bevy can't rumble controllers on macOS, so it does nothing there).
+  - Unplugging the controller in use pauses a single-player run.
 - **Pause:** any time. In co-op, any player pausing pauses everyone, and everyone sees the pause
   screen. Game time stops (leaderboard time too). Background blurred (custom post-process
   shader; dark overlay fallback).
