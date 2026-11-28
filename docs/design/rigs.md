@@ -5,7 +5,7 @@ There are two kinds of models:
 - **Skinned humanoids** (`RigTemplate::Skinned`): KayKit's `Rig_Medium` skeleton (23 bones)
   bends the meshes. Kay Lousberg's hand-made **animation clips** move the bones, and the
   `animation` module adds procedural motion on top (see [Two layers](#two-layers-clips-and-procedural-motion)).
-  The Wanderer, the NPCs, the skeleton, the golem, the Rat King and the Stone Warden. Every
+  The playable characters (Wanderer, Avian Swordsman, Tiefling, Orc Raider), the NPCs, the skeleton, the golem, the Rat King and the Stone Warden. Every
   humanoid is skinned: there is no rigid-part humanoid template.
 - **Rigid-part models** (every other template): each body part is its own low-poly mesh object,
   parented in a hierarchy and named after its role, with no skinning. The `animation` module
@@ -20,7 +20,7 @@ Conventions for every model: 1 unit = 1 m, Y up, model origin at the feet, facin
 
 | Template | Required parts | Optional parts | Examples |
 |---|---|---|---|
-| `Skinned` | KayKit's `Rig_Medium` bones (below) | `HandLeftSocket`, `HandRightSocket` (on the `handslot` bones), `BackSocket` (on `chest`) | Wanderer, NPCs, skeleton, golem, Rat King, Stone Warden |
+| `Skinned` | KayKit's `Rig_Medium` bones (below) | `HandLeftSocket`, `HandRightSocket` (on the `handslot` bones), `BackSocket` (on `chest`) | playable characters, NPCs, skeleton, golem, Rat King, Stone Warden |
 | `Single` | — (one mesh) | — | slime, props, placeholders |
 | `Quadruped` | `Body` › `Head`, `LegFrontLeft`, `LegFrontRight`, `LegBackLeft`, `LegBackRight` | `LegFrontLeftLower`... (inside the legs, see [Legs and IK](#legs-and-ik-procedural-creatures)), `Tail` | rat, rat skeleton |
 | `Floating` | `Body` | `Head`, `ArmLeft`, `ArmRight`, `OrbitStones`, `Tail` | floating slime, wisps |
@@ -112,7 +112,7 @@ the sockets on the bones, copies in the recipe's clips and exports a .glb with t
 embedded.
 
 ```
-# every recipe (the models the game uses: Wanderer, NPCs, skeleton):
+# every recipe (the models the game uses: the four characters, NPCs, skeleton):
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
     -P tools/blender/kaykit_to_rig.py -- --recipe all
 # any other KayKit Rig_Medium character, with options:
@@ -122,7 +122,11 @@ embedded.
     --remove-mesh Hat --remove "Arm*:cell=3,0" --reswatch "ArmLeft:box=...=0,0" --blend out.blend
 ```
 Options select pieces by texture swatch (KayKit textures are 8 x 4 grids of colour swatches)
-and by box; see the script's header. Copy the KayKit
+and by box; see the script's header. `--texture PNG` (recipe key `texture`) sets the texture
+for a KayKit file that doesn't embed one (the Orc Raider ships `orc_texture_A.png` beside its
+.glb). The playable characters' recipes: `avian_swordsman` and `tiefling` as they come (their
+cloaks, vests and bracers are clothes), `orc_raider` without its war pack and with the metal on
+its arms recoloured to leather (removing it left holes). Copy the KayKit
 file into `assets/models/kaykit/source/` first (never edit the KayKit collection itself) and
 list it in `assets/models/LICENSES.md`.
 
@@ -152,21 +156,25 @@ Each monster/character definition has a `MotionProfile`: second-order parameters
 for the body, head and limbs, plus step length and height. Presets: `SNAPPY`, `SMOOTH`, `HEAVY`,
 `BOUNCY` (see `src/core/motion.rs`).
 
-## Armor, backpacks and races
-Every character has a **race** (`RaceDef`), and every race uses one rig template (humans:
-`Skinned`, so armor pieces follow the bones named by `core::rigs::part_bone`). Armor fits
-every race in gameplay, but each race gets its own **look** for an armor (`AppearanceDef`, in
-`src/content/appearances.rs`).
+## Armor, backpacks and body types
+Every character has a **race** (`RaceDef`), and every race uses one rig template (all of them
+`Skinned` today, so armor pieces follow the bones named by `core::rigs::part_bone`) and one
+**body type** (`RaceDef::body`). Armor fits every race in gameplay, but each body type gets its
+own **look** for an armor (`AppearanceDef { item, body, model }`, in
+`src/content/appearances.rs`). All four playable races share the `medium` body
+(`content::races::MEDIUM`): to give a race its own looks, give it a new `BodyId` and register
+looks for it. Check every armor on every character with
+`ARMOR=iron_mail,basic_backpack cargo run --example model_viewer`.
 
 How to make an armor look:
-1. Open the race's model and model the armor **around it** in the standard pose (arms out),
+1. Open a model with that body and model the armor **around it** in the standard pose (arms out),
    as separate objects, so it fits exactly. For a KayKit body, get a .blend with
    `kaykit_to_rig.py ... --blend wanderer.blend`.
 2. Name each armor piece after the part it sits on: the chestplate `Body`, pauldrons `ArmLeft` /
    `ArmRight`, a helmet `Head`, greaves `LegLeft` / `LegRight`. Each piece's origin should match
    the origin of the part it sits on (snap it to the part's origin), so it lines up when attached.
-3. Export **only the armor pieces** as `armor_<item>_<race>.glb` (e.g. `armor_iron_mail_human.glb`).
-4. Register it: a `ModelDef` with that glb, and an `AppearanceDef { item, race, model }`.
+3. Export **only the armor pieces** as `armor_<item>_<body>.glb` (e.g. `armor_iron_mail_medium.glb`).
+4. Register it: a `ModelDef` with that glb, and an `AppearanceDef { item, body, model }`.
 
 When worn, each piece is attached as a child of the matching character part and animates with
 it. Backpacks work the same way with a single piece attached to `BackSocket`. Use one mesh for

@@ -680,7 +680,8 @@ fn hits_to_kill_early_on() {
     let items = world.resource::<Registry<ItemDef>>();
     let monsters = world.resource::<Registry<MonsterDef>>();
     let characters = world.resource::<Registry<CharacterDef>>();
-    let stats = characters.get(WANDERER).unwrap().starting_stats;
+    let races = world.resource::<Registry<crate::core::races::RaceDef>>();
+    let stats = crate::core::races::starting_stats(characters, races, WANDERER).unwrap();
     let stat = |s: Stat| stats[s.index()] as f32;
     let weapon = |id| match &items.get(id).unwrap().kind {
         ItemKind::Weapon(info) => info.stats.damage,

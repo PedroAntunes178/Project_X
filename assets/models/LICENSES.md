@@ -22,6 +22,10 @@ converted models in `assets/models/kaykit/`, made from those copies by
 | `Cleric.glb` | KayKit Mystery Monthly Series 6 (1.1) | `3 - September 2025 - Cleric/characters/Cleric.glb` |
 | `Hoarder.glb` | KayKit Mystery Monthly Series 6 (1.1) | `8 - February 2026 - Hoarder/characters/Hoarder.glb` |
 | `Farmer_A.glb` | KayKit Mystery Monthly Series 6 (1.1) | `12 - June 2026 - Farmers/characters/Farmer_A.glb` |
+| `AvianSwordsman.glb` | KayKit Mystery Monthly Series 6 (1.1) | `9 - March 2026 - Avian Swordsman/characters/AvianSwordsman.glb` |
+| `Tiefling.glb` | KayKit Mystery Monthly Series 5 (1.1) | `12 - June 2025 - Tiefling/characters/Tiefling.glb` |
+| `OrcRaider.glb` | KayKit Mystery Monthly Series 4 (1.1) | `1 - July 2023 - Orc Raider/character/OrcRaider.glb` |
+| `orc_texture_A.png` | KayKit Mystery Monthly Series 4 (1.1) | `1 - July 2023 - Orc Raider/textures/orc_texture_A.png` |
 
 ## Copied animation clips (`assets/models/kaykit/animations/`)
 Unchanged copies, read by `kaykit_to_rig.py` and `repose_biped.py` (the clips each model
@@ -42,6 +46,9 @@ All skinned (KayKit's skeleton kept), each with the KayKit animation clips it us
 | File | Made from | Used for |
 |---|---|---|
 | `wanderer.glb` | `Barbarian.glb` (hat, fur mantle and studs removed, bracers recoloured) | the Wanderer (player) |
+| `avian_swordsman.glb` | `AvianSwordsman.glb` | the Avian Swordsman (player) |
+| `tiefling.glb` | `Tiefling.glb` | the Tiefling (player) |
+| `orc_raider.glb` | `OrcRaider.glb` + `orc_texture_A.png` (war pack removed, metal on the arms recoloured to leather) | the Orc Raider (player) |
 | `lorekeeper.glb` | `Lorekeeper.glb` | the rune teacher |
 | `greeter.glb` | `Ranger.glb` | the greeter |
 | `merchant.glb` | `Hoarder.glb` | the merchant |

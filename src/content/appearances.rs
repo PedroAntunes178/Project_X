@@ -1,9 +1,14 @@
-//! How armor and backpacks look on each race. Owned by: animation (task 19, equipment visuals).
+//! How armor and backpacks look on each body type. Owned by: animation (task 19, equipment
+//! visuals); keyed by body type since task 29.
 //!
-//! Real appearances are Blender models with overlay pieces named after the race's rig parts
+//! Looks belong to a **body type**, not a race: all four playable races share the KayKit
+//! `Rig_Medium` body (`races::MEDIUM`), so one look per item fits them all. To give a race its
+//! own looks again, give it its own body type and register looks for it here.
+//!
+//! Real appearances are Blender models with overlay pieces named after the body's rig parts
 //! (see `docs/design/rigs.md`). These placeholders are single primitives, attached to `Body`
 //! (armor) or `BackSocket` (backpacks), until the real models exist. Items without an
-//! appearance for a race still work; they just aren't shown.
+//! appearance for a body type still work; they just aren't shown.
 
 use bevy::prelude::*;
 
@@ -11,18 +16,18 @@ use super::items::{
     BASIC_BACKPACK, IRON_MAIL, MAGIC_POCKET, RANGER_LEATHERS, STEEL_PLATE, TRAVELER_GARB,
     WARRIORS_PACK,
 };
-use super::races::HUMAN;
-use crate::core::ids::{ItemId, ModelId, RaceId};
+use super::races::MEDIUM;
+use crate::core::ids::{BodyId, ItemId, ModelId};
 use crate::core::models::{ModelDef, PlaceholderShape};
 use crate::core::races::AppearanceDef;
 use crate::core::registry::RegisterContent;
 use crate::core::rigs::RigTemplate;
 
-/// Registers how `item` looks on `race`, with a placeholder model named `<item>_<race>`.
+/// Registers how `item` looks on `body`, with a placeholder model named `<item>_<body>`.
 fn add(
     app: &mut App,
     item: ItemId,
-    race: RaceId,
+    body: BodyId,
     model: ModelId,
     shape: PlaceholderShape,
     color: Color,
@@ -34,17 +39,18 @@ fn add(
         gltf: None,
         rig: RigTemplate::Single,
     })
-    .register_content(AppearanceDef { item, race, model });
+    .register_content(AppearanceDef { item, body, model });
 }
 
 pub fn register(app: &mut App) {
-    // A thin shell around the Wanderer's body (KayKit Barbarian: from the hips up, the torso is
-    // about 0.5 m wide at the belt, 0.42 m deep and 0.4 m tall up to the shoulders).
+    // A thin shell around a medium body (the KayKit Barbarian, Orc Raider, Tiefling and Avian
+    // Swordsman are alike: from the hips up, the torso is about 0.45-0.5 m wide at the belt,
+    // 0.4 m deep and 0.4 m tall up to the shoulders).
     add(
         app,
         TRAVELER_GARB,
-        HUMAN,
-        ModelId("traveler_garb_human"),
+        MEDIUM,
+        ModelId("traveler_garb_medium"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.56, 0.4, 0.44),
         },
@@ -53,8 +59,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         IRON_MAIL,
-        HUMAN,
-        ModelId("iron_mail_human"),
+        MEDIUM,
+        ModelId("iron_mail_medium"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.6, 0.44, 0.48),
         },
@@ -63,8 +69,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         BASIC_BACKPACK,
-        HUMAN,
-        ModelId("basic_backpack_human"),
+        MEDIUM,
+        ModelId("basic_backpack_medium"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.3, 0.35, 0.18),
         },
@@ -75,8 +81,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         RANGER_LEATHERS,
-        HUMAN,
-        ModelId("ranger_leathers_human"),
+        MEDIUM,
+        ModelId("ranger_leathers_medium"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.58, 0.42, 0.46),
         },
@@ -85,8 +91,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         STEEL_PLATE,
-        HUMAN,
-        ModelId("steel_plate_human"),
+        MEDIUM,
+        ModelId("steel_plate_medium"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.64, 0.46, 0.5),
         },
@@ -95,8 +101,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         WARRIORS_PACK,
-        HUMAN,
-        ModelId("warriors_pack_human"),
+        MEDIUM,
+        ModelId("warriors_pack_medium"),
         PlaceholderShape::Cuboid {
             size: Vec3::new(0.36, 0.42, 0.22),
         },
@@ -105,8 +111,8 @@ pub fn register(app: &mut App) {
     add(
         app,
         MAGIC_POCKET,
-        HUMAN,
-        ModelId("magic_pocket_human"),
+        MEDIUM,
+        ModelId("magic_pocket_medium"),
         PlaceholderShape::Sphere { radius: 0.12 },
         Color::srgb(0.45, 0.3, 0.7),
     );

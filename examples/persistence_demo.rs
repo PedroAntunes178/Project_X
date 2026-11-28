@@ -37,6 +37,7 @@ use project_x::core::components::{Health, Player};
 use project_x::core::items::{Equipment, Gold, Inventory, InventorySlot, ItemInstance};
 use project_x::core::messages::{FloorGenerated, RunEnded};
 use project_x::core::monsters::CharacterDef;
+use project_x::core::races::{RaceDef, starting_stats};
 use project_x::core::registry::Registry;
 use project_x::core::settings::Settings;
 use project_x::core::skills::{Skills, xp_to_next_level};
@@ -353,11 +354,13 @@ fn skip_character_select(mut next_state: ResMut<NextState<AppState>>) {
 
 /// Stand-in for the `player` module: a fresh player for every run. On "Continue",
 /// persistence then overwrites these components with the saved ones.
-fn spawn_player(mut commands: Commands, characters: Res<Registry<CharacterDef>>) {
-    let (max_health, starting_stats) = characters
-        .get(WANDERER)
-        .map(|c| (c.max_health, c.starting_stats))
-        .unwrap_or((100.0, [10; 5]));
+fn spawn_player(
+    mut commands: Commands,
+    characters: Res<Registry<CharacterDef>>,
+    races: Res<Registry<RaceDef>>,
+) {
+    let max_health = characters.get(WANDERER).map_or(100.0, |c| c.max_health);
+    let starting_stats = starting_stats(&characters, &races, WANDERER).unwrap_or([10; 5]);
     commands.spawn((
         Player,
         Health::new(max_health),

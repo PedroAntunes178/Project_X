@@ -30,6 +30,9 @@ Options:
                           row R of the texture atlas, so they take that colour (see below).
     --clips FILE          a KayKit Rig_Medium animation file whose clips are copied into the
                           output (all of them; a recipe copies only its `clip_names`). Repeatable.
+    --texture PNG         use this image as every material's base colour (for KayKit files
+                          that don't embed their texture, like the Orc Raider); it is
+                          embedded in the output.
     --blend PATH          also save the converted scene as a .blend (to look at, or to model
                           armor around the character).
 
@@ -169,6 +172,33 @@ RECIPES = {
         "output": f"{OUT}/tavern_keeper.glb",
         "clip_names": KAYKIT_CLIPS + ["Working_A"],
     },
+    # Playable characters (task 29), each without armor. Extra body parts (tails, horns, the
+    # avian's crest) stay on the skinned mesh and move with the bones they're weighted to.
+    # The Avian Swordsman as he comes: tunic, hood (`Cloak`), cloth bracers and boots are
+    # clothes; the tail feathers are body.
+    "avian_swordsman": {
+        "input": f"{SOURCE}/AvianSwordsman.glb",
+        "output": f"{OUT}/avian_swordsman.glb",
+    },
+    # The Tiefling as she comes: vest, shirt, belts and wraps are clothes; horns and tail body.
+    "tiefling": {
+        "input": f"{SOURCE}/Tiefling.glb",
+        "output": f"{OUT}/tiefling.glb",
+    },
+    # The Orc Raider: the war pack (drum, horns, a backpack) goes, and the metal on his arms
+    # (bracer studs, the band on his left arm: the grey swatches) becomes leather; removing it
+    # would leave holes in the bracers. The chest strap and the belt stay: clothes. His glb has
+    # no texture, so it's given here.
+    "orc_raider": {
+        "input": f"{SOURCE}/OrcRaider.glb",
+        "output": f"{OUT}/orc_raider.glb",
+        "texture": f"{SOURCE}/orc_texture_A.png",
+        "remove_mesh": ["Orc_Warpack"],
+        "reswatch": [
+            "Arm*:cell=3,0=7,0",  # studs on the bracers -> leather
+            "Arm*:cell=3,1=7,0",  # metal band on the left arm -> leather
+        ],
+    },
     # The skeleton monster: the Skeleton Minion, with KayKit's skeleton clips.
     "skeleton_minion": {
         "input": f"{SOURCE}/Skeleton_Minion.glb",
@@ -229,8 +259,8 @@ def parse_args(argv):
         elif a in ("--height", "--scale"):
             job[a[2:]] = float(args[i + 1])
             i += 2
-        elif a == "--blend":
-            job["blend"] = args[i + 1]
+        elif a in ("--blend", "--texture"):
+            job[a[2:]] = args[i + 1]
             i += 2
         elif a == "--recipe":
             recipe = args[i + 1]
@@ -260,6 +290,7 @@ def parse_args(argv):
                     "height": r.get("height", job["height"]),
                     "scale": r.get("scale", job["scale"]),
                     "blend": job.get("blend"),
+                    "texture": r.get("texture", job.get("texture")),
                 }
             )
         return jobs
@@ -407,6 +438,9 @@ def convert(job):
         if bone not in bone_names:
             sys.exit(f"armature has no bone '{bone}': not a KayKit Rig_Medium character?")
 
+    if job.get("texture"):
+        set_base_colour_texture(job["texture"])
+
     # 1. Keep only the meshes skinned to the armature (they stay on it, as they are).
     meshes = []
     for obj in list(bpy.data.objects):
@@ -490,6 +524,23 @@ def convert(job):
 # ---------------------------------------------------------------------------------------------
 # Helpers (also used by `repose_biped.py`)
 # ---------------------------------------------------------------------------------------------
+def set_base_colour_texture(path):
+    """Plugs the image at `path` into the base colour of every material (KayKit files that
+    ship their texture separately import untextured). The exporter embeds it in the .glb."""
+    image = bpy.data.images.load(str(Path(path).resolve()))
+    for material in bpy.data.materials:
+        if material.node_tree is None:
+            continue
+        nodes = material.node_tree.nodes
+        bsdf = next((n for n in nodes if n.type == "BSDF_PRINCIPLED"), None)
+        if bsdf is None:
+            continue
+        texture = nodes.new("ShaderNodeTexImage")
+        texture.image = image
+        material.node_tree.links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+    print(f"  texture {path}")
+
+
 def add_bone_socket(armature, name, bone, position, rotation=None):
     """An empty named `name`, parented to `bone`, at world `position` (and world rotation)."""
     empty = bpy.data.objects.new(name, None)

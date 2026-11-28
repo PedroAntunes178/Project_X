@@ -275,15 +275,21 @@ pub fn validate_content(world: &World) -> Vec<String> {
         }
     }
 
+    for race in races.iter() {
+        if let Err(e) = race.validate() {
+            errors.push(format!("race {}: {e}", race.id));
+        }
+    }
+
     for appearance in appearances.iter() {
-        let owner = format!("appearance of {} for {}", appearance.item, appearance.race);
+        let owner = format!("appearance of {} for {}", appearance.item, appearance.body);
         match items.get(appearance.item).map(|def| &def.kind) {
             Some(ItemKind::Armor(_) | ItemKind::Backpack { .. }) => {}
             Some(_) => errors.push(format!("{owner}: only armor and backpacks are worn")),
             None => errors.push(format!("{owner}: unknown item")),
         }
-        if !races.contains(appearance.race) {
-            errors.push(format!("{owner}: unknown race"));
+        if !races.iter().any(|race| race.body == appearance.body) {
+            errors.push(format!("{owner}: no race has this body type"));
         }
         check_model(&owner, appearance.model, &mut errors);
     }

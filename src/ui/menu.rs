@@ -9,15 +9,19 @@
 //! the opposite (see `hud.rs`).
 
 use bevy::app::AppExit;
+use bevy::camera::RenderTarget;
 use bevy::input_focus::{AutoFocus, InputFocus};
 use bevy::prelude::*;
+use bevy::render::render_resource::TextureFormat;
 use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui_widgets::TextInput;
 
+use crate::core::components::{Health, Model, Motion};
 use crate::core::items::ItemDef;
 use crate::core::messages::RunEnded;
 use crate::core::monsters::CharacterDef;
 use crate::core::profiles::{Leaderboard, PROFILE_SLOTS, Profile, Profiles, SaveProblems};
+use crate::core::races::RaceDef;
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::states::{AppState, RunState};
@@ -487,8 +491,84 @@ pub fn main_menu_keys(
 
 // ------------------------------------------------------------------------------ character select
 
-/// The character cards: one per registered character (only the Wanderer for now).
-pub fn spawn_character_select(mut commands: Commands, characters: Res<Registry<CharacterDef>>) {
+/// Size of each character's portrait (its turning model), in pixels.
+const PORTRAIT_SIZE: UVec2 = UVec2::new(244, 230);
+/// The portrait stages: each character stands alone far below the world (nothing else is
+/// there outside a run), `STAGE_SPACING` meters from the next, filmed by its own camera.
+const STAGE_ORIGIN: Vec3 = Vec3::new(0.0, -1000.0, 0.0);
+const STAGE_SPACING: f32 = 25.0;
+/// How fast the portraits turn (radians per second).
+const TURN_SPEED: f32 = 0.6;
+
+/// A character model turning on the character select screen.
+#[derive(Component, Debug)]
+pub struct Turntable;
+
+/// The character cards: one per registered character, each with its turning model (rendered
+/// to an image by a camera of its own), race, starting stats, talent and description.
+///
+/// **Render to texture:** a `Camera3d` whose `RenderTarget` is an `Image` draws into that
+/// image instead of the window, and an `ImageNode` shows the image in the UI like any picture.
+/// Each camera only sees its own character because the stages are far apart.
+pub fn spawn_character_select(
+    mut commands: Commands,
+    characters: Res<Registry<CharacterDef>>,
+    races: Res<Registry<RaceDef>>,
+    // Missing in headless tests (no renderer): the cards are then shown without portraits.
+    mut images: Option<ResMut<Assets<Image>>>,
+) {
+    // One light for every stage (they're all below the world, nothing else is lit by it).
+    commands.spawn((
+        Name::new("Character select light"),
+        DirectionalLight {
+            illuminance: 9000.0,
+            ..default()
+        },
+        Transform::from_xyz(3.0, 6.0, 5.0).looking_at(Vec3::ZERO, Vec3::Y),
+        DespawnOnExit(AppState::CharacterSelect),
+    ));
+
+    let mut portraits = Vec::new();
+    for (i, character) in characters.iter().enumerate() {
+        let Some(images) = images.as_mut() else {
+            portraits.push(None);
+            continue;
+        };
+        let stage = STAGE_ORIGIN + Vec3::X * STAGE_SPACING * i as f32;
+        let image = images.add(Image::new_target_texture(
+            PORTRAIT_SIZE.x,
+            PORTRAIT_SIZE.y,
+            TextureFormat::Rgba8Unorm,
+            Some(TextureFormat::Rgba8UnormSrgb),
+        ));
+        // The model is a creature like any other (`Health` gives it an `Animator`, so it
+        // plays its idle clip and its procedural motion); it just isn't in a run.
+        commands.spawn((
+            Name::new(format!("Portrait of {}", character.name)),
+            Model(character.model),
+            Motion(character.motion),
+            Health::new(character.max_health),
+            Turntable,
+            Transform::from_translation(stage).with_rotation(Quat::from_rotation_y(0.5)),
+            DespawnOnExit(AppState::CharacterSelect),
+        ));
+        commands.spawn((
+            Name::new(format!("Portrait camera of {}", character.name)),
+            Camera3d::default(),
+            Camera {
+                // Drawn before the menu camera, which then shows the image.
+                order: -1,
+                clear_color: ClearColorConfig::Custom(theme::PANEL),
+                ..default()
+            },
+            RenderTarget::Image(image.clone().into()),
+            Transform::from_translation(stage + Vec3::new(0.0, 1.1, 2.3))
+                .looking_at(stage + Vec3::Y * 0.7, Vec3::Y),
+            DespawnOnExit(AppState::CharacterSelect),
+        ));
+        portraits.push(Some(image));
+    }
+
     commands
         .spawn((
             Name::new("Character select"),
@@ -507,21 +587,39 @@ pub fn spawn_character_select(mut commands: Commands, characters: Res<Registry<C
         ))
         .with_children(|screen| {
             screen.spawn(theme::text("Choose your adventurer", 40.0, theme::GOLD));
-            screen.spawn(theme::row(24.0)).with_children(|cards| {
-                for character in characters.iter() {
+            screen.spawn(theme::row(16.0)).with_children(|cards| {
+                for (character, portrait) in characters.iter().zip(portraits) {
+                    let race = races.get(character.race);
                     cards
                         .spawn(theme::panel_node())
                         .insert(Node {
-                            width: px(320),
+                            width: px(280),
+                            align_self: AlignSelf::Stretch,
                             flex_direction: FlexDirection::Column,
-                            row_gap: px(6),
-                            padding: px(18).all(),
+                            row_gap: px(4),
+                            padding: px(16).all(),
                             border: px(2).all(),
                             border_radius: BorderRadius::all(px(8)),
                             ..default()
                         })
                         .with_children(|card| {
-                            card.spawn(theme::title(character.name));
+                            // Smaller than a panel title, so every name fits on one line.
+                            card.spawn(theme::text(character.name, 24.0, theme::GOLD));
+                            card.spawn(theme::text(
+                                race.map_or("", |r| r.name),
+                                15.0,
+                                theme::TEXT_DIM,
+                            ));
+                            let size = Node {
+                                width: px(PORTRAIT_SIZE.x),
+                                height: px(PORTRAIT_SIZE.y),
+                                margin: UiRect::vertical(px(4)),
+                                ..default()
+                            };
+                            match portrait {
+                                Some(image) => card.spawn((ImageNode::new(image), size)),
+                                None => card.spawn(size),
+                            };
                             card.spawn((
                                 theme::body(character.description),
                                 Node {
@@ -529,24 +627,64 @@ pub fn spawn_character_select(mut commands: Commands, characters: Res<Registry<C
                                     ..default()
                                 },
                             ));
-                            card.spawn(theme::small(format!(
-                                "Health {:.0} | Speed {:.1} m/s",
-                                character.max_health, character.move_speed
-                            )));
+                            let stats = race.map_or([0; 5], |r| r.starting_stats);
                             for stat in Stat::ALL {
-                                let value = character.starting_stats[stat.index()];
+                                let value = stats[stat.index()];
                                 card.spawn(theme::small(format!(
                                     "{}  {} {value}",
                                     stat.name(),
                                     grade(value)
                                 )));
                             }
+                            if let Some(race) = race {
+                                card.spawn((
+                                    theme::text(talent_text(race), 13.0, theme::GOLD),
+                                    Node {
+                                        margin: UiRect::vertical(px(4)),
+                                        ..default()
+                                    },
+                                ));
+                            }
+                            // Pushes the button to the bottom, so the buttons line up.
+                            card.spawn(Node {
+                                flex_grow: 1.0,
+                                ..default()
+                            });
                             card.spawn(button("Begin", UiAction::PickCharacter(character.id)));
                         });
                 }
             });
             screen.spawn(button("Back", UiAction::ToMainMenu));
         });
+}
+
+/// "Talent: Agility, Dexterity +15% XP", or "Talent: every stat +6% XP".
+fn talent_text(race: &RaceDef) -> String {
+    let percent = |m: f32| ((m - 1.0) * 100.0).round();
+    let first = race.talent.first().map_or(1.0, |(_, m)| *m);
+    let same = race.talent.iter().all(|(_, m)| *m == first);
+    if race.talent.is_empty() {
+        "No talent".to_string()
+    } else if same && race.talent.len() == Stat::ALL.len() {
+        format!("Talent: every stat +{}% XP", percent(first))
+    } else if same {
+        let names: Vec<_> = race.talent.iter().map(|(s, _)| s.name()).collect();
+        format!("Talent: {} +{}% XP", names.join(", "), percent(first))
+    } else {
+        let parts: Vec<_> = race
+            .talent
+            .iter()
+            .map(|(s, m)| format!("{} +{}%", s.name(), percent(*m)))
+            .collect();
+        format!("Talent: {} XP", parts.join(", "))
+    }
+}
+
+/// Turns the character select portraits.
+pub fn turn_portraits(time: Res<Time>, mut models: Query<&mut Transform, With<Turntable>>) {
+    for mut transform in &mut models {
+        transform.rotate_y(TURN_SPEED * time.delta_secs());
+    }
 }
 
 /// Picking a character starts the run; Back (or Esc) returns to the main menu.

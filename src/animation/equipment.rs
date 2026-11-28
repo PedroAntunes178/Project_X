@@ -2,14 +2,14 @@
 //!
 //! - **Weapon:** the item's own `Model`, as a child of the `HandRightSocket` part (held items
 //!   have their origin at the grip, so no offset is needed).
-//! - **Armor:** the look for the wearer's race (`races::appearance_of`). A real appearance is a
-//!   glTF with *overlay pieces* named after the race's parts (`Body`, `Head`, `ArmLeft`...);
+//! - **Armor:** the look for the wearer's body type (`races::appearance_of`). A real appearance is a
+//!   glTF with *overlay pieces* named after the body's parts (`Body`, `Head`, `ArmLeft`...);
 //!   each piece is moved under the part with the same name, so it animates with it. A
 //!   placeholder appearance is one primitive attached to `Body`.
-//! - **Backpack:** its look for the race, on `BackSocket` (or behind `Body` if there is none).
+//! - **Backpack:** its look for the body type, on `BackSocket` (or behind `Body` if there is none).
 //!
 //! Each shown item is tinted by its tier and glows faintly for every inscribed ability.
-//! Items without a look for the race are simply not shown.
+//! Items without a look for the body type are simply not shown.
 //!
 //! Every entity spawned here carries `EquipmentPiece`, and the `art` module gives it its mesh
 //! like any other `Model`.
@@ -25,7 +25,7 @@ use crate::core::equipment::EquipSlot;
 use crate::core::ids::{ItemId, ModelId};
 use crate::core::items::{Equipment, ItemDef, ItemInstance};
 use crate::core::models::{ModelDef, PlaceholderShape};
-use crate::core::races::{AppearanceDef, appearance_of};
+use crate::core::races::{AppearanceDef, RaceDef, appearance_of};
 use crate::core::registry::Registry;
 use crate::core::rigs::part;
 
@@ -110,6 +110,7 @@ pub(super) fn sync_equipment(
     pieces: Query<(), With<EquipmentPiece>>,
     items: Option<Res<Registry<ItemDef>>>,
     appearances: Option<Res<Registry<AppearanceDef>>>,
+    races: Option<Res<Registry<RaceDef>>>,
     models: Option<Res<Registry<ModelDef>>>,
     aabbs: Query<&Aabb>,
     children: Query<&Children>,
@@ -133,7 +134,7 @@ pub(super) fn sync_equipment(
                     EquipSlot::Weapon => Some(def.model),
                     EquipSlot::Armor | EquipSlot::Backpack => {
                         let race = race?;
-                        appearance_of(appearances.as_deref()?, def.id, race.0)
+                        appearance_of(appearances.as_deref()?, races.as_deref()?, def.id, race.0)
                     }
                 }?;
                 Some((def, model, instance.map_or(0, inscribed_count)))

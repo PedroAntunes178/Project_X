@@ -87,8 +87,13 @@ content_id!(
     CharacterId
 );
 content_id!(
-    /// A race (body type): decides which version of an armor model a character wears.
+    /// A race such as `"orc"`: starting stats, a talent and a body type (see `core::races`).
     RaceId
+);
+content_id!(
+    /// A body type that several races can share: decides which version of an armor model a
+    /// character wears (see `core::races::AppearanceDef`).
+    BodyId
 );
 content_id!(
     /// An ability (spell, technique or passive) that can be inscribed into equipment.

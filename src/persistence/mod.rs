@@ -300,6 +300,55 @@ mod tests {
         assert!(life.stat_xp.contains_key(&Stat::Strength));
     }
 
+    /// Playing a character other than the Wanderer: the run save and the leaderboard remember
+    /// who was played, and the past life counts only stats trained above the race's start.
+    #[test]
+    fn the_chosen_character_is_remembered() {
+        use crate::content::characters::ORC_RAIDER;
+
+        let dir = TempDir::new("plugin_character");
+        {
+            let mut app = start_app(&dir);
+            send(
+                &mut app,
+                CreateProfileRequested {
+                    slot: 0,
+                    name: "Ada".into(),
+                },
+            );
+            app.world_mut()
+                .insert_resource(NextState::Pending(AppState::InRun));
+            app.update();
+            app.world_mut().resource_mut::<RunState>().character = ORC_RAIDER;
+            let player = spawn_player(&mut app, 0, 1);
+            // Orcs start with Strength 16: training it to 17 is one point earned, not seven.
+            app.world_mut().get_mut::<Stats>(player).unwrap().trained[Stat::Strength.index()]
+                .value = 17;
+            enter_floor(&mut app, 2);
+        }
+
+        // The run save keeps the character.
+        let mut app = start_app(&dir);
+        let saved = profiles(&app).get(0).unwrap().run.as_ref().unwrap();
+        assert_eq!(saved.run.character, ORC_RAIDER);
+
+        // The leaderboard and the past life too.
+        send(&mut app, ContinueRunRequested);
+        send(
+            &mut app,
+            RunEnded {
+                victory: false,
+                depth: 2,
+                elapsed_secs: 60.0,
+                cause: None,
+            },
+        );
+        let board = app.world().resource::<Leaderboard>();
+        assert_eq!(board.entries[0].character, ORC_RAIDER);
+        let life = profiles(&app).get(0).unwrap().past_life.clone().unwrap();
+        assert_eq!(life.stat_xp[&Stat::Strength], total_stat_xp(16, 17, 0.0));
+    }
+
     #[test]
     fn broken_files_are_reported_at_startup() {
         let dir = TempDir::new("plugin_broken");

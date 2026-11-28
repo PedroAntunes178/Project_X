@@ -148,7 +148,8 @@ impl Plugin for UiPlugin {
                     )
                         .chain()
                         .run_if(in_state(AppState::MainMenu)),
-                    menu::handle_character_select.run_if(in_state(AppState::CharacterSelect)),
+                    (menu::handle_character_select, menu::turn_portraits)
+                        .run_if(in_state(AppState::CharacterSelect)),
                     menu::handle_run_over.run_if(in_state(AppState::RunOver)),
                 )
                     .after(widgets::keyboard_navigation)
