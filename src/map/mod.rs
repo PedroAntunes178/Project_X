@@ -5,7 +5,9 @@
 //!   secret walls by clicking them.
 //! - [`raster`]: draws the explored floor into a small image, quad by quad (pure code).
 //! - [`view`]: the mini-map (top right) and the full map window (map key, Space by default).
-//! - [`fog`]: fog of war in the 3D world (hidden chunks, the shroud, hidden monsters).
+//! - [`fog`]: fog of war rules in the 3D world (how covered each point is, hidden chunks and
+//!   monsters).
+//! - [`clouds`]: what the fog looks like: a bank of drifting clouds, misty at its edges.
 //!
 //! ## Data flow
 //! Everything starts from `RunState::floor_memory[depth]` (saved with the run): the explored
@@ -24,9 +26,11 @@
 //!   a run, also while the game is frozen (the full map is a window, and freezes single-player).
 //! - Opening a secret wall changes walkability (gameplay) and follows movement: `FixedUpdate`,
 //!   only while the game is running.
-//! - Fog of war only sets `Visibility`: `PostUpdate`, right before Bevy computes visibility.
+//! - Fog of war only sets `Visibility` and moves clouds: `PostUpdate`, right before Bevy
+//!   computes transforms and visibility.
 
 pub mod api;
+pub mod clouds;
 pub mod explore;
 pub mod fog;
 pub mod raster;
@@ -34,6 +38,7 @@ pub mod view;
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::prelude::*;
+use bevy::transform::TransformSystems;
 
 use crate::core::states::{AppState, PauseState};
 
@@ -46,13 +51,15 @@ pub struct MapPlugin;
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
         api::register(app);
+        clouds::add_cloud_material(app);
         app.init_resource::<explore::Sight>()
-            .init_resource::<fog::Shroud>()
+            .init_resource::<fog::FogCover>()
+            .init_resource::<clouds::Clouds>()
             .init_resource::<view::MapTexture>()
             .add_systems(OnEnter(AppState::InRun), view::spawn_mini_map)
             .add_systems(
                 OnExit(AppState::InRun),
-                (view::forget_map, fog::forget_shroud),
+                (view::forget_map, clouds::forget_clouds),
             )
             // Bookkeeping and visuals.
             .add_systems(
@@ -77,16 +84,27 @@ impl Plugin for MapPlugin {
                     .chain()
                     .run_if(in_state(PauseState::Running)),
             )
-            // Fog of war: after everything spawned this frame, before visibility is computed.
+            // Fog of war: after everything spawned this frame, before transforms and visibility
+            // are computed.
             .add_systems(
                 PostUpdate,
                 (
-                    fog::hide_unexplored_chunks,
-                    fog::hide_unseen_entities,
-                    fog::hide_unseen_remains,
-                    fog::update_shroud,
+                    fog::update_fog_cover,
+                    (
+                        fog::hide_unexplored_chunks,
+                        fog::hide_unseen_entities,
+                        fog::hide_unseen_remains,
+                        (
+                            clouds::build_clouds,
+                            clouds::fade_clouds,
+                            clouds::drift_puffs,
+                        )
+                            .chain(),
+                    ),
                 )
+                    .chain()
                     .before(VisibilitySystems::VisibilityPropagate)
+                    .before(TransformSystems::Propagate)
                     .run_if(in_state(AppState::InRun)),
             );
     }

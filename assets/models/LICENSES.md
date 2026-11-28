@@ -51,6 +51,15 @@ All skinned (KayKit's skeleton kept), each with the KayKit animation clips it us
 
 `docs/design/images/standard_pose.png` is a render of the rigid `wanderer.glb` (before task 37).
 
+## Used as they are (`assets/models/kaykit/`)
+Unchanged copies, loaded directly by the game.
+
+| File | Pack | Original file | Used for |
+|---|---|---|---|
+| `cloud_big.gltf`, `cloud_big.bin` | KayKit Medieval Hexagon Pack 1.0.1 | `Assets/gltf/decoration/nature/cloud_big.gltf` (+ `.bin`) | fog-of-war clouds (mesh only, recoloured by the game) |
+| `cloud_small.gltf`, `cloud_small.bin` | KayKit Medieval Hexagon Pack 1.0.1 | `Assets/gltf/decoration/nature/cloud_small.gltf` (+ `.bin`) | fog-of-war clouds (mesh only, recoloured by the game) |
+| `hexagons_medieval.png` | KayKit Medieval Hexagon Pack 1.0.1 | `Assets/gltf/decoration/nature/hexagons_medieval.png` | texture the cloud `.gltf` files refer to |
+
 ## Our models with KayKit parts
 `assets/models/golem.glb`, `rat_king.glb` and `stone_warden.glb` are our own models (their
 `.blend` files), bound by `repose_biped.py` to KayKit's `Rig_Medium` skeleton (taken from

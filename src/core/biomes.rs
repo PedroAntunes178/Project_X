@@ -80,6 +80,9 @@ pub struct Palette {
     pub light: Color,
     /// The abyss around the island: the background and the distance fog.
     pub sky: Color,
+    /// The clouds of the fog of war over unexplored land (the `map` module). Light and soft;
+    /// they fade into `sky` along the island's edge.
+    pub cloud: Color,
     /// Ambient light: colour and brightness (`GlobalAmbientLight`, about 100–400).
     pub ambient: Color,
     pub ambient_brightness: f32,
@@ -102,6 +105,7 @@ pub enum PaletteSlot {
     Accent,
     Light,
     Sky,
+    Cloud,
 }
 
 impl Palette {
@@ -119,6 +123,7 @@ impl Palette {
         accent: Color::srgb(0.85, 0.3, 0.25),
         light: Color::srgb(1.0, 0.7, 0.4),
         sky: Color::srgb(0.05, 0.05, 0.09),
+        cloud: Color::srgb(0.86, 0.87, 0.9),
         ambient: Color::srgb(0.75, 0.8, 1.0),
         ambient_brightness: 250.0,
         sun: Color::WHITE,
@@ -139,6 +144,7 @@ impl Palette {
             PaletteSlot::Accent => self.accent,
             PaletteSlot::Light => self.light,
             PaletteSlot::Sky => self.sky,
+            PaletteSlot::Cloud => self.cloud,
         }
     }
 

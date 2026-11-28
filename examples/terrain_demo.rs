@@ -28,7 +28,7 @@
 //! Generated floors: `FLOOR=1` starts on floor 1 of the tower rolled from `SEED` (`SEED` is then
 //! the run's seed). Extra keys: `N` / `P` next / previous floor, `L` height levels on / off for
 //! every biome (floors are flat by default; `LEVELS=1` starts with them on), `F` fog of war (the
-//! map's shroud, as if only the ground within 14 m of the player start was explored; `FOG=1`
+//! map's cloud sheet, as if only the ground within 14 m of the player start was explored; `FOG=1`
 //! starts with it). `B` gives the shown floor the next biome, `R` is off (the seed shapes the
 //! floor). `GEN_BIOME=frost_caverns` starts with that biome on the shown floor.
 //!
@@ -51,7 +51,7 @@ use project_x::core::messages::FloorGenerated;
 use project_x::core::registry::Registry;
 use project_x::core::rng::RunRng;
 use project_x::core::states::{AppState, RunState};
-use project_x::map::fog::shroud_mesh;
+use project_x::map::clouds::{CloudColors, area_mesh};
 use project_x::terrain::{TerrainDebug, TerrainPlugin, api::TerrainChunk};
 use project_x::world_gen::WorldGenPlugin;
 use project_x::world_gen::api::{DescendRequested, TravelRequested};
@@ -551,19 +551,29 @@ fn update_fog(
         .iter()
         .find(|s| s.kind == SpawnKind::PlayerStart)
         .map_or(Vec2::ZERO, |s| grid.point(s.point).pos);
-    let fogged: Vec<bool> = grid
+    // Fully covered (1) or clear (0); the game also has mist in between, and puffs on top.
+    let cover: Vec<f32> = grid
         .ids()
         .map(|id| {
-            grid.terrain(id) != Terrain::Void && grid.point(id).pos.distance(start) > FOG_RADIUS
+            let fogged = grid.terrain(id) != Terrain::Void
+                && grid.point(id).pos.distance(start) > FOG_RADIUS;
+            if fogged { 1.0 } else { 0.0 }
         })
         .collect();
+    let all_quads: Vec<u32> = (0..grid.quads.len() as u32).collect();
+    let colors = CloudColors {
+        cloud: LinearRgba::gray(0.75),
+        sky: clear.0.to_linear(),
+    };
+    let Some(mesh) = area_mesh(&grid, &all_quads, &cover, colors) else {
+        return;
+    };
     commands.spawn((
         DemoShroud,
-        Mesh3d(meshes.add(shroud_mesh(&grid, &fogged))),
+        Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(materials.add(StandardMaterial {
-            base_color: clear.0,
             unlit: true,
-            fog_enabled: false,
+            alpha_mode: AlphaMode::Blend,
             cull_mode: None,
             ..default()
         })),
