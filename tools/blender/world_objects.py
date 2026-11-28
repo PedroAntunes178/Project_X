@@ -96,7 +96,7 @@ def palette(slot, shade=1.0, suffix="", emission=0.0):
 
 
 # Fixed colours (linear RGB): what tells the plants apart, on every biome.
-SUNBERRY = material("sunberry", (0.95, 0.55, 0.04), roughness=0.4)
+SUNBERRY = material("sunberry", (1.0, 0.6, 0.02), emission=0.4, roughness=0.4)
 FROSTBERRY = material("frost_berry", (0.25, 0.62, 1.0), roughness=0.3)
 RUINSHADE_CAP = material("ruinshade_cap", (0.2, 0.05, 0.3))
 RUINSHADE_SPOTS = material("ruinshade_spots", (0.55, 0.3, 0.75))
@@ -171,9 +171,11 @@ class Model:
                   @ Matrix.Rotation(-lift, 4, "Y"))
         self._add(temp, mat, matrix)
 
-    def build(self, location=(0.0, 0.0, 0.0)):
+    def build(self, location=(0.0, 0.0, 0.0), scale=1.0):
         mesh = bpy.data.meshes.new(self.name)
         bmesh.ops.remove_doubles(self.bm, verts=self.bm.verts, dist=1e-5)
+        if scale != 1.0:
+            bmesh.ops.scale(self.bm, vec=(scale, scale, scale), verts=self.bm.verts)
         self.bm.to_mesh(mesh)
         self.bm.free()
         for mat in self.materials:
@@ -226,6 +228,11 @@ def set_material(obj, mat):
 # low herbs are dug up, bushes and mushrooms picked, lichen chipped off a rock, trees chopped.
 # ---------------------------------------------------------------------------------------------
 
+# The plants are modelled at about real size, then drawn bigger so they read from the isometric
+# camera (a real herb would be a few pixels).
+PLANT_SCALE = 1.3
+
+
 def moss_herb():
     """A soft herb on an old stone: a rosette of leaves with small pale flowers. Dug up."""
     m = Model("moss_herb_plant")
@@ -241,7 +248,7 @@ def moss_herb():
         m.cone(top + Vector((0, 0, 0.05)), 0.012, 0.012, 0.16, palette("foliage", 0.8, "dark"),
                sides=4)
         m.blob(top + Vector((0, 0, 0.23)), 0.035, HERB_FLOWER, seed=5 + i, subdiv=1)
-    return m.build()
+    return m.build(scale=PLANT_SCALE)
 
 
 def berry_bush(name, berry_mat, spiky):
@@ -266,14 +273,17 @@ def berry_bush(name, berry_mat, spiky):
     else:
         # Sunberry: three round lumps of leaves, golden berries all over.
         lumps = [((0.0, 0.0, 0.25), 0.3), ((0.22, 0.08, 0.17), 0.2), ((-0.2, 0.1, 0.16), 0.21)]
+        # Darker than the palette foliage, which is close to the Verdant grass.
+        deep = palette("foliage", 0.6, "deep")
+        deeper = palette("foliage", 0.45, "deeper")
         for i, (c, r) in enumerate(lumps):
-            m.blob(c, r, leaves if i == 0 else dark, squash=0.85, seed=21 + i)
+            m.blob(c, r, deep if i == 0 else deeper, squash=0.85, seed=21 + i)
         for i in range(12):
             a = i * 2.4
             h = 0.15 + 0.3 * jitter(i, seed=22)
             r = 0.3 - 0.25 * max(0.0, h - 0.3)
-            m.blob((r * math.cos(a), r * math.sin(a), h), 0.045, berry_mat, seed=23 + i)
-    return m.build()
+            m.blob((r * math.cos(a), r * math.sin(a), h), 0.06, berry_mat, seed=23 + i)
+    return m.build(scale=PLANT_SCALE)
 
 
 def mushroom(m, base, stem_height, cap_radius, cap_height, cap_mat, tilt=(0.0, 0.0), flat=False):
@@ -302,7 +312,7 @@ def ruinshade():
         a = i * 1.6
         m.blob((0.07 * math.cos(a), 0.07 * math.sin(a), 0.24 + 0.02 * (i % 2)), 0.018,
                RUINSHADE_SPOTS, seed=31 + i)
-    return m.build()
+    return m.build(scale=PLANT_SCALE)
 
 
 def pale_cap():
@@ -310,7 +320,7 @@ def pale_cap():
     m = Model("pale_cap_mushroom")
     mushroom(m, (0.0, 0.0, 0.0), 0.2, 0.2, 0.1, PALE_CAP, flat=True)
     mushroom(m, (0.17, -0.08, 0.0), 0.1, 0.09, 0.06, PALE_CAP, tilt=(0.25, 0.3), flat=True)
-    return m.build()
+    return m.build(scale=PLANT_SCALE)
 
 
 def glimmer_lichen():
@@ -324,7 +334,7 @@ def glimmer_lichen():
         x, y = r * math.cos(a), r * math.sin(a)
         z = 0.12 + 0.17 * math.sqrt(max(0.0, 1.0 - (r / 0.3) ** 2))
         m.blob((x, y, z), 0.05 + 0.03 * jitter(i, seed=44), LICHEN, squash=0.35, seed=45 + i)
-    return m.build()
+    return m.build(scale=PLANT_SCALE)
 
 
 def ore_node():
@@ -421,6 +431,8 @@ def chest(filename, name, emptied):
     body.name = name
     lid.name = "Lid"
     body.scale = (CHEST_SCALE,) * 3
+    if "gold" in filename:
+        goldify(objects)
     bpy.context.view_layer.update()
     if emptied:
         # The game turns the lid by -angle around X (glTF), which is -angle around Blender's X.
@@ -429,13 +441,51 @@ def chest(filename, name, emptied):
     return body
 
 
+# KayKit's gold is an orange in the shared texture; under the game's light it reads orange, not
+# gold. Gold things get a copy of the material whose colour is multiplied by this (glTF
+# `baseColorFactor`): less red and blue, so the same texture turns yellow-gold.
+GOLD_FACTOR = (0.62, 1.0, 0.45)
+
+
+def goldify(objects):
+    """Gives `objects` (meshes using KayKit's texture) the gold-tinted copy of that material."""
+    for obj in objects:
+        if obj.type != "MESH":
+            continue
+        for slot in obj.material_slots:
+            source = slot.material
+            name = f"{source.name}_gold"
+            gold = bpy.data.materials.get(name)
+            if gold is None:
+                gold = source.copy()
+                gold.name = name
+                nodes, links = gold.node_tree.nodes, gold.node_tree.links
+                bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+                base = bsdf.inputs["Base Color"]
+                texture = base.links[0].from_socket
+                mix = nodes.new("ShaderNodeMix")
+                mix.data_type = "RGBA"
+                mix.blend_type = "MULTIPLY"
+                mix.inputs["Factor"].default_value = 1.0
+                mix.inputs[7].default_value = (*GOLD_FACTOR, 1.0)  # B (colour)
+                links.new(texture, mix.inputs[6])  # A (colour)
+                links.new(mix.outputs[2], base)  # Result (colour)
+            slot.material = gold
+
+
+# Keys are drawn bigger than the characters' scale so they are easy to spot on the ground.
+KEY_SCALE = 1.0
+
+
 def key(filename, name):
     """A key standing on its bit, about a third of the Wanderer's height so it is easy to spot
     on the ground (the loot marker floats above it)."""
     objects = import_kaykit(filename)
     obj = objects[0]
     obj.name = name
-    obj.scale = (KAYKIT_SCALE * 0.8,) * 3
+    obj.scale = (KAYKIT_SCALE * KEY_SCALE,) * 3
+    if "gold" in filename:
+        goldify([obj])
     bpy.context.view_layer.update()
     apply_transforms(obj)
     # Lift it so its lowest point is on the ground.

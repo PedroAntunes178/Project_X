@@ -113,8 +113,10 @@ potion appearances.
   cliffs, shallow and deep liquid, wood, foliage, stone props, an accent colour, the light of
   torches and crystals, the sky (the abyss and its fog), ambient light and the sun. Terrain,
   liquids, bridges and terrain props take their colours from it; monsters, players and items
-  keep their own. Every colour has a name (`PaletteSlot`), so KayKit models, which colour
-  through one swatch texture, can be recoloured per biome by mapping swatches to slots. The
+  keep their own. Every colour has a name (`PaletteSlot`). glTF models follow the palette too:
+  a Blender material named `palette_<slot>` (e.g. `palette_foliage_dark`) is repainted with that
+  slot's colour, its grey saying how light (0.8 = exactly the colour), so one bush file is green
+  in the Verdant Ruins and frost-blue in the Frost Caverns. The
   hub uses the Verdant Ruins palette; cities follow their biome. The look is soft and friendly
   (KayKit's Medieval Hexagon pack is the reference): grass with a thin lip over each cliff
   edge, then earth fading into rock, and the island's underside melting into the sky.
@@ -309,7 +311,17 @@ Gameplay code only attaches a `Model(ModelId)`; the `art` module turns it into a
 primitive now and a Blender glTF (`ModelDef::gltf`) when one exists.
 Conventions: 1 unit = 1 m, Y up, origin at the feet; held items (weapons) have their origin at
 the grip. Characters expose `HandRightSocket` / `HandLeftSocket` nodes for held items.
-`cargo run --example model_viewer` shows every registered model side by side.
+`cargo run --example model_viewer` shows every registered model side by side
+(`MODELS=chest,key` to pick some, `BIOME=frost` to paint them with a biome's palette).
+**World objects** (gatherable plants, the campfire, chests, keys, the padlock) are built by
+`tools/blender/world_objects.py`, partly from KayKit pieces: plants and rocks take the biome's
+foliage and stone colours, while the things that matter keep their own (berries, mushroom caps,
+chests, keys), so they read the same on every floor. A model part named `Flame` gets a
+flickering light in the palette's light colour. **Doors** are terrain, not models: a
+`LockedDoor` (with a padlock on each face) or an `OpenDoor`, a doorway whose door stands open.
+Opening a door turns it into an `OpenDoor`, and floor memory brings it back as one, so an opened
+door still looks open when you return. The ore node and the tree are modelled as decoration
+(not gatherables) and not placed on floors yet.
 **Humanoids are skinned** (KayKit's `Rig_Medium` skeleton), always: the Wanderer, the NPCs, the
 skeleton, the golem, the Rat King and the Stone Warden. Everything else (rats, slimes, floating
 things, props) is built from **rigid parts** named after a rig template. See `rigs.md`.
