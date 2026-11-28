@@ -1,14 +1,18 @@
 //! Hand-made floors (the hub and cities): one template (`stamp.rs`) painted onto a hex grid
 //! just big enough for it, with the abyss all around.
 
+use bevy::prelude::*;
 use chacha20::ChaCha8Rng;
 
-use crate::core::grid::{FloorGrid, POINT_SPACING};
+use crate::core::grid::{FloorGrid, POINT_SPACING, Terrain};
 
 use super::api::RoomRole;
 use super::content::FloorContent;
 use super::layout::{Layout, Room};
 use super::stamp::{Stamp, Stamped};
+use super::structures::{
+    Blueprint, Spot, in_structure, nudges, try_build_connected, turns_facing,
+};
 use super::walkways::connect_leftovers;
 
 /// Abyss between the template and the edge of the grid, in meters.
@@ -32,12 +36,18 @@ pub fn paint(
     (layout, stamped)
 }
 
-/// Repairs what painting broke (a ramp or bridge that fell between grid points), removes what
-/// still can't be reached, and records the floor as one `Town` room plus its building
-/// footprints.
-pub fn finish(mut layout: Layout, stamped: &Stamped) -> Layout {
+/// Puts buildings on the footprints, repairs what painting broke (a ramp or bridge that fell
+/// between grid points), removes what still can't be reached, and records the floor as one
+/// `Town` room plus its building footprints.
+pub fn finish(
+    mut layout: Layout,
+    stamped: &Stamped,
+    content: &FloorContent,
+    rng: &mut ChaCha8Rng,
+) -> Layout {
     if let Some(start) = layout.player_start() {
         connect_leftovers(&mut layout, start, Some(&stamped.prefer));
+        build_on_footprints(&mut layout, &stamped.footprints, &content.structures, start, rng);
         layout.prune_unreachable();
         let points: Vec<usize> = (0..layout.len())
             .filter(|&p| layout.is_walkable(p))
@@ -57,4 +67,65 @@ pub fn finish(mut layout: Layout, stamped: &Stamped) -> Layout {
     }
     layout.footprints = stamped.footprints.clone();
     layout
+}
+
+/// One kept building on each footprint (`H` in the template), its doorway turned towards the
+/// player start, never cutting anything off from `start`. Footprint points no building needs become ground. Buildings with an NPC role
+/// come first, each at most once; then the others, largest first, preferring ones not used yet.
+fn build_on_footprints(
+    layout: &mut Layout,
+    footprints: &[Vec<usize>],
+    blueprints: &[Blueprint],
+    start: usize,
+    rng: &mut ChaCha8Rng,
+) {
+    for footprint in footprints {
+        for &p in footprint {
+            layout.set_terrain(p, Terrain::Ground);
+        }
+    }
+    let start_pos = layout.pos(start);
+    let mut used: Vec<usize> = Vec::new();
+    for footprint in footprints {
+        let Some(&first) = footprint.first() else {
+            continue;
+        };
+        let centre =
+            footprint.iter().map(|&p| layout.pos(p)).sum::<Vec2>() / footprint.len() as f32;
+        let level = layout.height(first);
+        let towards = start_pos - centre;
+        let mut order: Vec<usize> = (0..blueprints.len()).collect();
+        order.sort_by_key(|&b| {
+            let def = &blueprints[b].def;
+            let role_taken = def.role.npc().is_some() && used.contains(&b);
+            let area = blueprints[b].plan.size.x * blueprints[b].plan.size.y;
+            (role_taken, def.role.npc().is_none(), used.contains(&b), u32::MAX - area)
+        });
+        let free = |l: &Layout, p: usize| {
+            l.terrain(p) == Terrain::Ground
+                && l.height(p) == level
+                && !l.outline[p]
+                && !l.has_spawn(p)
+                && !in_structure(l, p)
+        };
+        let nudges = nudges(rng);
+        'search: for &b in &order {
+            if blueprints[b].def.role.npc().is_some() && used.contains(&b) {
+                continue;
+            }
+            for &nudge in &nudges {
+                for turns in turns_facing(&blueprints[b].plan, towards) {
+                    let spot = Spot {
+                        centre: centre + nudge,
+                        turns,
+                        level,
+                    };
+                    if try_build_connected(layout, &blueprints[b], spot, start, &free, rng).is_some() {
+                        used.push(b);
+                        break 'search;
+                    }
+                }
+            }
+        }
+    }
 }

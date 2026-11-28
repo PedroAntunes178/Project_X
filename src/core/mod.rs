@@ -43,6 +43,7 @@ pub mod skills;
 pub mod states;
 pub mod stats;
 pub mod status;
+pub mod structures;
 pub mod tower;
 pub mod validation;
 
@@ -66,6 +67,7 @@ use settings::Settings;
 use skills::SkillDef;
 use states::{AppState, GameMode, PauseMenuOpen, PauseState, RunState};
 use status::StatusDef;
+use structures::StructureDef;
 use tower::{TOTAL_FLOORS, generate_plan, validate_plan};
 
 /// Gameplay ticks per second (see "Two clocks" above).
@@ -94,6 +96,7 @@ impl Plugin for CorePlugin {
             .init_resource::<Registry<RaceDef>>()
             .init_resource::<Registry<AppearanceDef>>()
             .init_resource::<Registry<ModelDef>>()
+            .init_resource::<Registry<StructureDef>>()
             .init_resource::<Registry<audio::SoundDef>>()
             .add_message::<MoveToIntent>()
             .add_message::<AttackIntent>()

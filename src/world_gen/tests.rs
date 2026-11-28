@@ -1064,3 +1064,47 @@ mod ecs {
         );
     }
 }
+
+#[test]
+fn the_hub_has_two_houses_you_can_walk_into() {
+    let app = content_world(false);
+    let world = app.world();
+    let plan = plan_for(world, 1);
+    let (grid, layout) = crate::world_gen::generate(world, &RunRng::new(1), &plan, 0);
+    assert_eq!(layout.structures.len(), 2, "{:?}", layout.structures);
+    let start = grid
+        .spawns
+        .iter()
+        .find(|s| s.kind == SpawnKind::PlayerStart)
+        .unwrap()
+        .point;
+    let open = grid.flood_fill(start, |id| grid.is_walkable(id));
+    for building in &layout.structures {
+        assert!(building.kept);
+        assert!(building.inside.len() >= 6, "{} points inside", building.inside.len());
+        assert!(building.inside.iter().all(|p| open.contains(p)));
+        let walls = building
+            .outline
+            .iter()
+            .filter(|&&p| grid.terrain(p) == Terrain::BuildingWall)
+            .count();
+        assert!(walls >= 10, "{walls} wall points");
+    }
+}
+
+#[test]
+fn normal_floors_often_have_a_ruin() {
+    let app = content_world(false);
+    let floors = layouts_of_kind(app.world(), 0..20, FloorKind::Normal);
+    let with_ruins = floors.iter().filter(|(l, _)| !l.structures.is_empty()).count();
+    let ruins: usize = floors.iter().map(|(l, _)| l.structures.len()).sum();
+    println!("{with_ruins} of {} normal floors have ruins ({ruins} ruins)", floors.len());
+    assert!(
+        with_ruins * 2 > floors.len(),
+        "only {with_ruins} of {} normal floors have a ruin",
+        floors.len()
+    );
+    for (layout, _) in &floors {
+        assert!(layout.structures.iter().all(|s| !s.kept));
+    }
+}

@@ -8,7 +8,8 @@
 //! 5. walkways between the rooms, doors of locked and secret rooms (`walkways.rs`);
 //! 6. the player start, then walls, rock and obstacles (`features.rs`), then reconnecting
 //!    anything they cut off (`walkways.rs`);
-//! 7. the remaining room roles, the stairs, and everything that spawns (`spawns.rs`).
+//! 7. the remaining room roles and the stairs (`spawns.rs`), abandoned buildings in some rooms
+//!    (`structures.rs`), and everything that spawns (`spawns.rs`).
 
 use bevy::prelude::*;
 use chacha20::ChaCha8Rng;
@@ -27,6 +28,7 @@ use super::layout::Layout;
 use super::rooms::{add_room, assign_early_roles, assign_late_roles, place_rooms};
 use super::spawns::{Populate, place_stairs, place_start, populate};
 use super::stream_label;
+use super::structures::build_ruins;
 use super::walkways::{connect_leftovers, connect_rooms, widen};
 
 pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
@@ -60,11 +62,12 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
     let start = place_start(&mut layout, start_room, &mut rng);
     build_walls(&mut layout, rules, seed, &mut rng);
     connect_leftovers(&mut layout, start, None);
-
     assign_late_roles(&mut layout, start, &mut rng);
     let stairs_room = layout.room_with(RoomRole::Stairs);
     place_stairs(&mut layout, stairs_room, start, &mut rng);
     layout.prune_unreachable();
+    let mut ruin_rng = run_rng.for_floor(depth, &stream_label("structures", attempt));
+    build_ruins(&mut layout, &content.structures, start, &mut ruin_rng);
 
     let mut spawn_rng = run_rng.for_floor(depth, &stream_label("spawns", attempt));
     let mut field_rng = run_rng.for_floor(depth, "field_stations");

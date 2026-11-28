@@ -104,6 +104,10 @@ content_id!(
     SoundId
 );
 content_id!(
+    /// A building players can walk into, such as `"hub_house"` (see `core::structures`).
+    StructureId
+);
+content_id!(
     /// A visual model. The `art` module turns it into a mesh (placeholder shapes now, glTF later).
     ModelId
 );

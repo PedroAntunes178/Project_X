@@ -105,5 +105,5 @@ pub fn build(content: &FloorContent, run_rng: &RunRng) -> Layout {
     for (slot, kind) in stalls.into_iter().zip(STALLS) {
         layout.spawn(slot, kind);
     }
-    town::finish(layout, &stamped)
+    town::finish(layout, &stamped, content, &mut rng)
 }

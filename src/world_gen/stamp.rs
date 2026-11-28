@@ -24,7 +24,7 @@
 //! | `C` `R` `F` | city-quality cauldron, rune desk, campfire |
 //! | `c` | a passive critter |
 //! | `s` | a stall slot (cities): NPCs and stations are shuffled over these |
-//! | `H` | a building footprint (a wall for now; task 30 puts buildings there) |
+//! | `H` | a building footprint: a kept building is placed there (`structures.rs`) |
 //!
 //! Every mark stands on ground.
 

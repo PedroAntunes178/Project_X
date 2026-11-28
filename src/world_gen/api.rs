@@ -7,6 +7,8 @@
 use bevy::prelude::*;
 
 use crate::core::grid::PointId;
+use crate::core::ids::StructureId;
+use crate::core::structures::WallSlot;
 
 pub use super::generate_floor;
 
@@ -70,8 +72,64 @@ pub struct FloorLayout {
     pub rooms: Vec<RoomInfo>,
     /// Walkable points on walkways (paths, bridges, fords, ramps between rooms).
     pub walkways: Vec<PointId>,
-    /// Hub and cities: groups of points reserved for buildings (walls for now).
+    /// Hub and cities: groups of points reserved for buildings (the buildings standing on them
+    /// are in `structures`).
     pub footprints: Vec<Vec<PointId>>,
+    /// The buildings on this floor (see `core::structures`).
+    pub structures: Vec<PlacedStructure>,
+}
+
+/// A structure standing on the current floor: where it is and which grid points it covers.
+/// `world_gen` fits the grid to its walls: the points on its wall lines are `BuildingWall`
+/// (or walkable in the doorway and gaps), the points inside are walkable ground.
+#[derive(Debug, Clone, PartialEq, Reflect)]
+pub struct PlacedStructure {
+    pub id: StructureId,
+    /// Kept (safe zones) or abandoned.
+    pub kept: bool,
+    /// The middle of the building (world x, z).
+    pub centre: Vec2,
+    /// Height level of its floor.
+    pub level: u8,
+    /// Turn around Y from the building's own space into the world (a multiple of 90°).
+    pub angle: f32,
+    /// Its outline as built: an abandoned building's walls may have broken down into gaps.
+    pub walls: Vec<WallSlot>,
+    /// Walkable points inside the walls.
+    pub inside: Vec<PointId>,
+    /// Points on the wall lines (walls, the doorway, gaps).
+    pub outline: Vec<PointId>,
+    /// The point in the doorway.
+    pub door: PointId,
+}
+
+impl PlacedStructure {
+    pub fn rotation(&self) -> Quat {
+        Quat::from_rotation_y(self.angle)
+    }
+
+    /// A position in the building's own space (x, z; origin at its centre) in the world.
+    pub fn to_world(&self, local: Vec2) -> Vec2 {
+        to_world(self.centre, self.angle, local)
+    }
+
+    /// A world position (x, z) in the building's own space.
+    pub fn to_local(&self, world: Vec2) -> Vec2 {
+        let turned = self.rotation().inverse() * Vec3::new(world.x - self.centre.x, 0.0, world.y - self.centre.y);
+        Vec2::new(turned.x, turned.z)
+    }
+
+    /// A direction in the building's own space (x, z), in the world.
+    pub fn direction_to_world(&self, local: Vec2) -> Vec2 {
+        let turned = self.rotation() * Vec3::new(local.x, 0.0, local.y);
+        Vec2::new(turned.x, turned.z)
+    }
+}
+
+/// `PlacedStructure::to_world` for a building that isn't built yet.
+pub fn to_world(centre: Vec2, angle: f32, local: Vec2) -> Vec2 {
+    let turned = Quat::from_rotation_y(angle) * Vec3::new(local.x, 0.0, local.y);
+    centre + Vec2::new(turned.x, turned.z)
 }
 
 /// Registers this module's messages. The module's own plugin calls it; a plugin that reads or

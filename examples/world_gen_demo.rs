@@ -308,6 +308,7 @@ fn map_color(terrain: Terrain) -> Color {
         Terrain::LockedDoor => Color::srgb(1.0, 0.5, 0.0),
         Terrain::OpenDoor => Color::srgb(0.8, 0.6, 0.3),
         Terrain::StairsDown => Color::srgb(1.0, 0.2, 0.8),
+        Terrain::BuildingWall => Color::srgb(0.45, 0.32, 0.22),
     }
 }
 
@@ -353,6 +354,7 @@ fn terrain_color(terrain: Terrain) -> Color {
         Terrain::LockedDoor => Color::srgb(1.0, 0.5, 0.0),
         Terrain::OpenDoor => Color::srgb(0.9, 0.7, 0.4),
         Terrain::StairsDown => Color::srgb(1.0, 0.2, 0.8),
+        Terrain::BuildingWall => Color::srgb(0.75, 0.45, 0.2),
     }
 }
 
@@ -402,6 +404,30 @@ fn draw_layout(grid: &FloorGrid, layout: &FloorLayout, gizmos: &mut Gizmos) {
         let centre = grid.world_pos(room.centre) + Vec3::Y * 0.15;
         gizmos.circle(on_ground(centre), 2.2, color);
         gizmos.circle(on_ground(centre), 2.0, color);
+    }
+    // Buildings: their outline (orange: kept, brown: abandoned), a cross on the doorway.
+    for building in &layout.structures {
+        let color = if building.kept {
+            Color::srgb(1.0, 0.6, 0.15)
+        } else {
+            Color::srgb(0.6, 0.4, 0.25)
+        };
+        let y = Vec3::Y * (building.level as f32 * LAYER_HEIGHT + 0.6);
+        // The outline points lie on the walls: their extent in the building's space is its box.
+        let (mut lo, mut hi) = (Vec2::MAX, Vec2::MIN);
+        for &p in &building.outline {
+            let l = building.to_local(grid.point(p).pos);
+            (lo, hi) = (lo.min(l), hi.max(l));
+        }
+        let corners = [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)].map(|l| {
+            let w = building.to_world(l);
+            Vec3::new(w.x, 0.0, w.y) + y
+        });
+        for i in 0..4 {
+            gizmos.line(corners[i], corners[(i + 1) % 4], color);
+            gizmos.line(corners[i] + Vec3::Y * 0.1, corners[(i + 1) % 4] + Vec3::Y * 0.1, color);
+        }
+        gizmos.cross(grid.world_pos(building.door) + y, 1.2, color);
     }
     let walkway = |p: PointId| layout.walkways.binary_search(&p).is_ok();
     for &p in &layout.walkways {
@@ -574,6 +600,12 @@ fn update_text(
             roles.join(", "),
             layout.walkways.len()
         ));
+        let buildings: Vec<String> = layout
+            .structures
+            .iter()
+            .map(|s| format!("{} ({} inside)", s.id, s.inside.len()))
+            .collect();
+        lines.push(format!("Buildings: {}", buildings.join(", ")));
     }
     lines.push(format!(
         "Heights: {}",
@@ -587,13 +619,17 @@ fn update_text(
     lines.push(
         "Dots: green ground, yellow ramp, blue liquid, light blue ford, brown bridge,".into(),
     );
-    lines.push("grey wall, orange locked door, pink secret wall, magenta stairs".into());
+    lines.push(
+        "grey wall, orange locked door, pink secret wall, magenta stairs, brown building wall"
+            .into(),
+    );
     lines.push(
         "Rooms: white start, magenta stairs, yellow treasure, orange locked, light pink secret,"
             .into(),
     );
     lines
         .push("red lair, purple station, teal plain, dark red arena. White lines: walkways".into());
+    lines.push("Buildings: orange outline kept, brown abandoned, cross = doorway".into());
     lines.push(
         "N next floor  P previous  B next biome  H heights  R new seed  arrows orbit/tilt  wheel zoom".into(),
     );

@@ -38,6 +38,7 @@ mod rooms;
 mod search;
 mod spawns;
 mod stamp;
+mod structures;
 mod systems;
 #[cfg(test)]
 mod tests;
