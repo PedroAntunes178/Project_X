@@ -7,11 +7,16 @@
 //!
 //! ## What a click does
 //! The cursor is turned into a ray from the camera and cast against every mesh under it
-//! (terrain, creatures, chests...). The closest hit decides:
+//! (terrain, creatures, chests...). The closest hit decides what the **move button** does:
 //! - ground (anything that isn't a creature or interactable) → `MoveToIntent` to that spot;
 //! - a hostile or passive creature → `AttackIntent` (combat walks into range itself);
 //! - something `Interactable` → walk there, then `InteractIntent` once within its radius;
 //! - in throw mode (F) → `ThrowItemIntent` at whatever was clicked.
+//!
+//! The other mouse button **selects** (`SelectIntent`): a creature or interactable becomes the
+//! player's [`Selection`], the ground (or Esc) clears it. The interact key (Space) then acts on
+//! the selection (`QuickInteractIntent`, resolved in [`quick_interact`]), and spells and throws
+//! aim at a selected monster instead of the cursor.
 //!
 //! The visible meshes are usually *children* of the gameplay entity (the `art` module attaches
 //! them), so a hit is traced up the hierarchy (`ChildOf`) to find what was really clicked.
@@ -27,13 +32,14 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::content::characters::CLICK_MARKER;
-use crate::core::components::{Faction, Interactable, Model, Player};
+use crate::core::components::{Dead, Faction, Interactable, ModalWindow, Model, Player};
 use crate::core::equipment::{QUICK_SLOT_COUNT, QuickSlots};
 use crate::core::grid::FloorGrid;
 use crate::core::ids::ItemId;
 use crate::core::items::{Inventory, ItemDef, ItemKind};
 use crate::core::messages::{
-    AbilitySlot, AttackIntent, AttackTarget, InteractIntent, MoveToIntent, UseAbilityIntent,
+    AbilitySlot, AttackIntent, AttackTarget, FloorGenerated, InteractIntent, MoveToIntent,
+    UseAbilityIntent,
 };
 use crate::core::motion::{MotionParams, SecondOrder};
 use crate::core::registry::Registry;
@@ -41,7 +47,7 @@ use crate::core::settings::Settings;
 use crate::core::states::AppState;
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
-use super::api::InteractionOutOfReach;
+use super::api::{InteractionOutOfReach, QuickInteractIntent, SelectIntent, Selection};
 use super::movement::{WalkPath, facing_direction};
 use super::reach::within_reach;
 
@@ -232,7 +238,8 @@ const MARKER_SHRINK_AT: f32 = 0.45;
 // Systems (Update)
 // ---------------------------------------------------------------------------------------------
 
-/// Clicks with the move button (from `Settings`): walk, attack, interact or throw.
+/// Clicks with the move button (from `Settings`): walk, attack, interact or throw. Clicks with
+/// the other button: select what was clicked (or clear the selection on the ground).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn mouse_input(
     mut commands: Commands,
@@ -247,9 +254,12 @@ pub(super) fn mouse_input(
         MessageWriter<MoveToIntent>,
         MessageWriter<AttackIntent>,
         MessageWriter<ThrowItemIntent>,
+        MessageWriter<SelectIntent>,
     ),
 ) {
-    if !buttons.just_pressed(settings.move_button) {
+    let moving = buttons.just_pressed(settings.move_button);
+    let selecting = buttons.just_pressed(settings.select_button());
+    if !moving && !selecting {
         return;
     }
     if pointer_over_ui(hover_map.as_deref(), &ui_nodes) {
@@ -266,7 +276,23 @@ pub(super) fn mouse_input(
         return;
     };
     debug!("clicked {target:?}");
-    let (moves, attacks, throws) = &mut writers;
+    let (moves, attacks, throws, selects) = &mut writers;
+
+    if selecting {
+        let selected = match target {
+            ClickTarget::Creature(entity, _) | ClickTarget::Interactable(entity, _) => Some(entity),
+            ClickTarget::Ground(_) => None,
+        };
+        for (player, ..) in &players {
+            selects.write(SelectIntent {
+                player,
+                target: selected,
+            });
+        }
+    }
+    if !moving {
+        return;
+    }
 
     for (player, _, throw_mode) in &players {
         if let Some(throw) = throw_mode {
@@ -335,7 +361,24 @@ fn remove_click_markers(commands: &mut Commands, markers: &Query<Entity, With<Cl
     }
 }
 
-/// Keyboard: abilities (Q/W/E/D), quick slots (1-4) and throw mode (F).
+/// Is this faction a creature you attack (rather than talk to or open)? The same rule a click
+/// uses (see [`kind_of`]).
+fn is_creature(faction: Option<&Faction>) -> bool {
+    matches!(faction, Some(Faction::Hostile | Faction::Passive))
+}
+
+/// Where a player's selected monster stands, if they have one selected (spells and throws aim
+/// there). `None` for no selection, or a selected chest, NPC...
+fn selected_monster(
+    selection: Option<&Selection>,
+    targets: &Query<(&GlobalTransform, Option<&Faction>)>,
+) -> Option<Vec3> {
+    let (transform, faction) = targets.get(selection?.target).ok()?;
+    is_creature(faction).then(|| transform.translation())
+}
+
+/// Keyboard: abilities (Q/W/E/D), quick slots (1-4) and throw mode (F). Spells and throws aim at
+/// the selected monster when there is one, otherwise at the cursor.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn keyboard_input(
     mut commands: Commands,
@@ -352,12 +395,15 @@ pub(super) fn keyboard_input(
             Option<&QuickSlots>,
             Option<&Inventory>,
             Option<&ThrowMode>,
+            Option<&Selection>,
         ),
         With<Player>,
     >,
+    targets: Query<(&GlobalTransform, Option<&Faction>)>,
     mut writers: (
         MessageWriter<UseAbilityIntent>,
         MessageWriter<UseItemIntent>,
+        MessageWriter<ThrowItemIntent>,
     ),
 ) {
     // Typing in a text field (bug report, profile name) must not cast spells.
@@ -365,9 +411,9 @@ pub(super) fn keyboard_input(
         return;
     }
     let bindings = &settings.keys;
-    let (abilities, uses) = &mut writers;
+    let (abilities, uses, throws) = &mut writers;
 
-    // Abilities, aimed at the cursor.
+    // Abilities, aimed at the selected monster or the cursor.
     let ability_keys = [
         (bindings.weapon_spell_1, AbilitySlot::Weapon(0)),
         (bindings.weapon_spell_2, AbilitySlot::Weapon(1)),
@@ -378,11 +424,11 @@ pub(super) fn keyboard_input(
         if !keys.just_pressed(key) {
             continue;
         }
-        for (player, transform, ..) in &players {
-            // Aim at the cursor; without one, two meters ahead of where the character faces.
-            let target = picker
-                .pick(transform.translation.y)
-                .map(ClickTarget::point)
+        for (player, transform, .., selection) in &players {
+            // Aim at the selected monster; else at the cursor; without one, two meters ahead
+            // of where the character faces.
+            let target = selected_monster(selection, &targets)
+                .or_else(|| picker.pick(transform.translation.y).map(ClickTarget::point))
                 .unwrap_or(transform.translation + facing_direction(transform) * 2.0);
             debug!("{player} uses ability {slot:?} at {target}");
             abilities.write(UseAbilityIntent {
@@ -403,7 +449,7 @@ pub(super) fn keyboard_input(
         if !keys.just_pressed(*key) {
             continue;
         }
-        for (player, _, quick_slots, _, throw_mode) in &players {
+        for (player, _, quick_slots, _, throw_mode, _) in &players {
             let Some(item) = quick_slots.and_then(|slots| slots.get(index)) else {
                 info!("quick slot {} is empty", index + 1);
                 continue;
@@ -423,9 +469,9 @@ pub(super) fn keyboard_input(
     }
 
     // Throw mode on/off. It picks the first throwable item in the quick slots that you carry;
-    // 1-4 then choose another one.
+    // 1-4 then choose another one. With a monster selected, F throws at it right away.
     if keys.just_pressed(bindings.throw) {
-        for (player, _, quick_slots, inventory, throw_mode) in &players {
+        for (player, _, quick_slots, inventory, throw_mode, selection) in &players {
             if throw_mode.is_some() {
                 info!("throw mode off");
                 commands.entity(player).remove::<ThrowMode>();
@@ -436,14 +482,64 @@ pub(super) fn keyboard_input(
                 .into_iter()
                 .flat_map(|slots| slots.0.iter().flatten())
                 .find(|item| is_throwable(&items, **item) && carried(item));
-            match candidate {
-                Some(&item) => {
+            match (candidate, selected_monster(selection, &targets)) {
+                (Some(&item), Some(target)) => {
+                    debug!("{player} throws {item} at the selected monster");
+                    throws.write(ThrowItemIntent {
+                        thrower: player,
+                        item,
+                        target,
+                    });
+                }
+                (Some(&item), None) => {
                     info!("throw mode: click to throw {item} (F to cancel)");
                     commands.entity(player).insert(ThrowMode { item });
                 }
-                None => info!("nothing to throw: put a potion in a quick slot"),
+                (None, _) => info!("nothing to throw: put a potion in a quick slot"),
             }
         }
+    }
+}
+
+/// The interact key (Space) and Esc for the selection.
+///
+/// - Interact → `QuickInteractIntent` for every player ([`quick_interact`] decides what it does).
+/// - Esc with something selected (and no window open) clears the selection and *uses up* the
+///   key press, so the pause menu (which reads Esc later, in `PostUpdate`) doesn't open too.
+///   Esc with nothing selected pauses as before.
+#[allow(clippy::type_complexity)]
+pub(super) fn selection_keys(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    settings: Res<Settings>,
+    focus: Option<Res<InputFocus>>,
+    windows: Query<(), With<Window>>,
+    open_windows: Query<(), With<ModalWindow>>,
+    players: Query<(Entity, Has<Selection>), With<Player>>,
+    mut writers: (
+        MessageWriter<QuickInteractIntent>,
+        MessageWriter<SelectIntent>,
+    ),
+) {
+    // Typing in a text field (bug report, profile name) must not interact.
+    if text_field_has_focus(focus.as_deref(), &windows) {
+        return;
+    }
+    let (interacts, selects) = &mut writers;
+    if keys.just_pressed(settings.keys.interact) {
+        for (player, _) in &players {
+            interacts.write(QuickInteractIntent { player });
+        }
+    }
+    let pause = settings.keys.pause;
+    let anything_selected = players.iter().any(|(_, selected)| selected);
+    if keys.just_pressed(pause) && anything_selected && open_windows.is_empty() {
+        for (player, _) in &players {
+            selects.write(SelectIntent {
+                player,
+                target: None,
+            });
+        }
+        keys.clear_just_pressed(pause);
     }
 }
 
@@ -534,6 +630,167 @@ pub(super) fn finish_interactions(
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Selection (Update) and the interact key (FixedUpdate)
+// ---------------------------------------------------------------------------------------------
+
+/// Applies `SelectIntent`s: sets or clears each player's [`Selection`]. Only creatures and
+/// interactable things can be selected (anything else clears the selection).
+pub(super) fn apply_selections(
+    mut commands: Commands,
+    mut intents: MessageReader<SelectIntent>,
+    players: Query<(), With<Player>>,
+    selectable: Query<(Option<&Faction>, Has<Interactable>), Without<Dead>>,
+) {
+    for intent in intents.read() {
+        if !players.contains(intent.player) {
+            continue;
+        }
+        let valid = intent.target.filter(|target| {
+            selectable
+                .get(*target)
+                .is_ok_and(|(faction, interactable)| is_creature(faction) || interactable)
+        });
+        match valid {
+            Some(target) => {
+                commands.entity(intent.player).insert(Selection { target });
+            }
+            None => {
+                commands.entity(intent.player).remove::<Selection>();
+            }
+        }
+    }
+}
+
+/// Drops selections whose target died or is gone (killed, picked up, despawned), and every
+/// selection when a new floor is generated (nothing on the old floor is there any more).
+pub(super) fn clear_lost_selections(
+    mut commands: Commands,
+    mut floors: MessageReader<FloorGenerated>,
+    selections: Query<(Entity, &Selection)>,
+    alive: Query<(), Without<Dead>>,
+) {
+    let new_floor = floors.read().count() > 0;
+    for (player, selection) in &selections {
+        if new_floor || !alive.contains(selection.target) {
+            commands.entity(player).remove::<Selection>();
+        }
+    }
+}
+
+/// What the interact key does for one player, decided from plain data so it can be tested
+/// without an app.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum QuickAction {
+    /// Walk up to this monster and attack it.
+    Attack(Entity),
+    /// Walk to this thing (at this position), then interact with it.
+    WalkAndInteract(Entity, Vec3),
+    /// Interact with this thing right away: it is already in reach.
+    InteractNow(Entity),
+    /// Nothing selected and nothing in reach.
+    Nothing,
+}
+
+/// A thing the interact key could use when nothing is selected.
+#[derive(Debug, Clone, Copy)]
+pub struct Nearby {
+    pub entity: Entity,
+    pub position: Vec3,
+    pub radius: f32,
+}
+
+/// The nearest of `candidates` within reach of `actor` (see [`within_reach`]), if any.
+pub fn nearest_in_reach(
+    grid: Option<&FloorGrid>,
+    actor: Vec3,
+    candidates: impl IntoIterator<Item = Nearby>,
+) -> Option<Entity> {
+    candidates
+        .into_iter()
+        .filter(|thing| within_reach(grid, actor, thing.position, thing.radius))
+        .min_by(|a, b| {
+            let distance = |thing: &Nearby| thing.position.xz().distance(actor.xz());
+            distance(a).total_cmp(&distance(b))
+        })
+        .map(|thing| thing.entity)
+}
+
+/// Resolves `QuickInteractIntent` (the interact key) into the intents a click would send:
+/// `AttackIntent` for a selected monster, a walk plus `PendingInteraction` for another selected
+/// thing, or an immediate `InteractIntent` with the nearest thing in reach. Never walks anywhere
+/// without a selection.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(super) fn quick_interact(
+    mut commands: Commands,
+    grid: Option<Res<FloorGrid>>,
+    mut intents: MessageReader<QuickInteractIntent>,
+    mut players: Query<
+        (&Transform, Option<&Selection>, &mut WalkPath),
+        (With<Player>, Without<Dead>),
+    >,
+    targets: Query<(&GlobalTransform, Option<&Faction>, Has<Interactable>)>,
+    nearby: Query<(Entity, &GlobalTransform, &Interactable, Option<&Faction>), Without<Player>>,
+    mut writers: (
+        MessageWriter<AttackIntent>,
+        MessageWriter<MoveToIntent>,
+        MessageWriter<InteractIntent>,
+    ),
+) {
+    let (attacks, moves, interacts) = &mut writers;
+    for QuickInteractIntent { player } in intents.read() {
+        let Ok((transform, selection, mut path)) = players.get_mut(*player) else {
+            continue;
+        };
+        let selected = selection.and_then(|s| targets.get(s.target).ok().map(|t| (s.target, t)));
+        let action = match selected {
+            Some((target, (_, faction, _))) if is_creature(faction) => QuickAction::Attack(target),
+            Some((target, (at, _, true))) => QuickAction::WalkAndInteract(target, at.translation()),
+            _ => {
+                let candidates = nearby
+                    .iter()
+                    // Monsters are attacked, not "interacted with", and only when selected.
+                    .filter(|(.., faction)| !is_creature(*faction))
+                    .map(|(entity, at, interactable, _)| Nearby {
+                        entity,
+                        position: at.translation(),
+                        radius: interactable.radius,
+                    });
+                nearest_in_reach(grid.as_deref(), transform.translation, candidates)
+                    .map_or(QuickAction::Nothing, QuickAction::InteractNow)
+            }
+        };
+        debug!("{player} interact key: {action:?}");
+        match action {
+            QuickAction::Attack(target) => {
+                attacks.write(AttackIntent {
+                    attacker: *player,
+                    target: AttackTarget::Entity(target),
+                });
+                commands.entity(*player).remove::<PendingInteraction>();
+            }
+            QuickAction::WalkAndInteract(target, destination) => {
+                moves.write(MoveToIntent {
+                    entity: *player,
+                    destination,
+                });
+                commands
+                    .entity(*player)
+                    .insert(PendingInteraction { target });
+            }
+            QuickAction::InteractNow(target) => {
+                path.clear();
+                interacts.write(InteractIntent {
+                    actor: *player,
+                    target: Some(target),
+                });
+                commands.entity(*player).remove::<PendingInteraction>();
+            }
+            QuickAction::Nothing => {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -612,5 +869,32 @@ mod tests {
             Some(ClickTarget::Ground(Vec3::X))
         );
         assert_eq!(first_target([], position), None);
+    }
+
+    #[test]
+    fn the_interact_key_picks_the_nearest_thing_in_reach() {
+        let far = Entity::from_raw_u32(1).unwrap();
+        let near = Entity::from_raw_u32(2).unwrap();
+        let closer_but_tiny = Entity::from_raw_u32(3).unwrap();
+        let thing = |entity, x: f32, radius| Nearby {
+            entity,
+            position: Vec3::new(x, 0.0, 0.0),
+            radius,
+        };
+        let candidates = [
+            thing(far, 10.0, 1.5),
+            thing(near, 1.2, 1.5),
+            thing(closer_but_tiny, 0.9, 0.0),
+        ];
+        // No floor (tests): only the distance counts. The nearest one in reach wins.
+        assert_eq!(
+            nearest_in_reach(None, Vec3::ZERO, candidates),
+            Some(closer_but_tiny)
+        );
+        // Nothing near: nothing happens (no walking across the map).
+        assert_eq!(
+            nearest_in_reach(None, Vec3::ZERO, [thing(far, 10.0, 1.5)]),
+            None
+        );
     }
 }

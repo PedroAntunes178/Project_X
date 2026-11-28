@@ -21,6 +21,34 @@ pub use super::reach::{REACH_SLACK, can_get_to, within_reach};
 /// uses it to name the thing under the mouse.
 pub use super::input::{ClickTarget, CursorPick};
 
+/// What a player has selected (with the mouse button that doesn't move, right by default): a
+/// monster, chest, NPC, station, loot or plant. On the *player* entity, so each player in co-op
+/// has their own. The player module adds and removes it (from [`SelectIntent`]) and drops it when
+/// the target dies, despawns or the floor changes; the UI draws a marker under `target`.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub struct Selection {
+    pub target: Entity,
+}
+
+/// Select `target` for `player`, or clear the selection (`None`). Written by input (mouse select
+/// button, Esc); a controller (task 27) can write it too, e.g. to cycle through targets.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SelectIntent {
+    pub player: Entity,
+    pub target: Option<Entity>,
+}
+
+/// The interact key (Space by default) for `player`:
+/// - with a selected monster: walk up and attack it;
+/// - with something else selected (chest, NPC, station, stairs...): walk there and interact;
+/// - with nothing selected: interact with the nearest thing in reach (loot or a plant at your
+///   feet, a chest next to you, an NPC); nothing near → nothing happens. It never walks across
+///   the map without a selection.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuickInteractIntent {
+    pub player: Entity,
+}
+
 /// The player clicked something interactable, but couldn't get to it: the walk ended and it is
 /// still out of reach (behind a wall, on a ledge, across water). Sent by the player module; the
 /// UI shows a toast.
@@ -34,5 +62,7 @@ pub struct InteractionOutOfReach {
 /// writes one of these messages calls it too, so it also works in tests and demos without this
 /// module (registering twice is harmless: Bevy skips messages it already knows).
 pub fn register(app: &mut App) {
-    app.add_message::<InteractionOutOfReach>();
+    app.add_message::<InteractionOutOfReach>()
+        .add_message::<SelectIntent>()
+        .add_message::<QuickInteractIntent>();
 }

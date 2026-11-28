@@ -1,5 +1,5 @@
 //! The map on screen: the map image (kept in sync with `FloorMemory`), the mini-map in the top
-//! right corner and the full map window (the map key, Space by default).
+//! right corner and the full map window (the map key, M by default).
 //!
 //! ## How the views are built
 //! Both views show the same `Image` asset (`MapTexture`), drawn by `raster::MapCanvas`.
@@ -27,6 +27,7 @@ use crate::core::input::text_field_has_focus;
 use crate::core::messages::FloorGenerated;
 use crate::core::settings::Settings;
 use crate::core::states::{AppState, PauseMenuOpen, RunState};
+use crate::ui::api::key_name;
 
 use super::raster::{IconKind, MapCanvas, MapIcon, floor_icons};
 
@@ -230,7 +231,14 @@ pub(super) fn spawn_mini_map(mut commands: Commands, texture: Res<MapTexture>) {
     ));
 }
 
-fn spawn_full_map(commands: &mut Commands, texture: &MapTexture, depth: u32, window_side: f32) {
+/// `close_hint`: the keys that close the map, as the player has bound them ("M or Esc").
+fn spawn_full_map(
+    commands: &mut Commands,
+    texture: &MapTexture,
+    depth: u32,
+    window_side: f32,
+    close_hint: String,
+) {
     let side = (window_side * FULL_MAP_FRACTION).max(100.0);
     let text = |content: String, size: f32| {
         (
@@ -285,7 +293,7 @@ fn spawn_full_map(commands: &mut Commands, texture: &MapTexture, depth: u32, win
                 },
                 children![text(legend.to_string(), 13.0)],
             ),
-            text("Space or Esc: close".to_string(), 13.0),
+            text(format!("{close_hint}: close"), 13.0),
         ],
     ));
 }
@@ -334,7 +342,12 @@ pub(super) fn toggle_full_map(
             .next()
             .map_or(600.0, |w| w.width().min(w.height()));
         let depth = run.map_or(0, |run| run.depth);
-        spawn_full_map(&mut commands, &texture, depth, side);
+        let close_hint = format!(
+            "{} or {}",
+            key_name(settings.keys.map),
+            key_name(settings.keys.pause)
+        );
+        spawn_full_map(&mut commands, &texture, depth, side, close_hint);
     }
 }
 

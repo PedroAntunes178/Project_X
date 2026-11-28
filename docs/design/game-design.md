@@ -142,18 +142,34 @@ potion appearances.
   walks stop beside chests, stations and NPCs instead of inside them. Pointing at something you
   can click shows its name; items on the ground show their own model or a loot bag, with a
   small marker floating above.
+- **Select** with the other mouse button (right by default): click a monster, chest, NPC,
+  station, loot or plant to select it; a ring shows under it (red on monsters, gold on things)
+  and a hint says what the interact key will do. Click empty ground or press Esc to clear (Esc
+  then doesn't pause). Each player has their own selection; it clears when the target dies or
+  disappears, or the floor changes.
+- **Interact (Space):** with a selected monster, walk up and attack it; with anything else
+  selected (chest, NPC, station, door, stairs), walk there and use it. With nothing selected,
+  use the nearest thing in reach (loot or a plant at your feet, a chest next to you, an NPC);
+  nothing near → nothing happens. Space never walks across the map without a selection.
+- **Spells and throws** aim at the selected monster when there is one (Q/W/E/D cast at it,
+  F throws at it right away); otherwise at the cursor (F: throw mode, then click).
 - **Default keys (all rebindable):**
 
   | Key | Action |
   |---|---|
   | Q, W | weapon active spells |
   | E, D | armor active spells |
-  | F | throw (then click a target) |
+  | F | throw (at the selected monster, else click a target) |
   | 1–4 | potion/food quick slots |
-  | Space | map |
+  | Space | interact with the selection, or the nearest thing |
+  | M | map |
+  | other mouse button | select (right if you move with left) |
   | I | inventory / character window |
-  | Esc | close open window, otherwise pause |
+  | Esc | close open window, else clear the selection, else pause |
   | F9 | bug report |
+
+  Settings saved before Interact existed had the map on Space: the map moves to M and a toast
+  says so once.
 - **Pause:** any time. In co-op, any player pausing pauses everyone, and everyone sees the pause
   screen. Game time stops (leaderboard time too). Background blurred (custom post-process
   shader; dark overlay fallback).
@@ -257,7 +273,7 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
 - Max per character: 4 active abilities (Q W weapon, E D armor) and 4 passives.
 
 ## Exploration
-- **Map:** mini-map + full map (Space), from an explored-points bitmask per floor. Points are
+- **Map:** mini-map + full map (M), from an explored-points bitmask per floor. Points are
   revealed by line of sight. Icons for seen stairs, chests, NPCs, doors.
 - **Fog of war in 3D:** unexplored / out-of-sight areas are hidden or darkened in the world, so
   the isometric camera can't see into secret rooms.

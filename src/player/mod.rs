@@ -4,7 +4,8 @@
 //! - [`spawn`]: on `FloorGenerated`, spawn the player at the floor's `PlayerStart`, or move the
 //!   existing players there (sending `Teleported`).
 //! - [`input`]: mouse and keyboard → intents (`MoveToIntent`, `AttackIntent`, `InteractIntent`,
-//!   `UseAbilityIntent`, `UseItemIntent`, `ThrowItemIntent`), plus the click marker.
+//!   `UseAbilityIntent`, `UseItemIntent`, `ThrowItemIntent`, `SelectIntent`,
+//!   `QuickInteractIntent`), plus the click marker and each player's `Selection`.
 //! - [`movement`]: `MoveToIntent` → A* path → walking at `MoveSpeed`. Used by monsters too.
 //! - [`health`]: max health follows effective Toughness.
 //! - [`training`]: moving near enemies trains Agility.
@@ -44,6 +45,7 @@ impl Plugin for PlayerPlugin {
         api::register(app);
         crate::effects::api::register(app); // messages we send or read
         app.register_type::<WalkPath>()
+            .register_type::<api::Selection>()
             .register_type::<BaseMaxHealth>()
             .register_type::<AgilityTraining>()
             .register_type::<ThrowMode>()
@@ -54,9 +56,18 @@ impl Plugin for PlayerPlugin {
                 (
                     // Input → intents. Not while paused or frozen: clicks on a window must not
                     // make the character walk once the window closes.
-                    (input::mouse_input, input::keyboard_input)
+                    (
+                        input::mouse_input,
+                        input::keyboard_input,
+                        input::selection_keys,
+                    )
                         .in_set(PlayerInputSystems)
                         .run_if(in_state(PauseState::Running)),
+                    // Selection is bookkeeping (no time involved): applied right after input,
+                    // and dropped when its target is gone or the floor changes.
+                    (input::apply_selections, input::clear_lost_selections)
+                        .chain()
+                        .after(PlayerInputSystems),
                     input::animate_click_markers,
                     spawn::place_players_on_new_floor,
                     health::sync_max_health,
@@ -66,6 +77,9 @@ impl Plugin for PlayerPlugin {
             .add_systems(
                 FixedUpdate,
                 (
+                    // The interact key becomes walks, attacks or interactions; before movement
+                    // so a walk it starts begins this tick.
+                    input::quick_interact.before(MovementSystems),
                     (
                         movement::start_walks,
                         movement::follow_paths,
@@ -353,6 +367,131 @@ mod tests {
         let pos = app.world().get::<Transform>(player).unwrap().translation;
         assert!(pos.distance(chest_at) <= 1.5 + 1e-3);
         assert!(pos.distance(chest_at) > 0.5);
+    }
+
+    /// Spawns a chest-like interactable on lattice point (x, z).
+    fn spawn_chest(app: &mut App, x: u32, z: u32) -> (Entity, Vec3) {
+        let at = app
+            .world()
+            .resource::<FloorGrid>()
+            .world_pos(FloorGrid::lattice_id(6, x, z));
+        let chest = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at),
+                Interactable { radius: 1.5 },
+            ))
+            .id();
+        (chest, at)
+    }
+
+    #[test]
+    fn space_with_a_selected_chest_walks_there_and_opens_it() {
+        let mut app = app();
+        let player = player(&mut app);
+        let (chest, _) = spawn_chest(&mut app, 0, 4);
+        app.world_mut().write_message(api::SelectIntent {
+            player,
+            target: Some(chest),
+        });
+        app.update();
+        assert_eq!(
+            app.world().get::<api::Selection>(player),
+            Some(&api::Selection { target: chest })
+        );
+        app.world_mut()
+            .write_message(api::QuickInteractIntent { player });
+        let mut interactions = Vec::new();
+        for _ in 0..60 * 5 {
+            app.update();
+            interactions.extend(messages::<InteractIntent>(&app));
+        }
+        assert_eq!(interactions.len(), 1);
+        assert_eq!(interactions[0].target, Some(chest));
+    }
+
+    #[test]
+    fn space_with_nothing_selected_only_uses_what_is_in_reach() {
+        let mut app = app();
+        let player = player(&mut app);
+        // Far away: Space does nothing (and doesn't walk there).
+        let (_far, _) = spawn_chest(&mut app, 0, 5);
+        app.world_mut()
+            .write_message(api::QuickInteractIntent { player });
+        for _ in 0..10 {
+            app.update();
+            assert!(messages::<InteractIntent>(&app).is_empty());
+            assert!(messages::<MoveToIntent>(&app).is_empty());
+        }
+        // Right next to the player: used at once.
+        let (near, _) = spawn_chest(&mut app, 0, 1);
+        app.update();
+        app.world_mut()
+            .write_message(api::QuickInteractIntent { player });
+        let mut interactions = Vec::new();
+        for _ in 0..3 {
+            app.update();
+            interactions.extend(messages::<InteractIntent>(&app));
+        }
+        assert_eq!(interactions.len(), 1);
+        assert_eq!(interactions[0].target, Some(near));
+    }
+
+    #[test]
+    fn space_with_a_selected_monster_attacks_it() {
+        use crate::core::messages::{AttackIntent, AttackTarget};
+        let mut app = app();
+        let player = player(&mut app);
+        let monster = app
+            .world_mut()
+            .spawn((Transform::from_xyz(4.0, 0.0, 4.0), Faction::Hostile))
+            .id();
+        app.world_mut().write_message(api::SelectIntent {
+            player,
+            target: Some(monster),
+        });
+        app.update();
+        app.world_mut()
+            .write_message(api::QuickInteractIntent { player });
+        app.update();
+        let attacks: Vec<AttackIntent> = messages(&app);
+        assert_eq!(attacks.len(), 1);
+        assert_eq!(attacks[0].target, AttackTarget::Entity(monster));
+    }
+
+    #[test]
+    fn the_selection_clears_when_the_target_goes_or_the_floor_changes() {
+        let mut app = app();
+        let player = player(&mut app);
+        let select = |app: &mut App, target| {
+            app.world_mut().write_message(api::SelectIntent {
+                player,
+                target: Some(target),
+            });
+            app.update();
+            assert!(app.world().get::<api::Selection>(player).is_some());
+        };
+        // The thing is picked up (despawned).
+        let (chest, _) = spawn_chest(&mut app, 0, 3);
+        select(&mut app, chest);
+        app.world_mut().despawn(chest);
+        app.update();
+        assert!(app.world().get::<api::Selection>(player).is_none());
+        // A new floor.
+        let (chest, _) = spawn_chest(&mut app, 0, 3);
+        select(&mut app, chest);
+        app.world_mut().write_message(FloorGenerated { depth: 1 });
+        app.update();
+        assert!(app.world().get::<api::Selection>(player).is_none());
+        // Ground (or Esc) clears; plain ground entities can't be selected either.
+        select(&mut app, chest);
+        let ground = app.world_mut().spawn(Transform::default()).id();
+        app.world_mut().write_message(api::SelectIntent {
+            player,
+            target: Some(ground),
+        });
+        app.update();
+        assert!(app.world().get::<api::Selection>(player).is_none());
     }
 
     #[test]
