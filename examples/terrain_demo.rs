@@ -27,9 +27,9 @@
 //!
 //! Generated floors: `FLOOR=1` starts on floor 1 of the tower rolled from `SEED` (`SEED` is then
 //! the run's seed). Extra keys: `N` / `P` next / previous floor, `L` height levels on / off for
-//! every biome (floors are flat by default; `LEVELS=1` starts with them on), `F` fog of war (the
-//! map's cloud sheet, as if only the ground within 14 m of the player start was explored; `FOG=1`
-//! starts with it). `B` gives the shown floor the next biome, `R` is off (the seed shapes the
+//! every biome (floors are flat by default; `LEVELS=1` starts with them on), `F` fog of war (a
+//! flat grey stand-in for the map's clouds, as if only the ground within 14 m of the player start
+//! was explored; `FOG=1` starts with it). `B` gives the shown floor the next biome, `R` is off (the seed shapes the
 //! floor). `GEN_BIOME=frost_caverns` starts with that biome on the shown floor.
 //!
 //! What's on the hand-made floor: rolling ground, a plateau with ramps and a second level, a high block
@@ -37,21 +37,24 @@
 //! into the abyss at both ends, a pond, a walled ruin with a locked door and a secret wall, a
 //! colonnade, and a chasm with a bridge.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input::mouse::MouseWheel;
+use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use project_x::content::BaseContentPlugin;
 use project_x::content::biomes::{FROST_CAVERNS, TOWER_ARENA, VERDANT_RUINS};
 use project_x::core::CorePlugin;
 use project_x::core::biomes::BiomeDef;
-use project_x::core::grid::{FloorGrid, POINT_SPACING, Spawn, SpawnKind, Terrain};
+use project_x::core::grid::{
+    FloorGrid, LAYER_HEIGHT, POINT_SPACING, PointId, Spawn, SpawnKind, Terrain,
+};
 use project_x::core::ids::BiomeId;
 use project_x::core::messages::FloorGenerated;
 use project_x::core::registry::Registry;
 use project_x::core::rng::RunRng;
 use project_x::core::states::{AppState, RunState};
-use project_x::map::clouds::{CloudColors, area_mesh};
 use project_x::terrain::{TerrainDebug, TerrainPlugin, api::TerrainChunk};
 use project_x::world_gen::WorldGenPlugin;
 use project_x::world_gen::api::{DescendRequested, TravelRequested};
@@ -528,7 +531,6 @@ const FOG_RADIUS: f32 = 14.0;
 fn update_fog(
     demo: Res<Demo>,
     grid: Option<Res<FloorGrid>>,
-    clear: Res<ClearColor>,
     old: Query<Entity, With<DemoShroud>>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -537,7 +539,7 @@ fn update_fog(
     let Some(grid) = grid else {
         return;
     };
-    if !demo.is_changed() && !grid.is_changed() && !clear.is_changed() {
+    if !demo.is_changed() && !grid.is_changed() {
         return;
     }
     for entity in &old {
@@ -551,29 +553,47 @@ fn update_fog(
         .iter()
         .find(|s| s.kind == SpawnKind::PlayerStart)
         .map_or(Vec2::ZERO, |s| grid.point(s.point).pos);
-    // Fully covered (1) or clear (0); the game also has mist in between, and puffs on top.
-    let cover: Vec<f32> = grid
-        .ids()
-        .map(|id| {
-            let fogged = grid.terrain(id) != Terrain::Void
-                && grid.point(id).pos.distance(start) > FOG_RADIUS;
-            if fogged { 1.0 } else { 0.0 }
-        })
-        .collect();
-    let all_quads: Vec<u32> = (0..grid.quads.len() as u32).collect();
-    let colors = CloudColors {
-        cloud: LinearRgba::gray(0.75),
-        sky: clear.0.to_linear(),
+    // A flat grey sheet over every quad with no point near the start. The game draws drifting
+    // cloud puffs instead (`map_demo`), which need the whole map module.
+    let fogged = |p: PointId| {
+        grid.terrain(p) != Terrain::Void && grid.point(p).pos.distance(start) > FOG_RADIUS
     };
-    let Some(mesh) = area_mesh(&grid, &all_quads, &cover, colors) else {
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    for quad in grid.quads.iter().filter(|q| q.iter().all(|&p| fogged(p))) {
+        let top = quad
+            .iter()
+            .map(|&p| grid.point(p).height as f32 * LAYER_HEIGHT)
+            .fold(f32::MIN, f32::max)
+            + 1.5;
+        let corner = |i: usize| {
+            let pos = grid.point(quad[i]).pos;
+            [pos.x, top, pos.y]
+        };
+        positions.extend([
+            corner(0),
+            corner(1),
+            corner(2),
+            corner(0),
+            corner(2),
+            corner(3),
+        ]);
+    }
+    if positions.is_empty() {
         return;
-    };
+    }
+    let normals = vec![[0.0, 1.0, 0.0]; positions.len()];
+    let mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals);
     commands.spawn((
         DemoShroud,
         Mesh3d(meshes.add(mesh)),
         MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.75, 0.76, 0.8),
             unlit: true,
-            alpha_mode: AlphaMode::Blend,
             cull_mode: None,
             ..default()
         })),

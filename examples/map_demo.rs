@@ -28,7 +28,8 @@
 //! inside, saves a screenshot and quits. Options: `MAP=1` takes it with the full map open,
 //! `REVEAL=1` reads the scroll instead of opening the wall, `REVISIT=1` goes to floor 2 and back instead of stepping
 //! into the room (the map and the opened wall are remembered). `FRAMES=1` with `REVEAL=1` also
-//! saves frames of the clouds fading (`out_0.png`...).
+//! saves frames of the clouds fading (`out_0.png`...). `HOLD=1` takes the screenshot at the
+//! start, without moving.
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;
@@ -316,6 +317,10 @@ fn scripted_screenshot(
         return;
     }
     *step += 1;
+    // `HOLD=1`: don't move or read anything, just take the screenshot.
+    if option("HOLD") && *step < 5 {
+        return;
+    }
     let columns = FLOOR_ONE[0].len() as u32;
     let at = |x: u32, z: u32| {
         grid.as_ref()
