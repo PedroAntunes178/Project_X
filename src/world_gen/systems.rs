@@ -167,17 +167,19 @@ pub fn build_pending_floor(world: &mut World) {
     world.write_message(FloorGenerated { depth });
 }
 
-/// Locked doors the player opened and secret walls they found become plain ground.
+/// Locked doors the player opened stand open (`OpenDoor`); secret walls they found become plain
+/// ground.
 pub fn apply_memory(grid: &mut FloorGrid, memory: &FloorMemory) {
     for &point in &memory.opened_points {
-        if point.index() < grid.len()
-            && matches!(
-                grid.terrain(point),
-                Terrain::LockedDoor | Terrain::SecretWall
-            )
-        {
-            grid.point_mut(point).terrain = Terrain::Ground;
+        if point.index() >= grid.len() {
+            continue;
         }
+        let opened = match grid.terrain(point) {
+            Terrain::LockedDoor => Terrain::OpenDoor,
+            Terrain::SecretWall => Terrain::Ground,
+            _ => continue,
+        };
+        grid.point_mut(point).terrain = opened;
     }
 }
 

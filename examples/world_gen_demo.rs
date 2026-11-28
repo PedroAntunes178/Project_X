@@ -306,6 +306,7 @@ fn map_color(terrain: Terrain) -> Color {
         Terrain::Wall => Color::srgb(0.5, 0.5, 0.52),
         Terrain::SecretWall => Color::srgb(0.85, 0.45, 0.85),
         Terrain::LockedDoor => Color::srgb(1.0, 0.5, 0.0),
+        Terrain::OpenDoor => Color::srgb(0.8, 0.6, 0.3),
         Terrain::StairsDown => Color::srgb(1.0, 0.2, 0.8),
     }
 }
@@ -350,6 +351,7 @@ fn terrain_color(terrain: Terrain) -> Color {
         Terrain::Wall => Color::srgb(0.55, 0.55, 0.6),
         Terrain::SecretWall => Color::srgb(0.9, 0.3, 0.9),
         Terrain::LockedDoor => Color::srgb(1.0, 0.5, 0.0),
+        Terrain::OpenDoor => Color::srgb(0.9, 0.7, 0.4),
         Terrain::StairsDown => Color::srgb(1.0, 0.2, 0.8),
     }
 }

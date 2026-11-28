@@ -26,24 +26,27 @@
 //! hide a chunk by toggling its `Visibility`.
 
 use std::collections::{HashMap, HashSet};
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::PI;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
+use super::api::door_angle;
 use super::blocks::{
     BLENDER_WOOD, BlockMesh, BlockSet, NEUTRAL_GREY, Prop, Tint, shape_for_mask, turn,
 };
 use super::layout::{
     BRIDGE_RAISE, Fill, ISLAND_DEPTH, LIQUID_DROP, Layout, SHALLOW_BED_DEPTH, bilinear,
-    bilinear_value, is_wall_like, layer_y,
+    bilinear_value, is_door, is_wall_like, layer_y,
 };
 use super::look::{BiomeLook, LinearPalette};
 use super::variety::{Choices, Decor, WallProp};
 use crate::core::biomes::PaletteSlot;
 use crate::core::grid::{CELL_CORNERS, FloorGrid, LAYER_HEIGHT, POINT_SPACING, PointId, Terrain};
 
+/// How far apart a vertex colour's channels may be for `Paint::TintGreys` to count it as grey.
+const GREY_TOLERANCE: f32 = 0.004;
 /// Height of the grass lip at the top of every cliff face, in meters: the ground's top colour
 /// wraps a little over the edge, like turf.
 const LIP: f32 = 0.18;
@@ -161,6 +164,9 @@ enum Paint {
     Liquid { deep: [f32; 4] },
     /// Greys × a colour; `NEUTRAL_GREY` shows exactly the colour.
     Tint(LinearRgba),
+    /// Like `Tint` for grey vertices; coloured ones keep their Blender colour (a door's stone
+    /// frame follows the biome, its wood and iron don't).
+    TintGreys(LinearRgba),
     /// Blender's wood recoloured to the palette's wood (bridges).
     Wood,
     /// As painted in Blender.
@@ -355,6 +361,13 @@ impl Mesher<'_> {
         let color = match paint {
             Paint::Painted => return v.grey,
             Paint::Tint(tint) => tint,
+            Paint::TintGreys(tint) => {
+                let [r, g, b, _] = v.grey;
+                if (r - g).abs() > GREY_TOLERANCE || (g - b).abs() > GREY_TOLERANCE {
+                    return v.grey;
+                }
+                tint
+            }
             Paint::Wood => {
                 let wood = c.slot(PaletteSlot::Wood);
                 let [r, g, b] = BLENDER_WOOD;
@@ -592,6 +605,7 @@ impl Mesher<'_> {
             Tint::Slot(slot) => Paint::Tint(self.colors.slot(slot)),
             Tint::Bright(slot) => Paint::Tint(self.colors.slot(slot) * NEUTRAL_GREY),
             Tint::Painted => Paint::Painted,
+            Tint::Greys(slot) => Paint::TintGreys(self.colors.slot(slot)),
         };
         let rotation = Quat::from_rotation_y(angle);
         let Some(mesh) = self.blocks.props.get(&prop) else {
@@ -732,19 +746,15 @@ impl Mesher<'_> {
                 let angle = along_wall.unwrap_or(0.0);
                 self.prop(&mut chunk.props, Prop::SecretWall, at, angle, Vec3::ONE);
             }
-            Terrain::LockedDoor => {
-                // Span the gap between the walls; without walls, face across the passage.
-                let angle = along_wall.unwrap_or_else(|| {
-                    grid.neighbors[id.index()]
-                        .iter()
-                        .find(|&&n| grid.is_walkable(n))
-                        .map(|&n| {
-                            let d = grid.point(n).pos - grid.point(id).pos;
-                            (-d.y).atan2(d.x) + FRAC_PI_2
-                        })
-                        .unwrap_or(0.0)
-                });
-                self.prop(&mut chunk.props, Prop::Door, at, angle, Vec3::ONE);
+            Terrain::LockedDoor | Terrain::OpenDoor => {
+                // Span the gap between the walls; without walls, face across the passage. An
+                // unlocked door stands open in its frame instead of vanishing.
+                let prop = if terrain == Terrain::LockedDoor {
+                    Prop::Door
+                } else {
+                    Prop::DoorOpen
+                };
+                self.prop(&mut chunk.props, prop, at, door_angle(grid, id), Vec3::ONE);
             }
             _ => return,
         }
@@ -752,8 +762,8 @@ impl Mesher<'_> {
         // Wall segments: once per pair (from the lower id), not into doors, same height only.
         for n in wall_neighbors {
             let skip = n < id
-                || terrain == Terrain::LockedDoor
-                || grid.terrain(n) == Terrain::LockedDoor
+                || is_door(terrain)
+                || is_door(grid.terrain(n))
                 || grid.point(n).height != grid.point(id).height;
             if skip {
                 continue;

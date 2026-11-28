@@ -136,7 +136,8 @@ pub fn point_color(terrain: Terrain, height: u8, explored: bool, secrets_shown: 
     };
     match terrain {
         Terrain::Void => CLEAR,
-        Terrain::Ground | Terrain::StairsDown => lift([150, 138, 108]),
+        // An open door is drawn like the ground around it: you can walk through.
+        Terrain::Ground | Terrain::OpenDoor | Terrain::StairsDown => lift([150, 138, 108]),
         Terrain::Ramp => lift([170, 158, 124]),
         Terrain::ShallowLiquid => [104, 158, 204, 255],
         Terrain::Liquid => [52, 98, 160, 255],

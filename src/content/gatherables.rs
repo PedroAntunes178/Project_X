@@ -3,7 +3,9 @@
 //! Each plant is three registrations that belong together:
 //! - an `ItemDef` (`ItemKind::Ingredient`): what ends up in the bag, used by crafting;
 //! - two `ModelDef`s: the small item (inventory, dropped on the ground) and the plant as it
-//!   stands on the floor;
+//!   stands on the floor (a Blender model from `tools/blender/world_objects.py`, whose leaves
+//!   take the biome's foliage colour; berries and caps keep their own colours, so plants of the
+//!   same kind are told apart);
 //! - a `GatherableDef`: which item the plant gives, its plant model and its `Habitat`s.
 //!
 //! Habitats work like monsters' habitats: a plant lists the biomes it grows in, from which
@@ -39,6 +41,13 @@ pub const PALE_CAP: ItemId = ItemId("pale_cap");
 /// A faintly glowing lichen from the deepest caverns.
 pub const GLIMMER_LICHEN: ItemId = ItemId("glimmer_lichen");
 
+// --- Not gatherables (yet): models waiting for the owner's decision (task 38). ---
+/// A knee-high rock with orange ore veins. Painted with the biome's stone colour.
+pub const ORE_NODE: ModelId = ModelId("ore_node");
+/// A low-poly tree, about twice the Wanderer's height (chopped with the chop clip if it ever
+/// becomes a gatherable). Its trunk and leaves take the biome's wood and foliage colours.
+pub const TREE: ModelId = ModelId("tree");
+
 /// Everything about one plant, so each plant reads as one entry in `PLANTS`.
 struct Plant {
     item: ItemId,
@@ -51,8 +60,10 @@ struct Plant {
     amount: u32,
     /// Placeholder for the item (inventory, drops).
     item_shape: PlaceholderShape,
-    /// Placeholder for the plant standing on the floor.
+    /// The plant standing on the floor: its model, the file (`tools/blender/world_objects.py`)
+    /// and the placeholder shape shown if the file fails to load.
     plant_model: ModelId,
+    plant_gltf: &'static str,
     plant_shape: PlaceholderShape,
     color: Color,
     habitats: &'static [Habitat],
@@ -74,6 +85,7 @@ const PLANTS: &[Plant] = &[
         amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("moss_herb_plant"),
+        plant_gltf: "models/world/moss_herb_plant.glb",
         plant_shape: PlaceholderShape::Cone {
             radius: 0.25,
             height: 0.45,
@@ -94,6 +106,7 @@ const PLANTS: &[Plant] = &[
         amount: 2,
         item_shape: BERRY_ITEM,
         plant_model: ModelId("sunberry_bush"),
+        plant_gltf: "models/world/sunberry_bush.glb",
         plant_shape: PlaceholderShape::Sphere { radius: 0.3 },
         color: Color::srgb(0.95, 0.7, 0.15),
         habitats: &[Habitat {
@@ -111,6 +124,7 @@ const PLANTS: &[Plant] = &[
         amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("ruinshade_mushroom"),
+        plant_gltf: "models/world/ruinshade_mushroom.glb",
         plant_shape: PlaceholderShape::Cylinder {
             radius: 0.2,
             height: 0.35,
@@ -131,6 +145,7 @@ const PLANTS: &[Plant] = &[
         amount: 2,
         item_shape: BERRY_ITEM,
         plant_model: ModelId("frost_berry_bush"),
+        plant_gltf: "models/world/frost_berry_bush.glb",
         plant_shape: PlaceholderShape::Sphere { radius: 0.28 },
         color: Color::srgb(0.55, 0.8, 1.0),
         habitats: &[Habitat {
@@ -148,6 +163,7 @@ const PLANTS: &[Plant] = &[
         amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("pale_cap_mushroom"),
+        plant_gltf: "models/world/pale_cap_mushroom.glb",
         plant_shape: PlaceholderShape::Cylinder {
             radius: 0.25,
             height: 0.3,
@@ -176,6 +192,7 @@ const PLANTS: &[Plant] = &[
         amount: 1,
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("glimmer_lichen_plant"),
+        plant_gltf: "models/world/glimmer_lichen_plant.glb",
         plant_shape: PlaceholderShape::Cone {
             radius: 0.3,
             height: 0.25,
@@ -190,6 +207,24 @@ const PLANTS: &[Plant] = &[
 ];
 
 pub fn register(app: &mut App) {
+    app.register_content(ModelDef {
+        id: ORE_NODE,
+        shape: PlaceholderShape::Sphere { radius: 0.45 },
+        color: Color::srgb(0.5, 0.48, 0.45),
+        gltf: Some("models/world/ore_node.glb"),
+        rig: RigTemplate::Single,
+    })
+    .register_content(ModelDef {
+        id: TREE,
+        shape: PlaceholderShape::Cone {
+            radius: 0.8,
+            height: 2.5,
+        },
+        color: Color::srgb(0.3, 0.5, 0.25),
+        gltf: Some("models/world/tree.glb"),
+        rig: RigTemplate::Single,
+    });
+
     // How gatherers move (the animation clip): everything is picked up, except the herb
     // pulled out of the stones and the lichen chipped off the rock.
     app.register_content(GatherMotionDef {
@@ -213,7 +248,7 @@ pub fn register(app: &mut App) {
             id: plant.plant_model,
             shape: plant.plant_shape,
             color: plant.color,
-            gltf: None,
+            gltf: Some(plant.plant_gltf),
             rig: RigTemplate::Single,
         })
         .register_content(ItemDef {

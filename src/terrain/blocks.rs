@@ -71,7 +71,10 @@ pub enum Prop {
     /// Stretched between two neighbouring wall points (modelled from x = 0 to x = 1).
     WallSegment,
     SecretWall,
+    /// A locked door in its frame, spanning x = -1..1 (`Terrain::LockedDoor`).
     Door,
+    /// The same frame with the door swung open against it (`Terrain::OpenDoor`).
+    DoorOpen,
     Grass,
     Rocks,
     Rubble,
@@ -99,18 +102,22 @@ pub enum Tint {
     /// Greys × this palette colour; *white* shows exactly the colour (crystals, falling liquid:
     /// they are painted lighter than the ground).
     Bright(PaletteSlot),
-    /// Keep the colours painted in Blender (doors, torches, ice).
+    /// Greys × this palette colour like `Slot`, but coloured vertices keep their Blender colour
+    /// (doors: the stone frame follows the biome, the wooden door and its iron don't).
+    Greys(PaletteSlot),
+    /// Keep the colours painted in Blender (torches, ice).
     Painted,
 }
 
 impl Prop {
-    pub const ALL: [Prop; 14] = [
+    pub const ALL: [Prop; 15] = [
         Prop::Pillar,
         Prop::Ruin,
         Prop::Boulder,
         Prop::WallSegment,
         Prop::SecretWall,
         Prop::Door,
+        Prop::DoorOpen,
         Prop::Grass,
         Prop::Rocks,
         Prop::Rubble,
@@ -130,6 +137,7 @@ impl Prop {
             Prop::WallSegment => "prop_wall_segment",
             Prop::SecretWall => "prop_secret_wall",
             Prop::Door => "prop_door",
+            Prop::DoorOpen => "prop_door_open",
             Prop::Grass => "prop_grass",
             Prop::Rocks => "prop_rocks",
             Prop::Rubble => "prop_rubble",
@@ -146,7 +154,8 @@ impl Prop {
             Prop::Grass => Tint::Slot(PaletteSlot::Foliage),
             Prop::Crystal => Tint::Bright(PaletteSlot::Accent),
             Prop::Waterfall => Tint::Bright(PaletteSlot::ShallowLiquid),
-            Prop::Door | Prop::Torch | Prop::Icicles | Prop::IceFloe => Tint::Painted,
+            Prop::Door | Prop::DoorOpen => Tint::Greys(PaletteSlot::Stone),
+            Prop::Torch | Prop::Icicles | Prop::IceFloe => Tint::Painted,
             Prop::Pillar
             | Prop::Ruin
             | Prop::Boulder
@@ -285,6 +294,8 @@ impl BlockSet {
                     }
                     Prop::WallSegment => (Vec3::new(0.0, 0.0, -0.28), Vec3::new(1.0, 1.4, 0.28)),
                     Prop::Door => (Vec3::new(-1.0, 0.0, -0.2), Vec3::new(1.0, 2.4, 0.2)),
+                    // Just the frame: the open door is against it.
+                    Prop::DoorOpen => (Vec3::new(-1.0, 2.1, -0.2), Vec3::new(1.0, 2.4, 0.2)),
                     Prop::Waterfall => (Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 0.0, 0.1)),
                     Prop::Icicles => (Vec3::new(-1.0, -0.8, 0.0), Vec3::new(1.0, 0.0, 0.15)),
                     Prop::IceFloe => (Vec3::new(-0.8, 0.0, -0.8), Vec3::new(0.8, 0.06, 0.8)),

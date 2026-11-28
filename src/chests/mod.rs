@@ -13,7 +13,7 @@
 //!                             │                 ├─> Opened on the chest (lid, sound)
 //!                             │                 └─> FloorMemory::used_spawns += the chest
 //!                             ├─> pick_up_loot  ──> ItemGained / GoldGained (+ used_spawns for keys)
-//!                             ├─> unlock_doors  ──> Iron Key used up, point -> Ground,
+//!                             ├─> unlock_doors  ──> Iron Key used up, point -> OpenDoor,
 //!                             │                     FloorMemory::opened_points, DoorUnlocked
 //!                             └─> use_stairs    ──> DescendRequested (floor 0: Tower Key or KeyNeeded)
 //! ```
@@ -27,7 +27,7 @@
 //! The loot tables themselves are content: see `content/loot.rs`.
 //!
 //! **Nothing respawns:** opened chests and taken keys are in `FloorMemory::used_spawns`, opened
-//! doors in `FloorMemory::opened_points` (which `world_gen` turns back into `Ground` whenever it
+//! doors in `FloorMemory::opened_points` (which `world_gen` turns back into `OpenDoor` whenever it
 //! rebuilds the floor). The map draws opened chests faded from `used_spawns`.
 
 pub mod api;

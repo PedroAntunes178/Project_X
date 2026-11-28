@@ -64,3 +64,25 @@ Unchanged copies, loaded directly by the game.
 `assets/models/golem.glb`, `rat_king.glb` and `stone_warden.glb` are our own models (their
 `.blend` files), bound by `repose_biped.py` to KayKit's `Rig_Medium` skeleton (taken from
 `Barbarian.glb`) and carrying KayKit animation clips from the files above.
+
+## World objects (task 38)
+Unchanged copies in `assets/models/kaykit/source/`, read by `tools/blender/world_objects.py`
+(chests, keys, padlock, campfire → `assets/models/world/*.glb`, textures embedded) and
+`tools/blender/terrain_blocks.py` (the doors, baked into `terrain_blocks.glb`).
+
+| File | Pack | Original file | Used for |
+|---|---|---|---|
+| `chest.gltf`, `chest.bin` | KayKit Dungeon Pack 1.1 | `Assets/gltf/chest.gltf` | chest, emptied chest |
+| `chest_large_gold.gltf`, `chest_large_gold.bin` | KayKit Dungeon Pack 1.1 | `Assets/gltf/chest_large_gold.gltf` | gold chest, emptied gold chest |
+| `key.gltf`, `key.bin` | KayKit Dungeon Pack 1.1 | `Assets/gltf/key.gltf` | Iron Key |
+| `key_gold.gltf`, `key_gold.bin` | KayKit Dungeon Pack 1.1 | `Assets/gltf/key_gold.gltf` | Gold Key |
+| `wall_doorway.gltf`, `wall_doorway.bin` | KayKit Dungeon Pack 1.1 | `Assets/gltf/wall_doorway.gltf` | locked and open door (terrain props) |
+| `dungeon_texture.png` | KayKit Dungeon Pack 1.1 | `Assets/gltf/dungeon_texture.png` | texture of the above |
+| `lock_B.gltf`, `lock_B.bin` | KayKit RPG Tools Bits 1.0 | `Assets/gltf/lock_B.gltf` | padlock |
+| `tools_bits_texture.png` | KayKit RPG Tools Bits 1.0 | `Assets/gltf/tools_bits_texture.png` | texture of the padlock |
+| `Campfire_Base.gltf`, `Campfire_Base.bin` | KayKit Mystery Monthly Series 5 (1.1) | `8 - February 2025 - Caveman/assets/gltf/Campfire_Base.gltf` | campfire stones |
+| `Campfire_Logs.gltf`, `Campfire_Logs.bin` | KayKit Mystery Monthly Series 5 (1.1) | `8 - February 2025 - Caveman/assets/gltf/Campfire_Logs.gltf` | campfire logs |
+| `caveman_texture.png` | KayKit Mystery Monthly Series 5 (1.1) | `8 - February 2025 - Caveman/assets/gltf/caveman_texture.png` | texture of the campfire |
+
+The plants, the ore node, the tree and the campfire's flame are our own (built by
+`world_objects.py`).

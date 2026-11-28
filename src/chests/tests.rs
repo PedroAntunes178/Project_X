@@ -382,7 +382,7 @@ fn chests_behind_locks_use_the_hidden_room_table() {
 
     // Once the door is open, the room still counts as a locked room.
     let mut opened = test_floor(DEPTH);
-    opened.point_mut(point(DOOR.0, DOOR.1)).terrain = Terrain::Ground;
+    opened.point_mut(point(DOOR.0, DOOR.1)).terrain = Terrain::OpenDoor;
     let remembered = HashSet::from([point(DOOR.0, DOOR.1)]);
     assert!(
         !open_area(&opened, &remembered)
@@ -738,7 +738,8 @@ fn keys_open_their_door_and_it_stays_open() {
     interact(&mut app, me, padlock);
     assert_eq!(
         app.world().resource::<FloorGrid>().terrain(door),
-        Terrain::Ground
+        Terrain::OpenDoor,
+        "an unlocked door stays a door, standing open"
     );
     assert!(memory(&app).opened_points.contains(&door));
     assert!(app.world().get_entity(padlock).is_err());
