@@ -47,6 +47,10 @@ pub struct FogCover {
     pub depth: Option<u32>,
     /// One value per point, from 0 (clear) to 1 (fully covered).
     pub cover: Vec<f32>,
+    /// How many steps each point is from explored ground, over any land (walls too): 0 for
+    /// explored points, `u32::MAX` for the abyss and land nothing explored reaches. The clouds
+    /// grow with it, so they stay small next to explored ground (see `explored_steps`).
+    pub steps: Vec<u32>,
 }
 
 impl FogCover {
@@ -125,6 +129,31 @@ pub fn fog_cover(grid: &FloorGrid, memory: Option<&FloorMemory>, sealed: &[bool]
         .collect()
 }
 
+/// How many steps each point is from the nearest explored point, walking over any land (walls
+/// and unfound secret rooms too: this is only how deep into the fog a point lies, for the
+/// clouds' size, not what can be seen). The abyss and unreachable land: `u32::MAX`.
+pub fn explored_steps(grid: &FloorGrid, memory: Option<&FloorMemory>) -> Vec<u32> {
+    let void = |i: usize| grid.points[i].terrain == Terrain::Void;
+    let mut steps = vec![u32::MAX; grid.len()];
+    let mut queue = VecDeque::new();
+    for (i, step) in steps.iter_mut().enumerate() {
+        if !void(i) && memory.is_some_and(|m| m.is_explored(PointId(i as u32))) {
+            *step = 0;
+            queue.push_back(i);
+        }
+    }
+    while let Some(i) = queue.pop_front() {
+        for next in &grid.neighbors[i] {
+            let j = next.index();
+            if !void(j) && steps[j] == u32::MAX {
+                steps[j] = steps[i] + 1;
+                queue.push_back(j);
+            }
+        }
+    }
+    steps
+}
+
 /// Recomputes `FogCover` when the floor or what's explored changes.
 pub(super) fn update_fog_cover(
     grid: Option<Res<FloorGrid>>,
@@ -145,11 +174,13 @@ pub(super) fn update_fog_cover(
     let memory = run.as_deref().and_then(|run| run.memory(grid.depth));
     let sealed = sealed_points(&grid, memory, layout.as_deref());
     let cover = fog_cover(&grid, memory, &sealed);
-    if same_floor && fog.cover == cover {
+    let steps = explored_steps(&grid, memory);
+    if same_floor && fog.cover == cover && fog.steps == steps {
         return; // e.g. the run state changed for another reason: don't wake the clouds
     }
     fog.depth = Some(grid.depth);
     fog.cover = cover;
+    fog.steps = steps;
 }
 
 /// Hides terrain chunks with no clear or misty point (the clouds cover those completely).
@@ -298,6 +329,19 @@ mod tests {
     }
 
     #[test]
+    fn steps_into_the_fog_count_through_walls() {
+        let mut grid = walled_grid();
+        grid.point_mut(id(0, 6)).terrain = Terrain::Void;
+        let memory = explored_up_to(&grid, 3);
+        let steps = explored_steps(&grid, Some(&memory));
+        assert_eq!(steps[id(3, 2).index()], 0, "explored");
+        assert_eq!(steps[id(4, 2).index()], 1, "the wall");
+        assert_eq!(steps[id(5, 2).index()], 2, "the room behind it");
+        assert_eq!(steps[id(0, 6).index()], u32::MAX, "the abyss");
+        assert!(explored_steps(&grid, None).iter().all(|&s| s == u32::MAX));
+    }
+
+    #[test]
     fn unfound_secret_rooms_stay_fully_covered() {
         let mut grid = walled_grid();
         // Open the room's walls at the bottom, so mist could flow in.
@@ -337,6 +381,7 @@ mod tests {
         let fog = FogCover {
             depth: Some(grid.depth),
             cover: fog_cover(&grid, Some(&memory), &vec![false; grid.len()]),
+            steps: explored_steps(&grid, Some(&memory)),
         };
         assert!(fog.shows(&grid, id(0, 0)));
         assert!(fog.shows(&grid, id(3, 0)), "mist");

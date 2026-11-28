@@ -2,13 +2,15 @@
 //!
 //! `fog` decides how much each point is covered (`FogCover`: 0 clear, 1 fully covered, mist in
 //! between). This file draws it as **puffs**: big KayKit cloud models, scattered over the floor
-//! (one per `PUFF_SPACING` cell). Their *density*, *opacity* and *size* follow the cover:
+//! (one per `PUFF_SPACING` cell). Their *density* and *opacity* follow the cover, their *size*
+//! how far they are from explored ground:
 //!
-//! - At the fog's edge (the mist) few stand, small and see-through, so the terrain shows
-//!   between and through them.
-//! - Further in they all stand, nearly opaque and grown (`DEEP_GROWTH`) until they overlap into
-//!   one bank. Seen through two overlapping puffs the ground is gone; `deep_clouds_overlap`
-//!   checks on real floors that no gap opens between them, wherever they drift.
+//! - At the fog's edge (the mist) few stand, see-through, so the terrain shows between and
+//!   through them. Further in they all stand, opaque.
+//! - Next to explored ground they keep their own size, so they don't hang over it. Farther in
+//!   (`GROW_FROM` to `GROW_TO` steps) they grow (`DEEP_GROWTH`) until they overlap into one
+//!   bank; `deep_clouds_overlap` checks on real floors that no gap opens there, wherever they
+//!   drift.
 //!
 //! Each puff also fades out towards its outline (`CloudMaterial`, `cloud.wesl`), so no cloud
 //! ends in a hard edge. They drift and bob a little. All puffs share two meshes and a few
@@ -70,12 +72,12 @@ pub fn puff_density(cover: f32) -> f32 {
 
 /// The opacities puffs are drawn with, from the fog's edge to deep inside. Each step is one
 /// shared material (Bevy draws everything with the same mesh and material as instances, so a
-/// few steps cost far less than one material per puff). Even the deepest one lets a little
-/// through, so the bank stays soft; where two of them overlap, the ground is gone.
-pub const PUFF_OPACITY: [f32; 5] = [0.25, 0.45, 0.6, 0.75, 0.9];
+/// few steps cost far less than one material per puff). The deepest one is opaque, apart from
+/// its soft outline.
+pub const PUFF_OPACITY: [f32; 5] = [0.25, 0.45, 0.65, 0.85, 1.0];
 
 /// Which `PUFF_OPACITY` step a puff over a point with this cover uses: see-through at the
-/// fog's edge, so the ground shows through the clouds, nearly opaque deeper in.
+/// fog's edge, so the ground shows through the clouds, opaque deeper in.
 pub fn puff_opacity_step(cover: f32) -> usize {
     let first = MIST[0];
     let t = ((cover - first) / (1.0 - first)).clamp(0.0, 1.0);
@@ -137,32 +139,31 @@ pub(super) fn add_cloud_material(app: &mut App) {
 
 /// How far a puff may sit from the middle of its cell, as a fraction of `PUFF_SPACING`.
 pub const PUFF_JITTER: f32 = 0.25;
-/// How much bigger puffs grow over fully covered ground, so neighbours overlap into one bank
+/// How much bigger puffs grow deep in the fog, so neighbours overlap into one bank
 /// (`deep_clouds_overlap` checks that it's enough on real floors).
-pub const DEEP_GROWTH: f32 = 1.75;
+pub const DEEP_GROWTH: f32 = 1.7;
 /// The smallest horizontal half-width of the KayKit cloud meshes at scale 1, in meters.
 pub const BIG_RADIUS: f32 = 1.09;
 pub const SMALL_RADIUS: f32 = 0.83;
 /// How far a puff drifts from its rest position, at most (see `drift`).
 pub const MAX_DRIFT: f32 = 0.43; // 0.3 sideways in x and z at once
 
-/// How much bigger a puff is drawn over a point with this cover: its own size in the mist,
-/// growing to `DEEP_GROWTH` as the cover turns solid.
-pub fn deep_growth(cover: f32) -> f32 {
-    1.0 + (DEEP_GROWTH - 1.0) * solidity(cover)
+/// Puffs keep their own size up to this many steps from explored ground (`FogCover::steps`)...
+pub const GROW_FROM: u32 = 3;
+/// ...and reach `DEEP_GROWTH` this many steps in. So the clouds next to where you have been stay
+/// small and don't hang over explored ground; only the bank farther in swells into one.
+pub const GROW_TO: u32 = 6;
+
+/// How much bigger a puff is drawn over a point this many steps from explored ground.
+pub fn deep_growth(steps: u32) -> f32 {
+    let t = (steps.saturating_sub(GROW_FROM) as f32 / (GROW_TO - GROW_FROM) as f32).min(1.0);
+    1.0 + (DEEP_GROWTH - 1.0) * t * t * (3.0 - 2.0 * t) // smoothstep: eases in and out
 }
 
 /// The puffs are squashed a little, so they read as one low bank rather than balls.
 const PUFF_SHAPE: Vec3 = Vec3::new(1.0, 0.7, 1.0);
 /// How the drawn cover follows the real one: smooth, no overshoot, settled in about 0.5 s.
 pub const FADE: MotionParams = MotionParams::new(1.6, 1.0, 0.0);
-
-/// How *solid* a cover is drawn, from 0 to 1: 0 in the mist (up to `MIST`'s last step), then
-/// rising to 1 at full cover, while the puffs grow into one bank (`deep_growth`).
-pub fn solidity(cover: f32) -> f32 {
-    let from = MIST[MIST.len() - 1];
-    ((cover - from) / (1.0 - from)).clamp(0.0, 1.0)
-}
 
 /// The key of the area a world position (x, z) belongs to.
 pub fn area_key(at: Vec2) -> IVec2 {
@@ -289,8 +290,10 @@ pub(super) struct Clouds {
     /// The floor they were built for.
     depth: Option<u32>,
     assets: Option<CloudAssets>,
-    /// The cover each point is drawn with, following `FogCover`.
+    /// The cover each point is drawn with, following `FogCover::cover`.
     drawn: Vec<SecondOrder<f32>>,
+    /// The growth each point's puffs are drawn with, following `deep_growth(FogCover::steps)`.
+    grown: Vec<SecondOrder<f32>>,
     puffs: Vec<Puff>,
 }
 
@@ -394,6 +397,11 @@ pub(super) fn build_clouds(
         .iter()
         .map(|&c| SecondOrder::new(FADE, c))
         .collect();
+    clouds.grown = fog
+        .steps
+        .iter()
+        .map(|&s| SecondOrder::new(FADE, deep_growth(s)))
+        .collect();
 
     // Place the puffs area by area (every area with a point in it).
     let mut keys: Vec<IVec2> = grid.points.iter().map(|p| area_key(p.pos)).collect();
@@ -422,7 +430,7 @@ pub(super) fn build_clouds(
                             PUFF_SHAPE
                                 * spot.size
                                 * amount
-                                * deep_growth(fog.cover[spot.point.index()]),
+                                * clouds.grown[spot.point.index()].value(),
                         ),
                     visibility(shown),
                     DespawnOnExit(AppState::InRun),
@@ -445,7 +453,8 @@ pub(super) fn build_clouds(
     );
 }
 
-/// Moves each point's drawn cover towards the real one (`drift_puffs` then sizes the puffs).
+/// Moves each point's drawn cover and growth towards the real ones (`drift_puffs` then sizes
+/// the puffs).
 pub(super) fn fade_clouds(
     time: Res<Time>,
     grid: Option<Res<FloorGrid>>,
@@ -455,19 +464,31 @@ pub(super) fn fade_clouds(
     let Some(grid) = grid else {
         return;
     };
-    if clouds.depth != Some(grid.depth) || fog.cover.len() != clouds.drawn.len() {
+    if clouds.depth != Some(grid.depth)
+        || fog.cover.len() != clouds.drawn.len()
+        || fog.steps.len() != clouds.grown.len()
+    {
         return;
     }
     let dt = sanitize_dt(time.delta_secs());
+    let clouds = clouds.as_mut();
     for (spring, &target) in clouds.drawn.iter_mut().zip(&fog.cover) {
-        let before = spring.value();
-        if (before - target).abs() < 1e-3 && spring.velocity().abs() < 1e-2 {
-            if before != target {
-                spring.reset(target); // close enough: settle exactly
-            }
-        } else {
-            spring.update(dt, target);
+        follow(spring, target, dt);
+    }
+    for (spring, &steps) in clouds.grown.iter_mut().zip(&fog.steps) {
+        follow(spring, deep_growth(steps), dt);
+    }
+}
+
+/// Steps a spring towards `target`, unless it's already there (the usual case: cheap).
+fn follow(spring: &mut SecondOrder<f32>, target: f32, dt: f32) {
+    let before = spring.value();
+    if (before - target).abs() < 1e-3 && spring.velocity().abs() < 1e-2 {
+        if before != target {
+            spring.reset(target); // close enough: settle exactly
         }
+    } else {
+        spring.update(dt, target);
     }
 }
 
@@ -493,7 +514,10 @@ pub(super) fn drift_puffs(
         return;
     }
     for puff in &mut clouds.puffs {
-        let Some(spring) = clouds.drawn.get(puff.spot.point.index()) else {
+        let (Some(spring), Some(grown)) = (
+            clouds.drawn.get(puff.spot.point.index()),
+            clouds.grown.get(puff.spot.point.index()),
+        ) else {
             continue;
         };
         let amount = puff_amount(spring.value(), puff.spot.threshold);
@@ -516,8 +540,7 @@ pub(super) fn drift_puffs(
         let breathe = 1.0 + 0.04 * (t * 0.4 + puff.spot.phase * TAU).sin();
         transform.translation =
             puff.spot.rest + drift(t, puff.spot.phase) - Vec3::Y * (1.0 - amount) * 1.5;
-        transform.scale =
-            PUFF_SHAPE * (puff.spot.size * amount * breathe * deep_growth(spring.value()));
+        transform.scale = PUFF_SHAPE * (puff.spot.size * amount * breathe * grown.value());
     }
 }
 
@@ -546,13 +569,12 @@ mod tests {
     use crate::map::explore::tests::{id, walled_grid};
 
     #[test]
-    fn solidity_starts_where_the_mist_ends() {
-        assert_eq!(solidity(0.0), 0.0);
-        assert_eq!(solidity(MIST[0]), 0.0);
-        assert_eq!(solidity(MIST[1]), 0.0);
-        assert_eq!(solidity(1.0), 1.0);
-        assert_eq!(deep_growth(MIST[1]), 1.0);
-        assert_eq!(deep_growth(1.0), DEEP_GROWTH);
+    fn puffs_grow_only_away_from_explored_ground() {
+        assert_eq!(deep_growth(0), 1.0);
+        assert_eq!(deep_growth(GROW_FROM), 1.0);
+        assert!(deep_growth(GROW_FROM + 1) > 1.0);
+        assert_eq!(deep_growth(GROW_TO), DEEP_GROWTH);
+        assert_eq!(deep_growth(u32::MAX), DEEP_GROWTH);
     }
 
     #[test]
