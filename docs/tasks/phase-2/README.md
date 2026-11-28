@@ -38,21 +38,23 @@ None right now. Briefs still ask the owner to check looks (screenshots) before f
 | 27 | [Controller support](27-controller.md) | player, camera, ui (navigation), core/settings | 26 |
 | 28 | [KayKit characters](28-kaykit-characters.md) | tools/blender, assets/models, content (characters, monsters, npcs models) | — |
 | 29 | [New characters and races](29-new-characters.md) | content (races, characters, appearances), ui (character select) | 28, 37 |
-| 30 | [Structures you can walk into](30-structures.md) | world_gen (footprints), content (structures), art, npcs (spawn spots) | 23 |
+| 30 | [Structures you can walk into](30-structures.md) | world_gen (footprints), content (structures), art, npcs (spawn spots) | 23, 38 (doors) |
 | 31 | [Credits](31-credits.md) | ui (menu), docs | — |
 | 32 | [Past life, completed](32-past-life.md) | progression, chests, ui | — |
 | 33 | [Local co-op: players and input](33-local-coop.md) | player, core (player slots), ui (HUD per player), persistence | 27 |
 | 34 | [Co-op camera: shared, split when apart](34-coop-camera.md) | camera, ui (layout), map (mini-maps) | 33 |
-| 35 | [KayKit props and items](35-kaykit-props.md) | assets/models, content (models of items, chests, stations, props) | 28, 37 |
+| 35 | [KayKit props and items](35-kaykit-props.md) | assets/models, content (models of items, stations, props) | 28, 37, 38 |
 | 36 | [Dash or roll](36-dash.md) | core (races, settings), player, combat, animation, ui (cooldown) | 26, 27, 29, 37 |
 | 37 | [Animation clips under procedural animation](37-animation-clips.md) | animation, tools/blender (skinned mode), assets/models/kaykit, core/rigs, content (clip sets) | 28 |
+| 38 | [Models for gatherables, campfire, chests, keys, doors](38-world-object-models.md) | assets/models, content (gatherables, loot, campfire, keys), terrain (door prop) | 24 |
 
 ## Suggested rounds
-Two or three tasks at a time (disk space), never two that touch the same files.
+Since 28 Nov 2026 tasks run **one at a time**, each merged before the next starts (memory and disk). Earlier rounds ran two or three at a time, never two touching the same files.
 1. **21** bug fixes, **22** hex grid, **28** KayKit characters
 2. **23** floor generator, **24** terrain look, **26** controls, **37** animation clips
    (stage A, the prototype, stops for the owner's decision)
-3. **25** cloud fog, **27** controller, **29** new characters. Task 37's stage B (if approved)
+3. **25** cloud fog, **38** models for gatherables, campfire, chests, keys and doors (after the
+   palettes of task 24), **27** controller, **29** new characters. Task 37's stage B (if approved)
    must be merged before 29 starts: both change `content/characters.rs` and the conversion script
 4. **30** structures, **32** past life, **35** KayKit props, **36** dash or roll, **31** credits
    (31 is small)
