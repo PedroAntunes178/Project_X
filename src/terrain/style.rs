@@ -8,6 +8,7 @@
 //! To add a style: write a new `TerrainStyle` constant below, add it to `STYLES`, and name it in a
 //! biome. Unknown names fall back to `PLAIN` (with a warning).
 
+use super::blocks::Prop;
 use super::variety::{Decor, WallProp};
 
 /// Something a WFC rule can refer to: a decoration, a wall prop or a block variant (by name).
@@ -47,6 +48,12 @@ pub struct TerrainStyle {
     pub ground_decor: &'static [(Decor, f32)],
     /// Decorations on liquids without a drop (e.g. ice floes), with relative weights.
     pub liquid_decor: &'static [(Decor, f32)],
+    /// Decorations in and around shallow liquid you can walk through (reeds, stones), with
+    /// relative weights. They help tell a ford from deep water.
+    pub shallow_decor: &'static [(Decor, f32)],
+    /// The light prop (`Decor::Light`): a torch or a crystal. Its light takes the palette's
+    /// `light` colour.
+    pub light_prop: Prop,
     /// Props on `Terrain::Wall` points, with relative weights (at least one).
     pub wall_props: &'static [(WallProp, f32)],
     /// Decorations that may never be side by side (e.g. two lights).
@@ -79,6 +86,8 @@ pub const RUINS: TerrainStyle = TerrainStyle {
     variants: Variants::Only(&["dirt", "moss", "rocky"]),
     ground_decor: &[(Grass, 3.0), (Rocks, 0.8), (Rubble, 0.5), (Light, 0.3)],
     liquid_decor: &[],
+    shallow_decor: &[(Reeds, 3.0), (Stones, 1.0)],
+    light_prop: Prop::Torch,
     wall_props: &[(Pillar, 2.0), (Ruin, 3.0), (Boulder, 0.5)],
     spread_out: &[Rocks, Light],
     waterfalls: true,
@@ -121,6 +130,8 @@ pub const ICE_CAVES: TerrainStyle = TerrainStyle {
     variants: Variants::Only(&["rocky", "icy"]),
     ground_decor: &[(Rocks, 2.0), (Grass, 0.4), (Light, 0.4)],
     liquid_decor: &[(IceFloe, 1.0)],
+    shallow_decor: &[(Stones, 2.0), (Reeds, 0.5)],
+    light_prop: Prop::Crystal,
     wall_props: &[(Boulder, 3.0), (Pillar, 1.0)],
     spread_out: &[Light],
     waterfalls: true,
@@ -152,6 +163,8 @@ pub const ARENA: TerrainStyle = TerrainStyle {
     variants: Variants::Only(&[]),
     ground_decor: &[(Light, 1.0)],
     liquid_decor: &[],
+    shallow_decor: &[(Stones, 1.0)],
+    light_prop: Prop::Torch,
     wall_props: &[(Pillar, 1.0)],
     spread_out: &[Light],
     waterfalls: true,
@@ -165,6 +178,8 @@ pub const PLAIN: TerrainStyle = TerrainStyle {
     variants: Variants::All,
     ground_decor: &[(Grass, 2.0), (Rocks, 1.0), (Light, 0.3)],
     liquid_decor: &[],
+    shallow_decor: &[(Reeds, 1.0), (Stones, 1.0)],
+    light_prop: Prop::Torch,
     wall_props: &[(Pillar, 1.0), (Ruin, 1.0), (Boulder, 1.0)],
     spread_out: &[Rocks, Light],
     waterfalls: true,
@@ -200,6 +215,7 @@ mod tests {
                 .ground_decor
                 .iter()
                 .chain(style.liquid_decor)
+                .chain(style.shallow_decor)
                 .map(|(_, w)| *w)
                 .chain(style.wall_props.iter().map(|(_, w)| *w));
             for weight in weights {

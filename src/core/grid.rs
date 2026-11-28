@@ -328,8 +328,9 @@ impl FloorGrid {
     /// Height of the ground surface (world y) at any position on the floor, for things that
     /// must touch the ground between points: IK feet, dropped loot, projectiles hitting the floor.
     ///
-    /// It matches how the terrain is built: inside a quad, ramps slope smoothly (bilinear, the
-    /// same mapping the terrain blocks are bent with); elsewhere the height is the highest layer
+    /// It matches how the terrain is built: inside a ramp's quads (`is_slope_quad`) the ground
+    /// slopes smoothly (bilinear, the same mapping the terrain blocks are bent with); elsewhere
+    /// the height is the highest layer
     /// whose outline covers the spot (`cell_covered`: square quarters with rounded outer and
     /// inner corners), like the dual-grid blocks. Over the island's edge there is no ground.
     /// Just outside the quads it uses the nearest point's height. `None` means there is no floor
@@ -354,11 +355,9 @@ impl FloorGrid {
             };
             let terrain = quad.map(|id| self.terrain(id));
             let h = quad.map(height_of);
-            let touches_void = terrain.contains(&Terrain::Void);
 
-            // Ramps slope smoothly (bilinear), except at the island's edge, where the terrain
-            // draws ordinary blocks.
-            if terrain.contains(&Terrain::Ramp) && !touches_void {
+            // Ramps slope smoothly (bilinear), see `is_slope_quad`.
+            if self.is_slope_quad(q as usize) {
                 let bottom = h[0] + (h[1] - h[0]) * uv.x;
                 let top = h[3] + (h[2] - h[3]) * uv.x;
                 return Some(bottom + (top - bottom) * uv.y);
@@ -385,6 +384,74 @@ impl FloorGrid {
             return None; // the edge of the island: no ground at this spot
         }
         Some(height_of(nearest))
+    }
+
+    /// The neighbour a `Ramp` point leads to, one level up or down: the walkable neighbour on the
+    /// other level that lies most directly *away* from the ramp's own level (the ramp's
+    /// downhill or uphill direction). `None` for other points, or a ramp with nowhere to lead.
+    ///
+    /// A ramp point usually sits on the edge of its level, so several neighbours may be one level
+    /// away; sloping towards all of them would make a tent. The ramp slopes only towards this one.
+    pub fn ramp_partner(&self, ramp: PointId) -> Option<PointId> {
+        let point = self.point(ramp);
+        if point.terrain != Terrain::Ramp {
+            return None;
+        }
+        let towards = |n: PointId| (self.point(n).pos - point.pos).normalize_or_zero();
+        let neighbors = &self.neighbors[ramp.index()];
+        // Which way is "away from the ramp's level": opposite to its same-level neighbours.
+        let same_level: Vec2 = neighbors
+            .iter()
+            .filter(|&&n| self.terrain(n) != Terrain::Void && self.point(n).height == point.height)
+            .map(|&n| towards(n))
+            .sum();
+        let away = -same_level.normalize_or_zero();
+        neighbors
+            .iter()
+            .copied()
+            .filter(|&n| self.point(n).height != point.height && self.can_step(ramp, n))
+            // The best-aligned one; on a tie the lower id, so the choice never depends on order.
+            .max_by(|&a, &b| {
+                towards(a)
+                    .dot(away)
+                    .total_cmp(&towards(b).dot(away))
+                    .then(b.cmp(&a))
+            })
+    }
+
+    /// Is quad `quad` (an index into `quads`) a smooth slope rather than a stepped block?
+    ///
+    /// A ramp slopes in the quads on both sides of the edge between the ramp point and its
+    /// `ramp_partner`: one smooth strip from one level to the other. Every other quad is stepped,
+    /// with its cliff on the quad's middle lines. Slopes need four solid corners one level
+    /// apart at most: no abyss, liquid or bridge corner (those quads are drawn as blocks).
+    ///
+    /// `ground_height` and the terrain mesher both use this, so they always agree.
+    pub fn is_slope_quad(&self, quad: usize) -> bool {
+        let corners = self.quads[quad];
+        if !corners.iter().any(|&c| self.terrain(c) == Terrain::Ramp) {
+            return false;
+        }
+        let solid = corners.iter().all(|&c| {
+            matches!(
+                self.terrain(c),
+                Terrain::Ground
+                    | Terrain::Ramp
+                    | Terrain::Wall
+                    | Terrain::SecretWall
+                    | Terrain::LockedDoor
+                    | Terrain::StairsDown
+            )
+        });
+        let heights = corners.map(|c| self.point(c).height);
+        let (low, high) = (heights.iter().min(), heights.iter().max());
+        if !solid || high.zip(low).is_none_or(|(h, l)| h - l != 1) {
+            return false;
+        }
+        (0..4).any(|k| {
+            let (a, b) = (corners[k], corners[(k + 1) % 4]);
+            self.ramp_partner(a) == Some(b) || self.ramp_partner(b) == Some(a)
+        })
     }
 
     /// Ids of all points with this terrain.
@@ -854,6 +921,47 @@ mod tests {
             None,
             "far off the island"
         );
+    }
+
+    #[test]
+    fn a_ramp_slopes_only_towards_its_partner() {
+        // Upper level (1) on the left, lower (0) on the right; the ramp in the middle of the
+        // cliff edge leads right, down to the lower level.
+        let g = floor(
+            &[
+                "...", //
+                "./.", //
+                "...",
+            ],
+            Some(&["110", "110", "110"]),
+        );
+        let ramp = FloorGrid::lattice_id(3, 1, 1);
+        let right = FloorGrid::lattice_id(3, 2, 1);
+        assert_eq!(g.ramp_partner(ramp), Some(right));
+        assert_eq!(g.ramp_partner(right), None, "only ramps have partners");
+        // The two quads on the right share the ramp's edge to its partner: slopes. The two on
+        // the left are flat (all on level 1): not slopes.
+        let slopes: Vec<bool> = (0..g.quads.len()).map(|q| g.is_slope_quad(q)).collect();
+        let right_quads = (0..g.quads.len())
+            .filter(|&q| g.quads[q].contains(&ramp) && g.quads[q].contains(&right))
+            .count();
+        assert_eq!(right_quads, 2);
+        assert_eq!(slopes.iter().filter(|s| **s).count(), 2, "{slopes:?}");
+
+        // A ramp on a corner of its level (the lower level all around it on two sides) still
+        // slopes only one way: no tent.
+        let corner = floor(
+            &[
+                "...", //
+                "./.", //
+                "...",
+            ],
+            Some(&["110", "110", "000"]),
+        );
+        let slopes = (0..corner.quads.len())
+            .filter(|&q| corner.is_slope_quad(q))
+            .count();
+        assert!(slopes <= 2, "{slopes} slope quads");
     }
 
     /// Builds a lattice floor from ASCII art: ` ` void, `#` wall, `.` ground, `/` ramp,

@@ -53,11 +53,17 @@ Size: 1 x 1 cell, 1 layer tall (the game scales: 1 cell = ~2 m, 1 layer = 1.6 m)
 centre of the cell's bottom.
 
 Colours (vertex colours, linear):
-    ground blocks and the ramp: paint in GREYS. The game multiplies them by the biome's colours:
-        upward faces get `BiomeDef::floor_color`, the other faces `wall_color`. A grey of 0.8
-        (NEUTRAL) shows exactly the biome colour; lighter is brighter, darker is darker.
-    liquid blocks: greys too, multiplied by the biome's liquid colour (1.0 = exactly it).
-    bridge blocks and props: as painted, except props listed in PROP_TINTS below.
+    ground blocks and the ramp: paint in GREYS. The game multiplies them by the biome's palette
+        (`BiomeDef::palette`): upward faces get `ground_top`; side faces a thin grass lip, then
+        `ground_side` (earth) fading into `cliff` (rock) further down. A grey of 0.8 (NEUTRAL)
+        shows exactly the palette colour; lighter is brighter, darker is darker.
+    liquid blocks: greys too, multiplied by the palette's shallow or deep liquid colour
+        (1.0 = exactly it).
+    bridge blocks: painted with WOOD and WOOD_DARK; the game recolours them to the palette's
+        `wood` (it multiplies by wood / WOOD, so keep WOOD as it is or change `BLENDER_WOOD` in
+        src/terrain/blocks.rs too).
+    props: greys tinted with a palette colour (stone, foliage... see `Prop::tint` in
+        src/terrain/blocks.rs), except doors, torches and ice, which keep their own colours.
 
 ------------------------------------------------------------------------------------------------
 The pieces (mesh names are what the game looks for)
@@ -420,8 +426,9 @@ def ramp_block():
     square = [CORNERS[0], CORNERS[1], CORNERS[2], CORNERS[3]]
 
     def colour(p):
-        # A lighter, slightly patchy path.
-        return grey(NEUTRAL * (1.08 + 0.1 * jitter(p[0], 2, p[2], 5)))
+        # Like the ground's tops (a little patchy), so a ramp blends into the ground on both
+        # levels instead of standing out as a lighter plane.
+        return grey(NEUTRAL * (0.96 + 0.08 * jitter(p[0], 2, p[2], 5)))
 
     b.grid(square, 4, lambda x, z: 1.0, colour, (0, 1, 0))
     return b.build("ramp")

@@ -1,5 +1,6 @@
 //! Terrain demo: a 96 × 96 lattice floor with hand-set heights and terrain, meshed by the
-//! `terrain` module (dual grid + wave function collapse).
+//! `terrain` module (dual grid + wave function collapse). With `FLOOR=n` it shows the real
+//! floors from `world_gen` instead (see "Generated floors" below).
 //!
 //! `cargo run --example terrain_demo`
 //!
@@ -17,13 +18,21 @@
 //! - arrows: orbit / tilt, mouse wheel: zoom, `W A S D`: move around
 //!
 //! Environment: `SIZE=48` for another floor size, `SEED=7` for the first seed,
-//! `LOOK=-60,20,40` to start looking at world (x, z) from 40 m away,
+//! `LOOK=-60,20,40` to start looking at world (x, z) from 40 m away (`LOOK=-60,20,40,0.8,0.5`:
+//! also the orbit's yaw and pitch, in radians),
 //! `SCREENSHOT=out.png` saves a screenshot once the terrain is built and quits
 //! (`CHECK=1` turns the height check on first, `BIOME=1` starts with the second biome,
 //! `OPEN=1` opens the secret wall and the door before the screenshot, `STYLE=ice_caves` and
 //! `PROPS=0.8` override the terrain style and prop density).
 //!
-//! What's on the floor: rolling ground, a plateau with ramps and a second level, a high block
+//! Generated floors: `FLOOR=1` starts on floor 1 of the tower rolled from `SEED` (`SEED` is then
+//! the run's seed). Extra keys: `N` / `P` next / previous floor, `L` height levels on / off for
+//! every biome (floors are flat by default; `LEVELS=1` starts with them on), `F` fog of war (the
+//! map's shroud, as if only the ground within 14 m of the player start was explored; `FOG=1`
+//! starts with it). `B` gives the shown floor the next biome, `R` is off (the seed shapes the
+//! floor). `GEN_BIOME=frost_caverns` starts with that biome on the shown floor.
+//!
+//! What's on the hand-made floor: rolling ground, a plateau with ramps and a second level, a high block
 //! with a two-level cliff, a river with a bridge and a ford that falls into a lower basin and
 //! into the abyss at both ends, a pond, a walled ruin with a locked door and a secret wall, a
 //! colonnade, and a chasm with a bridge.
@@ -42,7 +51,10 @@ use project_x::core::messages::FloorGenerated;
 use project_x::core::registry::Registry;
 use project_x::core::rng::RunRng;
 use project_x::core::states::{AppState, RunState};
+use project_x::map::fog::shroud_mesh;
 use project_x::terrain::{TerrainDebug, TerrainPlugin, api::TerrainChunk};
+use project_x::world_gen::WorldGenPlugin;
+use project_x::world_gen::api::{DescendRequested, TravelRequested};
 
 /// The demo floor's depth (floor 1).
 const DEPTH: u32 = 1;
@@ -58,44 +70,58 @@ const STYLES: [Option<&str>; 5] = [
 ];
 
 fn main() {
-    App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(Window {
-                title: "Terrain demo".into(),
-                ..default()
-            }),
+    let start_floor: Option<u32> = std::env::var("FLOOR").ok().and_then(|f| f.parse().ok());
+    let mut app = App::new();
+    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+        primary_window: Some(Window {
+            title: "Terrain demo".into(),
             ..default()
-        }))
-        .add_plugins(FrameTimeDiagnosticsPlugin::default())
-        .add_plugins((CorePlugin, BaseContentPlugin, TerrainPlugin))
-        // Skip the menus: the terrain is built while in a run.
-        .insert_state(AppState::InRun)
-        .insert_resource(Demo {
-            seed: std::env::var("SEED")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(1),
-            biome: std::env::var("BIOME")
-                .ok()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0)
-                % BIOMES.len(),
-            show_grid: false,
-        })
-        .insert_resource(initial_orbit())
-        // `PostStartup`: after `CorePlugin` has rolled the run (`RunState`) in `Startup`.
-        .add_systems(PostStartup, setup)
-        .add_systems(
-            Update,
-            (
-                controls,
-                update_camera,
-                draw_grid,
-                update_help,
-                screenshot_and_quit,
-            ),
-        )
-        .run();
+        }),
+        ..default()
+    }))
+    .add_plugins(FrameTimeDiagnosticsPlugin::default())
+    .add_plugins((CorePlugin, BaseContentPlugin, TerrainPlugin))
+    // Skip the menus: the terrain is built while in a run.
+    .insert_state(AppState::InRun)
+    .insert_resource(Demo {
+        seed: std::env::var("SEED")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(1),
+        biome: std::env::var("BIOME")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0)
+            % BIOMES.len(),
+        show_grid: false,
+        generated: start_floor,
+        fog: std::env::var("FOG").is_ok(),
+    })
+    .insert_resource(initial_orbit(start_floor.is_some()))
+    // `PostStartup`: after `CorePlugin` has rolled the run (`RunState`) in `Startup`.
+    .add_systems(PostStartup, setup)
+    .add_systems(
+        Update,
+        (
+            controls,
+            update_camera,
+            draw_grid,
+            update_help,
+            update_fog,
+            screenshot_and_quit,
+        ),
+    );
+    // The keys can ask `world_gen` for another floor; its messages must exist in both modes.
+    project_x::world_gen::api::register(&mut app);
+    if start_floor.is_some() {
+        // The real floor generator builds the floors (it sends `FloorGenerated`).
+        app.add_plugins(WorldGenPlugin)
+            .add_systems(Update, (floor_keys, levels_key));
+        if std::env::var("LEVELS").is_ok() {
+            toggle_levels(app.world_mut());
+        }
+    }
+    app.run();
 }
 
 #[derive(Resource)]
@@ -103,6 +129,21 @@ struct Demo {
     seed: u64,
     biome: usize,
     show_grid: bool,
+    /// `Some(first floor)`: real floors from `world_gen` instead of the hand-made one.
+    generated: Option<u32>,
+    /// Cover all but the ground around the player start with the map's fog-of-war shroud.
+    fog: bool,
+}
+
+impl Demo {
+    /// The depth whose terrain is shown.
+    fn depth(&self, run: &RunState) -> u32 {
+        if self.generated.is_some() {
+            run.depth
+        } else {
+            DEPTH
+        }
+    }
 }
 
 #[derive(Resource)]
@@ -117,7 +158,7 @@ struct Orbit {
 struct HelpText;
 
 /// The starting camera; `LOOK=x,z,distance` (world meters) starts somewhere else.
-fn initial_orbit() -> Orbit {
+fn initial_orbit(generated: bool) -> Orbit {
     let look: Vec<f32> = std::env::var("LOOK")
         .unwrap_or_default()
         .split(',')
@@ -130,11 +171,17 @@ fn initial_orbit() -> Orbit {
             pitch: 0.8,
             distance,
         },
+        [x, z, distance, yaw, pitch] => Orbit {
+            target: Vec3::new(x, 0.0, z),
+            yaw,
+            pitch,
+            distance,
+        },
         _ => Orbit {
             target: Vec3::ZERO,
             yaw: 0.8,
             pitch: 0.95,
-            distance: 150.0,
+            distance: if generated { 110.0 } else { 150.0 },
         },
     }
 }
@@ -145,21 +192,31 @@ fn setup(
     mut run: ResMut<RunState>,
     mut debug: ResMut<TerrainDebug>,
     mut floors: MessageWriter<FloorGenerated>,
+    mut travel: MessageWriter<TravelRequested>,
 ) {
-    let size = std::env::var("SIZE")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(96u32)
-        .max(16);
-    commands.insert_resource(demo_floor(size));
     debug.height_check = std::env::var("CHECK").is_ok();
     debug.style_override = std::env::var("STYLE").ok();
     debug.prop_density_override = std::env::var("PROPS").ok().and_then(|s| s.parse().ok());
-    // The terrain reads the floor's biome from the run's tower plan.
-    set_biome(&mut run, BIOMES[demo.biome]);
-    commands.insert_resource(RunRng::new(demo.seed));
-    floors.write(FloorGenerated { depth: DEPTH });
     demo.show_grid = std::env::var("GRID").is_ok();
+    if let Some(depth) = demo.generated {
+        // `CorePlugin` rolled the tower from `SEED`; go to the wanted floor.
+        if let Ok(name) = std::env::var("GEN_BIOME") {
+            // `BiomeId` wants a `&'static str`; leaking one small string in a demo is fine.
+            set_biome(&mut run, depth, BiomeId(Box::leak(name.into_boxed_str())));
+        }
+        travel.write(TravelRequested { depth });
+    } else {
+        let size = std::env::var("SIZE")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(96u32)
+            .max(16);
+        commands.insert_resource(demo_floor(size));
+        // The terrain reads the floor's biome from the run's tower plan.
+        set_biome(&mut run, DEPTH, BIOMES[demo.biome]);
+        commands.insert_resource(RunRng::new(demo.seed));
+        floors.write(FloorGenerated { depth: DEPTH });
+    }
 
     commands.spawn((
         DirectionalLight {
@@ -186,8 +243,8 @@ fn setup(
     ));
 }
 
-fn set_biome(run: &mut RunState, biome: BiomeId) {
-    if let Some(floor) = run.plan.floors.get_mut(DEPTH as usize) {
+fn set_biome(run: &mut RunState, depth: u32, biome: BiomeId) {
+    if let Some(floor) = run.plan.floors.get_mut(depth as usize) {
         floor.biome = Some(biome);
     }
 }
@@ -338,23 +395,33 @@ fn controls(
     mut orbit: ResMut<Orbit>,
     mut run: ResMut<RunState>,
     mut debug: ResMut<TerrainDebug>,
-    mut grid: ResMut<FloorGrid>,
+    grid: Option<ResMut<FloorGrid>>,
     biomes: Res<Registry<BiomeDef>>,
     mut commands: Commands,
     mut floors: MessageWriter<FloorGenerated>,
+    mut travel: MessageWriter<TravelRequested>,
 ) {
-    if keys.just_pressed(KeyCode::KeyR) {
+    let depth = demo.depth(&run);
+    if keys.just_pressed(KeyCode::KeyR) && demo.generated.is_none() {
         demo.seed += 1;
         commands.insert_resource(RunRng::new(demo.seed));
-        floors.write(FloorGenerated { depth: DEPTH });
+        floors.write(FloorGenerated { depth });
     }
     if keys.just_pressed(KeyCode::KeyB) {
         demo.biome = (demo.biome + 1) % BIOMES.len();
         // Show the new biome as it is: its own style and prop density.
         debug.style_override = None;
         debug.prop_density_override = None;
-        set_biome(&mut run, BIOMES[demo.biome]);
-        floors.write(FloorGenerated { depth: DEPTH });
+        set_biome(&mut run, depth, BIOMES[demo.biome]);
+        if demo.generated.is_some() {
+            // Same seed, other layout rules: generate the floor again.
+            travel.write(TravelRequested { depth });
+        } else {
+            floors.write(FloorGenerated { depth });
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyF) {
+        demo.fog = !demo.fog;
     }
     if keys.just_pressed(KeyCode::KeyH) {
         debug.height_check = !debug.height_check;
@@ -365,7 +432,7 @@ fn controls(
             .position(|&s| s == debug.style_override.as_deref());
         let next = current.map_or(0, |i| (i + 1) % STYLES.len());
         debug.style_override = STYLES[next].map(String::from);
-        floors.write(FloorGenerated { depth: DEPTH });
+        floors.write(FloorGenerated { depth });
     }
     let more = keys.just_pressed(KeyCode::BracketRight) as i32 as f32
         - keys.just_pressed(KeyCode::BracketLeft) as i32 as f32;
@@ -375,12 +442,14 @@ fn controls(
             .map_or(0.3, |b| b.layout.props);
         let density = debug.prop_density_override.unwrap_or(biome_density);
         debug.prop_density_override = Some((density + 0.1 * more).clamp(0.0, 1.0));
-        floors.write(FloorGenerated { depth: DEPTH });
+        floors.write(FloorGenerated { depth });
     }
     if keys.just_pressed(KeyCode::KeyG) {
         demo.show_grid = !demo.show_grid;
     }
-    if keys.just_pressed(KeyCode::KeyO) {
+    if keys.just_pressed(KeyCode::KeyO)
+        && let Some(mut grid) = grid
+    {
         open_secrets(&mut grid);
     }
 
@@ -399,6 +468,106 @@ fn controls(
     for event in wheel.read() {
         orbit.distance = (orbit.distance - event.y * 4.0).clamp(10.0, 200.0);
     }
+}
+
+/// Generated floors: `N` next floor (like taking the stairs), `P` previous floor.
+fn floor_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    run: Res<RunState>,
+    mut descend: MessageWriter<DescendRequested>,
+    mut travel: MessageWriter<TravelRequested>,
+) {
+    if keys.just_pressed(KeyCode::KeyN) {
+        descend.write(DescendRequested);
+    }
+    if keys.just_pressed(KeyCode::KeyP) {
+        travel.write(TravelRequested {
+            depth: run.depth.saturating_sub(1),
+        });
+    }
+}
+
+/// Height levels `L` switches on (every biome is flat by default).
+const DEMO_HEIGHT_LEVELS: (u8, u8) = (1, 2);
+
+/// `L`: height levels on or off for every biome, then generate the shown floor again.
+/// An exclusive system (`&mut World`), because it swaps a whole registry.
+fn levels_key(world: &mut World) {
+    if !world
+        .resource::<ButtonInput<KeyCode>>()
+        .just_pressed(KeyCode::KeyL)
+    {
+        return;
+    }
+    toggle_levels(world);
+    let depth = world.resource::<RunState>().depth;
+    world.write_message(TravelRequested { depth });
+}
+
+/// Switches every biome between flat and `DEMO_HEIGHT_LEVELS`. Registries can't change a
+/// definition in place, so this builds a new biome registry and swaps it in.
+fn toggle_levels(world: &mut World) {
+    let old = world.resource::<Registry<BiomeDef>>();
+    let on = old.iter().all(|b| b.layout.height_levels == (0, 0));
+    let mut new = Registry::<BiomeDef>::default();
+    for biome in old.iter() {
+        let mut biome = biome.clone();
+        biome.layout.height_levels = if on { DEMO_HEIGHT_LEVELS } else { (0, 0) };
+        new.register(biome);
+    }
+    world.insert_resource(new);
+}
+
+/// The map's fog-of-war shroud (`F`): everything farther than `FOG_RADIUS` from the player start
+/// counts as unexplored and is covered, like in the game.
+#[derive(Component)]
+struct DemoShroud;
+
+const FOG_RADIUS: f32 = 14.0;
+
+fn update_fog(
+    demo: Res<Demo>,
+    grid: Option<Res<FloorGrid>>,
+    clear: Res<ClearColor>,
+    old: Query<Entity, With<DemoShroud>>,
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some(grid) = grid else {
+        return;
+    };
+    if !demo.is_changed() && !grid.is_changed() && !clear.is_changed() {
+        return;
+    }
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    if !demo.fog {
+        return;
+    }
+    let start = grid
+        .spawns
+        .iter()
+        .find(|s| s.kind == SpawnKind::PlayerStart)
+        .map_or(Vec2::ZERO, |s| grid.point(s.point).pos);
+    let fogged: Vec<bool> = grid
+        .ids()
+        .map(|id| {
+            grid.terrain(id) != Terrain::Void && grid.point(id).pos.distance(start) > FOG_RADIUS
+        })
+        .collect();
+    commands.spawn((
+        DemoShroud,
+        Mesh3d(meshes.add(shroud_mesh(&grid, &fogged))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: clear.0,
+            unlit: true,
+            fog_enabled: false,
+            cull_mode: None,
+            ..default()
+        })),
+    ));
 }
 
 /// What the chests/map modules will do when a door is unlocked or a secret found: the point
@@ -426,10 +595,10 @@ fn update_camera(orbit: Res<Orbit>, mut camera: Query<&mut Transform, With<Camer
 }
 
 /// The point grid: lines between neighbours at their heights, coloured by terrain.
-fn draw_grid(demo: Res<Demo>, grid: Res<FloorGrid>, mut gizmos: Gizmos) {
-    if !demo.show_grid {
+fn draw_grid(demo: Res<Demo>, grid: Option<Res<FloorGrid>>, mut gizmos: Gizmos) {
+    let Some(grid) = grid.filter(|_| demo.show_grid) else {
         return;
-    }
+    };
     for id in grid.ids() {
         let color = match grid.terrain(id) {
             Terrain::Void => continue,
@@ -448,8 +617,10 @@ fn draw_grid(demo: Res<Demo>, grid: Res<FloorGrid>, mut gizmos: Gizmos) {
     }
 }
 
+#[allow(clippy::too_many_arguments)] // Bevy systems often need many resources
 fn update_help(
     demo: Res<Demo>,
+    run: Res<RunState>,
     debug: Res<TerrainDebug>,
     biomes: Res<Registry<BiomeDef>>,
     diagnostics: Res<DiagnosticsStore>,
@@ -460,7 +631,12 @@ fn update_help(
         .get(&FrameTimeDiagnosticsPlugin::FPS)
         .and_then(|d| d.smoothed())
         .unwrap_or(0.0);
-    let def = biomes.get(BIOMES[demo.biome]);
+    let shown = run
+        .plan
+        .floor(demo.depth(&run))
+        .and_then(|f| f.biome)
+        .unwrap_or(BIOMES[demo.biome]);
+    let def = biomes.get(shown);
     let biome = def.map_or("?", |b| b.name);
     let style = match &debug.style_override {
         Some(style) => format!("{style} (T)"),
@@ -478,12 +654,25 @@ fn update_help(
             s.samples, s.failures, s.max_error
         ),
     };
+    let generated = match demo.generated {
+        Some(_) => format!(
+            "\nfloor {} (levels {})   N / P: next / previous floor   L: height levels   \
+             F: fog of war",
+            run.depth,
+            if def.is_some_and(|b| b.layout.height_levels != (0, 0)) {
+                "on"
+            } else {
+                "off"
+            }
+        ),
+        None => String::new(),
+    };
     for mut text in &mut text {
         text.0 = format!(
             "{biome}, style {style}, props {density:.1}, seed {}   {} chunks   {fps:.0} fps\n\
              height check: {check}\n\
              R: re-roll variants   B: biome   T: style   [ ]: props   H: height check\n\
-             O: open secrets   G: grid   arrows: orbit   wheel: zoom   WASD: move",
+             O: open secrets   G: grid   arrows: orbit   wheel: zoom   WASD: move{generated}",
             demo.seed,
             chunks.iter().count(),
         );
@@ -495,7 +684,7 @@ fn update_help(
 fn screenshot_and_quit(
     mut commands: Commands,
     chunks: Query<(), With<TerrainChunk>>,
-    mut grid: ResMut<FloorGrid>,
+    grid: Option<ResMut<FloorGrid>>,
     mut frames: Local<u32>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -507,7 +696,11 @@ fn screenshot_and_quit(
     }
     *frames += 1;
     match *frames {
-        10 if std::env::var("OPEN").is_ok() => open_secrets(&mut grid),
+        10 if std::env::var("OPEN").is_ok() => {
+            if let Some(mut grid) = grid {
+                open_secrets(&mut grid);
+            }
+        }
         60 => {
             commands
                 .spawn(Screenshot::primary_window())

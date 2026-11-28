@@ -241,6 +241,9 @@ pub fn validate_content(world: &World) -> Vec<String> {
         if let Err(e) = biome.layout.validate() {
             errors.push(format!("{owner}: {e}"));
         }
+        if let Err(e) = biome.palette.validate() {
+            errors.push(format!("{owner}: {e}"));
+        }
         if biome.terrain_style.is_empty() {
             errors.push(format!("{owner}: terrain_style is empty"));
         }

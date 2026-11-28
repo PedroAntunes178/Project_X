@@ -12,6 +12,15 @@
 //!
 //! Then props on points and quads: wall props, wall segments, doors, decorations, waterfalls.
 //!
+//! **Colours** come from the biome's palette (`look.rs`), multiplied with the greys painted in
+//! Blender (a grey of `NEUTRAL_GREY` shows exactly the palette colour):
+//! - ground tops: `ground_top`; cliff faces: a thin grass lip, then `ground_side` (earth) fading
+//!   into `cliff` (rock) further down; below the island's top level everything fades into the
+//!   `sky`, so the island's underside melts into the abyss;
+//! - liquids: `shallow_liquid` over fords and along the shores, `deep_liquid` over deep liquid
+//!   (with the palette's alpha: shallow liquid is see-through, its raised bed shows);
+//! - bridges: Blender's wood recoloured to `wood`; props: the slot their `Tint` names.
+//!
 //! Everything is merged per chunk (`CHUNK_QUADS × CHUNK_QUADS` quads) into three meshes:
 //! ground (walkable surface, bridges included), liquid, props. Fog of war (task 15) can then
 //! hide a chunk by toggling its `Visibility`.
@@ -23,14 +32,33 @@ use bevy::asset::RenderAssetUsages;
 use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 
-use super::blocks::{BlockMesh, BlockSet, NEUTRAL_GREY, Prop, Tint, shape_for_mask, turn};
-use super::layout::{
-    BRIDGE_RAISE, Fill, ISLAND_DEPTH, LIQUID_DROP, Layout, bilinear, bilinear_value, is_wall_like,
-    layer_y,
+use super::blocks::{
+    BLENDER_WOOD, BlockMesh, BlockSet, NEUTRAL_GREY, Prop, Tint, shape_for_mask, turn,
 };
-use super::look::{BiomeLook, Palette};
+use super::layout::{
+    BRIDGE_RAISE, Fill, ISLAND_DEPTH, LIQUID_DROP, Layout, SHALLOW_BED_DEPTH, bilinear,
+    bilinear_value, is_wall_like, layer_y,
+};
+use super::look::{BiomeLook, LinearPalette};
 use super::variety::{Choices, Decor, WallProp};
-use crate::core::grid::{FloorGrid, LAYER_HEIGHT, POINT_SPACING, PointId, Terrain};
+use crate::core::biomes::PaletteSlot;
+use crate::core::grid::{CELL_CORNERS, FloorGrid, LAYER_HEIGHT, POINT_SPACING, PointId, Terrain};
+
+/// Height of the grass lip at the top of every cliff face, in meters: the ground's top colour
+/// wraps a little over the edge, like turf.
+const LIP: f32 = 0.18;
+/// How far down a cliff face the earth (`ground_side`) has faded into rock (`cliff`), in meters.
+const EARTH_DEPTH: f32 = 1.3;
+/// How dark the lip is compared to the top (it faces sideways, but should still read as grass).
+const LIP_SHADE: f32 = 0.82;
+/// How far ramp normals are bent towards straight up (0 = true slope shading, 1 = flat).
+const RAMP_FLATTEN: f32 = 0.5;
+/// How deep-coloured liquid falls are at least (0 = the shallow colour, 1 = the deep one).
+const FALLS_DEPTH: f32 = 0.7;
+/// How much lighter than the earth (`ground_side`) the sand under shallow liquid is.
+const BED_BLEACH: f32 = 0.3;
+/// How much of the sky colour the island's underside takes at its very bottom.
+const SKY_FADE: f32 = 0.85;
 
 /// Chunk side, in quads (roughly: the grid is irregular, chunks are cut by position).
 pub const CHUNK_QUADS: f32 = 8.0;
@@ -68,15 +96,23 @@ impl MeshData {
 
     /// Adds a triangle; `color` is called with each vertex and the face normal.
     fn triangle(&mut self, corners: [Vec3; 3], color: impl Fn(usize, Vec3) -> [f32; 4]) {
-        let [a, b, c] = corners;
-        let normal = (b - a).cross(c - a).normalize_or_zero();
+        let normal = face_normal(corners);
         if normal == Vec3::ZERO {
             return; // degenerate (squashed flat by the bending): nothing to draw
         }
-        for (i, p) in corners.into_iter().enumerate() {
-            self.positions.push(p.to_array());
-            self.normals.push(normal.to_array());
-            self.colors.push(color(i, normal));
+        self.push(
+            corners,
+            [normal; 3],
+            std::array::from_fn(|i| color(i, normal)),
+        );
+    }
+
+    /// Adds a triangle with its own normal per vertex (smooth shading, used on ramps).
+    fn push(&mut self, corners: [Vec3; 3], normals: [Vec3; 3], colors: [[f32; 4]; 3]) {
+        for i in 0..3 {
+            self.positions.push(corners[i].to_array());
+            self.normals.push(normals[i].to_array());
+            self.colors.push(colors[i]);
         }
     }
 
@@ -105,16 +141,78 @@ pub struct Chunk {
     pub lights: Vec<Vec3>,
 }
 
-/// How a block's vertex colours become final colours.
+/// How a block's vertex colours become final colours (see the module docs).
 #[derive(Debug, Clone, Copy)]
 enum Paint {
-    /// Ground: greys × floor colour (upward faces) or wall colour (the rest); cliffs fade into
-    /// the dark below the island.
-    Terrain,
-    /// Greys × a biome colour.
+    /// Ground blocks whose top is at world height `top`: tops `ground_top`; side faces a grass
+    /// lip, then earth fading into rock; everything below 0 fades into the sky.
+    ///
+    /// `surface[i]`: corner `i` is solid in this block (`Some`), and its ground's surface is this
+    /// block's top (`true`) or the ground goes on up (`false`: a higher block sits on it, so this
+    /// block's cliff is the middle of a taller cliff and gets no lip).
+    Terrain {
+        top: f32,
+        surface: [Option<bool>; 4],
+    },
+    /// The raised bed under shallow liquid.
+    Bed,
+    /// A liquid surface. `deep[i]` is 1 where corner `i` of the quad is deep liquid, 0 where it
+    /// is shallow (or ground): the colour blends from shallow to deep across the quad.
+    Liquid { deep: [f32; 4] },
+    /// Greys × a colour; `NEUTRAL_GREY` shows exactly the colour.
     Tint(LinearRgba),
+    /// Blender's wood recoloured to the palette's wood (bridges).
+    Wood,
     /// As painted in Blender.
     Painted,
+}
+
+/// One corner of a triangle being bent into the terrain: where it ends up in the world, where it
+/// was in the (turned) block, and its grey from Blender.
+#[derive(Debug, Clone, Copy)]
+struct Vertex {
+    world: Vec3,
+    block: Vec3,
+    grey: [f32; 4],
+}
+
+impl Vertex {
+    fn lerp(self, other: Vertex, t: f32) -> Vertex {
+        Vertex {
+            world: self.world.lerp(other.world, t),
+            block: self.block.lerp(other.block, t),
+            grey: std::array::from_fn(|i| self.grey[i] + (other.grey[i] - self.grey[i]) * t),
+        }
+    }
+}
+
+fn face_normal([a, b, c]: [Vec3; 3]) -> Vec3 {
+    (b - a).cross(c - a).normalize_or_zero()
+}
+
+/// Splits a triangle along the horizontal plane at height `y`, so colours can change sharply
+/// there (the grass lip): the triangle itself if it doesn't cross the plane, else three
+/// triangles with the same winding.
+fn split_at_height(tri: [Vertex; 3], y: f32) -> Vec<[Vertex; 3]> {
+    let above = tri.map(|v| v.world.y > y);
+    // The corner that is alone on its side of the plane.
+    let Some(k) =
+        (0..3).find(|&k| above[k] != above[(k + 1) % 3] && above[k] != above[(k + 2) % 3])
+    else {
+        return vec![tri];
+    };
+    let (lone, b, c) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
+    let cut = |from: Vertex, to: Vertex| {
+        let t = (y - from.world.y) / (to.world.y - from.world.y);
+        from.lerp(to, t.clamp(0.0, 1.0))
+    };
+    let (on_b, on_c) = (cut(lone, b), cut(lone, c));
+    vec![[lone, on_b, on_c], [on_b, b, c], [on_b, c, on_c]]
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 /// Builds the chunks of a floor. With `only`, just those chunks (a partial rebuild).
@@ -131,8 +229,7 @@ pub fn build_chunks(
         layout,
         blocks,
         choices,
-        palette: look.palette(),
-        light_prop: look.light_prop,
+        colors: look.colors(),
     };
     let wanted = |key: IVec2| only.is_none_or(|keys| keys.contains(&key));
     let mut chunks: HashMap<IVec2, Chunk> = HashMap::new();
@@ -167,8 +264,7 @@ struct Mesher<'a> {
     layout: &'a Layout,
     blocks: &'a BlockSet,
     choices: &'a Choices,
-    palette: Palette,
-    light_prop: Prop,
+    colors: LinearPalette,
 }
 
 impl Mesher<'_> {
@@ -204,42 +300,104 @@ impl Mesher<'_> {
         paint: Paint,
     ) {
         let q = self.corners_xz(quad);
-        for [(a, ca), (b, cb), (c, cc)] in block.triangles() {
-            let place = |p: Vec3| {
+        for triangle in block.triangles() {
+            let tri = triangle.map(|(p, grey)| {
                 let p = turn(p, turns);
                 let xz = bilinear(q, p.x, p.z);
-                Vec3::new(xz.x, y_of(p), xz.y)
-            };
-            let corners = [place(a), place(b), place(c)];
-            let colors = [ca, cb, cc];
-            out.triangle(corners, |i, normal| {
-                self.paint(paint, colors[i], corners[i], normal)
+                Vertex {
+                    world: Vec3::new(xz.x, y_of(p), xz.y),
+                    block: p,
+                    grey,
+                }
             });
+            self.emit(out, tri, paint);
         }
     }
 
-    fn paint(&self, paint: Paint, color: [f32; 4], pos: Vec3, normal: Vec3) -> [f32; 4] {
-        let tint = match paint {
-            Paint::Painted => return color,
+    /// Paints a triangle and adds it. Cliff faces are split at the grass lip first, so the lip
+    /// has a crisp lower edge.
+    fn emit(&self, out: &mut MeshData, tri: [Vertex; 3], paint: Paint) {
+        let normal = face_normal(tri.map(|v| v.world));
+        if normal == Vec3::ZERO {
+            return; // degenerate (squashed flat by the bending): nothing to draw
+        }
+        let parts = match paint {
+            Paint::Terrain { top, .. } if normal.y.abs() <= 0.5 => split_at_height(tri, top - LIP),
+            _ => vec![tri],
+        };
+        for part in parts {
+            // The lip is decided per triangle (by its middle), so its edge stays sharp.
+            let lip = match paint {
+                Paint::Terrain { top, surface } => {
+                    let middle = part.iter().map(|v| v.world.y).sum::<f32>() / 3.0;
+                    let block = part.iter().map(|v| v.block.xz()).sum::<Vec2>() / 3.0;
+                    middle > top - LIP && nearest_solid_is_surface(surface, block)
+                }
+                _ => false,
+            };
+            let colors = part.map(|v| self.paint(paint, v, normal, lip));
+            out.push(part.map(|v| v.world), [normal; 3], colors);
+        }
+    }
+
+    /// The final colour of a vertex. `lip`: the vertex belongs to a cliff's grass lip.
+    fn paint(&self, paint: Paint, v: Vertex, normal: Vec3, lip: bool) -> [f32; 4] {
+        let c = &self.colors;
+        let shade = |color: LinearRgba, reference: f32| {
+            let k = 1.0 / reference;
+            [
+                v.grey[0] * color.red * k,
+                v.grey[1] * color.green * k,
+                v.grey[2] * color.blue * k,
+                color.alpha,
+            ]
+        };
+        let color = match paint {
+            Paint::Painted => return v.grey,
             Paint::Tint(tint) => tint,
-            Paint::Terrain => {
-                let base = if normal.y > 0.5 {
-                    self.palette.floor
+            Paint::Wood => {
+                let wood = c.slot(PaletteSlot::Wood);
+                let [r, g, b] = BLENDER_WOOD;
+                return [
+                    v.grey[0] * wood.red / r,
+                    v.grey[1] * wood.green / g,
+                    v.grey[2] * wood.blue / b,
+                    1.0,
+                ];
+            }
+            // Sand: the earth colour, sun-bleached.
+            Paint::Bed => fade_to_sky(
+                c.ground_side.mix(&LinearRgba::WHITE, BED_BLEACH),
+                c.sky,
+                v.world.y,
+            ),
+            Paint::Liquid { deep } => {
+                let depth = bilinear_value(deep, v.block.x, v.block.z);
+                let t = smoothstep(0.3, 0.85, depth);
+                let mut color = c.shallow.mix(&c.deep, t);
+                if normal.y.abs() < 0.5 {
+                    // Falls (where a liquid spills over an edge) are curtains of liquid: opaque,
+                    // or the cliff behind would show through like glass, and mostly deep-coloured.
+                    color = c.shallow.mix(&c.deep, t.max(FALLS_DEPTH));
+                    color.alpha = 1.0;
+                }
+                // Liquid blocks are painted so that white is exactly the colour.
+                return shade(color, 1.0);
+            }
+            Paint::Terrain { top, .. } => {
+                let color = if normal.y > 0.5 {
+                    c.ground_top
+                } else if lip {
+                    c.ground_top * LIP_SHADE
                 } else {
-                    self.palette.wall
+                    let below = top - v.world.y;
+                    c.ground_side
+                        .mix(&c.cliff, smoothstep(LIP, EARTH_DEPTH, below))
                 };
-                // The abyss swallows the island's bottom: darker the deeper it hangs.
-                let depth = (-pos.y / ISLAND_DEPTH).clamp(0.0, 1.0);
-                base * (1.0 - 0.75 * depth)
+                fade_to_sky(color, c.sky, v.world.y)
             }
         };
-        let k = 1.0 / NEUTRAL_GREY;
-        [
-            color[0] * tint.red * k,
-            color[1] * tint.green * k,
-            color[2] * tint.blue * k,
-            1.0,
-        ]
+        shade(color.with_alpha(1.0), NEUTRAL_GREY)
     }
 
     /// Ground, liquid and bridge blocks of a normal (not ramp) quad, layer by layer.
@@ -258,7 +416,31 @@ impl Mesher<'_> {
                     self.blocks.ground_block(shape, variant.unwrap_or(0))
                 };
                 let y_of = |p: Vec3| layer_y(layer, p.y, true);
-                self.bend(&mut chunk.ground, block, quad, turns, y_of, Paint::Terrain);
+                let surface = layout
+                    .corners(grid, quad)
+                    .map(|c| c.solid_at(layer).then_some(!c.solid_at(layer + 1)));
+                let paint = Paint::Terrain {
+                    top: layer as f32 * LAYER_HEIGHT,
+                    surface,
+                };
+                self.bend(&mut chunk.ground, block, quad, turns, y_of, paint);
+            }
+
+            // Shallow liquid: a bed just under the surface, so it reads as shallow. It covers the
+            // shallow corners and the ground ones (hidden under the ground, but no gaps).
+            let shallow = layout.shallow_mask(grid, quad, layer);
+            if shallow != 0 {
+                let (shape, turns) =
+                    shape_for_mask(shallow | layout.ground_mask(grid, quad, layer));
+                let block = if square {
+                    &self.blocks.square_ground[&shape]
+                } else {
+                    self.blocks.ground_block(shape, 0)
+                };
+                let bottom = layer_y(layer, 0.0, true);
+                let top = layer as f32 * LAYER_HEIGHT - SHALLOW_BED_DEPTH;
+                let y_of = |p: Vec3| bottom + p.y * (top - bottom);
+                self.bend(&mut chunk.ground, block, quad, turns, y_of, Paint::Bed);
             }
 
             let liquid = layout.liquid_mask(grid, quad, layer);
@@ -271,7 +453,12 @@ impl Mesher<'_> {
                 let bottom = layer_y(layer, 0.0, true);
                 let top = layer as f32 * LAYER_HEIGHT - LIQUID_DROP;
                 let y_of = |p: Vec3| bottom + p.y * (top - bottom);
-                let paint = Paint::Tint(self.palette.liquid * NEUTRAL_GREY);
+                // Deep corners: deep liquid, and bridges (they cross deep liquid).
+                let deep = layout.corners(grid, quad).map(|c| {
+                    let deep = matches!(c.terrain, Terrain::Liquid | Terrain::Bridge);
+                    if deep { 1.0 } else { 0.0 }
+                });
+                let paint = Paint::Liquid { deep };
                 let block = if square {
                     &self.blocks.square_liquid[&shape]
                 } else {
@@ -286,30 +473,71 @@ impl Mesher<'_> {
                 let base = layer as f32 * LAYER_HEIGHT + BRIDGE_RAISE;
                 let y_of = |p: Vec3| base + (p.y - 1.0) * LAYER_HEIGHT;
                 let block = &self.blocks.bridge[&shape];
-                self.bend(&mut chunk.ground, block, quad, turns, y_of, Paint::Painted);
+                self.bend(&mut chunk.ground, block, quad, turns, y_of, Paint::Wood);
             }
         }
     }
 
     /// A ramp quad: one smooth slope, plus seams where its edges meet stepped neighbours.
+    ///
+    /// The slope is the bilinear blend of the corner heights (what `FloorGrid::ground_height`
+    /// says). It is shaded smoothly: every vertex gets the normal of that curved surface (bent
+    /// a little towards up, `RAMP_FLATTEN`), so the ramp reads as one gentle slope instead of a
+    /// patchwork of facets.
     fn ramp(&self, quad: u32, chunk: &mut Chunk) {
         let corners = self.layout.corners(self.grid, quad);
         let heights = corners.map(|c| c.height as f32 * LAYER_HEIGHT);
-        let y_of = |p: Vec3| bilinear_value(heights, p.x, p.z) + (p.y - 1.0) * LAYER_HEIGHT;
-        self.bend(
-            &mut chunk.ground,
-            &self.blocks.ramp,
-            quad,
-            0,
-            y_of,
-            Paint::Terrain,
-        );
+        let xz = self.corners_xz(quad);
+        let top = heights.iter().copied().fold(f32::MIN, f32::max);
+        // A ramp's sides are the edges of its slope: they get the lip.
+        let edges = [Some(true); 4];
+        // The surface at block-space (x, z), and its normal there.
+        let slope_at = |x: f32, z: f32| {
+            let p = bilinear(xz, x, z);
+            Vec3::new(p.x, bilinear_value(heights, x, z), p.y)
+        };
+        let normal_at = |x: f32, z: f32| {
+            // Partial derivatives of the bilinear patch along the block's x and z.
+            let (u, v) = (x + 0.5, z + 0.5);
+            let corner = |i: usize| Vec3::new(xz[i].x, heights[i], xz[i].y);
+            let along_x = (corner(1) - corner(0)) * (1.0 - v) + (corner(2) - corner(3)) * v;
+            let along_z = (corner(3) - corner(0)) * (1.0 - u) + (corner(2) - corner(1)) * u;
+            let n = along_z.cross(along_x).normalize_or(Vec3::Y);
+            let n = if n.y < 0.0 { -n } else { n };
+            // Bent towards straight up, so the slope is shaded almost like the flat ground it
+            // joins instead of standing out as a brighter or darker plane.
+            n.lerp(Vec3::Y, RAMP_FLATTEN).normalize_or(Vec3::Y)
+        };
+        for triangle in self.blocks.ramp.triangles() {
+            let world =
+                triangle.map(|(p, _)| slope_at(p.x, p.z) + Vec3::Y * (p.y - 1.0) * LAYER_HEIGHT);
+            let normals = triangle.map(|(p, _)| normal_at(p.x, p.z));
+            let colors = std::array::from_fn(|i| {
+                let (p, grey) = triangle[i];
+                let v = Vertex {
+                    world: world[i],
+                    block: p,
+                    grey,
+                };
+                self.paint(
+                    Paint::Terrain {
+                        top,
+                        surface: edges,
+                    },
+                    v,
+                    normals[i],
+                    false,
+                )
+            });
+            if face_normal(world) != Vec3::ZERO {
+                chunk.ground.push(world, normals, colors);
+            }
+        }
 
         // Seams. Along edge k (corner k -> corner k + 1) the ramp's surface is a straight line
         // from one corner height to the other. A neighbouring stepped quad has the height of
         // corner k on the first half of the edge and of corner k + 1 on the second half (or
-        // nothing, over the abyss). Fill the gap between the two with a wall.
-        let xz = self.corners_xz(quad);
+        // nothing, over the abyss). Fill the gap between the two with a wall: the ramp's side.
         for k in 0..4 {
             let next = (k + 1) % 4;
             let neighbor = self.layout.quad_neighbors[quad as usize][k];
@@ -325,7 +553,20 @@ impl Mesher<'_> {
             let middle = (a + b) / 2.0;
             let ramp_middle = (heights[k] + heights[next]) / 2.0;
             let wall = |pos: Vec3, normal: Vec3| {
-                self.paint(Paint::Terrain, [NEUTRAL_GREY * 0.8; 4], pos, normal)
+                let v = Vertex {
+                    world: pos,
+                    block: Vec3::ZERO,
+                    grey: [NEUTRAL_GREY; 4],
+                };
+                self.paint(
+                    Paint::Terrain {
+                        top,
+                        surface: edges,
+                    },
+                    v,
+                    normal,
+                    false,
+                )
             };
             fill_between(
                 &mut chunk.ground,
@@ -348,10 +589,8 @@ impl Mesher<'_> {
     /// (A waterfall only stretches below its lip, so the foam on top keeps its shape.)
     fn prop(&self, out: &mut MeshData, prop: Prop, pos: Vec3, angle: f32, scale: Vec3) {
         let paint = match prop.tint() {
-            Tint::Floor => Paint::Tint(self.palette.floor),
-            Tint::Wall => Paint::Tint(self.palette.wall),
-            Tint::Light => Paint::Tint(self.palette.light * NEUTRAL_GREY),
-            Tint::Liquid => Paint::Tint(self.palette.liquid * NEUTRAL_GREY),
+            Tint::Slot(slot) => Paint::Tint(self.colors.slot(slot)),
+            Tint::Bright(slot) => Paint::Tint(self.colors.slot(slot) * NEUTRAL_GREY),
             Tint::Painted => Paint::Painted,
         };
         let rotation = Quat::from_rotation_y(angle);
@@ -367,10 +606,15 @@ impl Mesher<'_> {
                 };
                 pos + rotation * (p * scale)
             });
-            let colors = [ca, cb, cc];
-            out.triangle(corners, |i, normal| {
-                self.paint(paint, colors[i], corners[i], normal)
-            });
+            let tri =
+                [(corners[0], ca), (corners[1], cb), (corners[2], cc)].map(|(world, grey)| {
+                    Vertex {
+                        world,
+                        block: Vec3::ZERO,
+                        grey,
+                    }
+                });
+            self.emit(out, tri, paint);
         }
     }
 
@@ -385,13 +629,20 @@ impl Mesher<'_> {
             Decor::Rocks => Prop::Rocks,
             Decor::Rubble => Prop::Rubble,
             Decor::Light => {
-                let height = if self.light_prop == Prop::Torch {
-                    1.6
-                } else {
-                    1.0
-                };
+                let light_prop = self.choices.light_prop;
+                let height = if light_prop == Prop::Torch { 1.6 } else { 1.0 };
                 chunk.lights.push(at + Vec3::Y * height);
-                self.light_prop
+                light_prop
+            }
+            Decor::Reeds | Decor::Stones => {
+                // On the bed of the shallow liquid, poking out of it.
+                let bed = ground - SHALLOW_BED_DEPTH;
+                let (prop, scale) = match decor {
+                    Decor::Reeds => (Prop::Grass, Vec3::new(0.9, 2.2, 0.9)),
+                    _ => (Prop::Rocks, Vec3::new(1.2, 1.6, 1.2)),
+                };
+                self.prop(&mut chunk.props, prop, at.with_y(bed), angle, scale);
+                return;
             }
             Decor::Waterfall => {
                 // Falling liquid from the lip, stretched down to what's below (or the abyss).
@@ -513,6 +764,25 @@ impl Mesher<'_> {
             self.prop(&mut chunk.props, Prop::WallSegment, at, angle, scale);
         }
     }
+}
+
+/// Does the solid corner nearest to block-space point `p` have its ground surface in this block
+/// (see `Paint::Terrain`)? Cliff faces stand between a solid and an empty quarter, so the nearest
+/// solid corner is the one whose edge the face is.
+fn nearest_solid_is_surface(surface: [Option<bool>; 4], p: Vec2) -> bool {
+    CELL_CORNERS
+        .iter()
+        .zip(surface)
+        .filter_map(|(corner, s)| s.map(|s| (corner.distance_squared(p), s)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .is_some_and(|(_, s)| s)
+}
+
+/// The island's underside melts into the abyss: below height 0, colours fade towards the sky,
+/// reaching `SKY_FADE` of it at the island's bottom (`-ISLAND_DEPTH`).
+fn fade_to_sky(color: LinearRgba, sky: LinearRgba, y: f32) -> LinearRgba {
+    let depth = (-y / ISLAND_DEPTH).clamp(0.0, 1.0);
+    color.mix(&sky, SKY_FADE * depth)
 }
 
 /// Fills the vertical wall between two lines along a ground segment `from -> to`: the `top`

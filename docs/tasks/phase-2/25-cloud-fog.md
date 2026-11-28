@@ -19,6 +19,10 @@ parts the clouds, as if walking out of a mist.
   layers of different sizes so the cover looks like one cloud bank, not a grid of balls.
   KayKit's `cloud_big` / `cloud_small` (Medieval Hexagon pack, `Assets/gltf/decoration/nature/`)
   are a good start; copy them, don't edit the originals.
+- **Misty edges (owner, 28 Nov 2026):** the fog should look like mist clouds, a bit
+  transparent near its edges (where it meets explored ground), so the terrain is just a little
+  visible there. Deeper inside the fogged area it stays opaque: secret rooms and anything a
+  few points away from explored ground must stay fully hidden.
 - **Motion:** clouds drift and bob a little (cosmetic randomness, never `RunRng`); when a point
   gets explored, the clouds over it shrink, fade or roll away over about half a second
   (`core::motion::SecondOrder`), not pop.

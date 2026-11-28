@@ -413,10 +413,20 @@ pub(crate) mod tests {
     fn ramps_are_checked() {
         let grid = showcase_floor();
         let layout = Layout::new(&grid);
-        let ramps = (0..grid.quads.len() as u32)
+        let ramps: Vec<u32> = (0..grid.quads.len() as u32)
             .filter(|&q| layout.is_ramp_quad(&grid, q))
-            .count();
-        assert!(ramps >= 4, "the showcase floor has ramp quads");
+            .collect();
+        assert!(!ramps.is_empty(), "the showcase floor has ramp quads");
+        // Only quads along a ramp's edge to its partner slope (no tents): the others next to
+        // the ramp touch the abyss or the river, so they are blocks.
+        for &q in &ramps {
+            let corners = grid.quads[q as usize];
+            let along_partner = corners.iter().any(|&c| {
+                grid.ramp_partner(c)
+                    .is_some_and(|partner| corners.contains(&partner))
+            });
+            assert!(along_partner, "quad {q} slopes without a ramp edge");
+        }
         let ramp_point = grid.points_with(Terrain::Ramp).next().unwrap();
         assert_eq!(grid.point(ramp_point).height, 2);
     }

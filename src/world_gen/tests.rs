@@ -13,7 +13,7 @@ use super::{build_floor, build_layout, city, generate_floor, hub, systems};
 use crate::content::BaseContentPlugin;
 use crate::content::biomes::{FROST_CAVERNS, TOWER_ARENA, VERDANT_RUINS};
 use crate::core::CorePlugin;
-use crate::core::biomes::{BiomeDef, LayoutRules};
+use crate::core::biomes::{BiomeDef, LayoutRules, Palette};
 use crate::core::grid::{
     FloorGrid, PointId, SpawnKind, StationKind, StationQuality, Terrain, validate_floor,
 };
@@ -61,8 +61,7 @@ fn content_world(extra_biomes: bool) -> App {
                 min_depth: 1,
                 max_depth: None,
                 weight: 2,
-                floor_color: Color::WHITE,
-                wall_color: Color::BLACK,
+                palette: Palette::DEFAULT,
                 block_set: "",
                 layout,
                 terrain_style: "test",

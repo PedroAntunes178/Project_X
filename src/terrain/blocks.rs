@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
+use crate::core::biomes::PaletteSlot;
 use crate::core::grid::CORNER_RADIUS;
 
 /// The 5 marching-squares shapes, by corner bitmask (bit i = corner i is solid).
@@ -84,18 +85,21 @@ pub enum Prop {
     IceFloe,
 }
 
-/// Which biome colour a prop is painted with (multiplied with its greys).
+/// The wood colour bridges are painted with in Blender (`WOOD` in the script). The game
+/// recolours them to the biome's `Palette::wood` by multiplying with `wood / BLENDER_WOOD`, so the
+/// darker planks stay darker.
+pub const BLENDER_WOOD: [f32; 3] = [0.22, 0.12, 0.05];
+
+/// Which palette colour a prop is painted with (multiplied with its greys).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tint {
-    /// The biome's floor colour (grass...).
-    Floor,
-    /// The biome's wall colour (stone...).
-    Wall,
-    /// The biome's light colour (crystals).
-    Light,
-    /// The biome's liquid colour (waterfalls).
-    Liquid,
-    /// Keep the colours painted in Blender (wood, iron, flames).
+    /// Greys × this palette colour; a grey of `NEUTRAL_GREY` shows exactly the colour (stone,
+    /// foliage).
+    Slot(PaletteSlot),
+    /// Greys × this palette colour; *white* shows exactly the colour (crystals, falling liquid:
+    /// they are painted lighter than the ground).
+    Bright(PaletteSlot),
+    /// Keep the colours painted in Blender (doors, torches, ice).
     Painted,
 }
 
@@ -139,11 +143,17 @@ impl Prop {
 
     pub fn tint(self) -> Tint {
         match self {
-            Prop::Grass => Tint::Floor,
-            Prop::Crystal => Tint::Light,
-            Prop::Waterfall => Tint::Liquid,
+            Prop::Grass => Tint::Slot(PaletteSlot::Foliage),
+            Prop::Crystal => Tint::Bright(PaletteSlot::Accent),
+            Prop::Waterfall => Tint::Bright(PaletteSlot::ShallowLiquid),
             Prop::Door | Prop::Torch | Prop::Icicles | Prop::IceFloe => Tint::Painted,
-            _ => Tint::Wall,
+            Prop::Pillar
+            | Prop::Ruin
+            | Prop::Boulder
+            | Prop::WallSegment
+            | Prop::SecretWall
+            | Prop::Rocks
+            | Prop::Rubble => Tint::Slot(PaletteSlot::Stone),
         }
     }
 }
@@ -246,7 +256,8 @@ impl BlockSet {
             .iter()
             .map(|&s| (s, quarter_block(s, 0.0, 1.0, [1.0; 4])))
             .collect();
-        let wood = [0.22, 0.12, 0.05, 1.0];
+        let [r, g, b] = BLENDER_WOOD;
+        let wood = [r, g, b, 1.0];
         let bridge = SHAPES
             .iter()
             .map(|&s| (s, quarter_block(s, 0.93, 1.0, wood)))

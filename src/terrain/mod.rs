@@ -364,11 +364,15 @@ fn make_materials(look: &BiomeLook, materials: &mut Assets<StandardMaterial>) ->
         perceptual_roughness: 0.95,
         ..default()
     });
+    // Liquids are see-through where the palette's liquid colours say so (alpha < 1: the vertex
+    // colours' alpha multiplies the material's), so the bed of shallow liquid shows.
+    let palette = &look.palette;
     let liquid = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         perceptual_roughness: 0.15,
         reflectance: 0.6,
-        emissive: look.liquid.to_linear() * look.liquid_glow,
+        emissive: palette.deep_liquid.to_linear() * palette.liquid_glow,
+        alpha_mode: AlphaMode::Blend,
         ..default()
     });
     let props = materials.add(StandardMaterial {
@@ -429,7 +433,7 @@ fn spawn_chunk(
         for pos in lights {
             children.spawn((
                 PointLight {
-                    color: look.light_color,
+                    color: look.palette.light,
                     intensity: PROP_LIGHT_INTENSITY,
                     range: PROP_LIGHT_RANGE,
                     shadow_maps_enabled: false,
@@ -521,9 +525,11 @@ fn refresh_changed_points(
     );
 }
 
-/// Applies the biome look: background (abyss) colour, ambient light and fog on every 3D camera
-/// (also cameras spawned later). Cameras that already have `DistanceFog` keep their distances,
-/// only the colour changes.
+/// Applies the biome look from its palette: background (the sky, i.e. the abyss) colour, ambient
+/// light, the sun's colour and strength, and fog on every 3D camera (also cameras and suns
+/// spawned later). Cameras that already have `DistanceFog` keep their distances, only the colour
+/// changes.
+#[allow(clippy::too_many_arguments)] // Bevy systems often need many resources
 fn apply_look(
     mut commands: Commands,
     look: Option<Res<BiomeLook>>,
@@ -531,26 +537,35 @@ fn apply_look(
     ambient: Option<ResMut<GlobalAmbientLight>>,
     mut cameras: Query<(Entity, Option<&mut DistanceFog>), With<Camera3d>>,
     new_cameras: Query<(), Added<Camera3d>>,
+    mut suns: Query<&mut DirectionalLight>,
 ) {
     let Some(look) = look else {
         return;
     };
-    if !look.is_changed() && new_cameras.is_empty() {
+    // `Mut::is_added`: change detection without a second (conflicting) query on the same
+    // component. Looking doesn't count as a change; only writing through it does.
+    let new_sun = suns.iter_mut().any(|sun| sun.is_added());
+    if !look.is_changed() && new_cameras.is_empty() && !new_sun {
         return;
     }
+    let palette = &look.palette;
     if let Some(mut clear) = clear {
-        clear.0 = look.abyss;
+        clear.0 = palette.sky;
     }
     if let Some(mut ambient) = ambient {
-        ambient.color = look.ambient;
-        ambient.brightness = look.ambient_brightness;
+        ambient.color = palette.ambient;
+        ambient.brightness = palette.ambient_brightness;
+    }
+    for mut sun in &mut suns {
+        sun.color = palette.sun;
+        sun.illuminance = palette.sun_illuminance;
     }
     for (entity, fog) in &mut cameras {
         match fog {
-            Some(mut fog) => fog.color = look.abyss,
+            Some(mut fog) => fog.color = palette.sky,
             None => {
                 commands.entity(entity).insert(DistanceFog {
-                    color: look.abyss,
+                    color: palette.sky,
                     falloff: FogFalloff::Linear {
                         start: FOG_START,
                         end: FOG_END,

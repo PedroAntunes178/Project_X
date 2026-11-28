@@ -20,8 +20,8 @@ pub struct BiomeDef {
     pub max_depth: Option<u32>,
     /// Relative chance of being picked when a new biome streak starts.
     pub weight: u32,
-    pub floor_color: Color,
-    pub wall_color: Color,
+    /// The biome's colours: terrain, liquids, props, sky and light (see `Palette`).
+    pub palette: Palette,
     /// The Blender block set (under `assets/`) the `terrain` module builds this biome from,
     /// e.g. `"models/terrain_blocks.glb"`. See `tools/blender/terrain_blocks.py`.
     pub block_set: &'static str,
@@ -38,6 +38,128 @@ pub struct BiomeDef {
     pub ground_footstep: Option<SoundId>,
     /// Only used as the neutral arena for bosses with no fitting biome; never picked otherwise.
     pub arena_only: bool,
+}
+
+/// A biome's colours. The terrain paints its ground, liquids, bridges and props with them, and
+/// sets the sky (the abyss and the fog), the ambient light and the sun from them. Monsters,
+/// players and items keep their own colours.
+///
+/// Every colour has a name (`PaletteSlot`), so tables can refer to them: the terrain's props
+/// say which slot tints them, and KayKit models (tasks 28 and 35), which all colour through one
+/// small swatch texture, can be recoloured per biome by mapping swatches to slots (tint or swap
+/// the swatch's colour with the slot's).
+///
+/// Pick soft, friendly colours (KayKit's Medieval Hexagon pack is the reference): light, a bit
+/// desaturated, with enough contrast between ground, cliff and liquid to read the floor at a
+/// glance.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Palette {
+    /// The top of the ground: grass, snow, flagstones.
+    pub ground_top: Color,
+    /// The earth just under the ground's top edge, on every cliff, and the bed of shallow
+    /// liquids.
+    pub ground_side: Color,
+    /// Rock: cliff faces below the earth band. The island's underside fades from it into the sky.
+    pub cliff: Color,
+    /// Shallow liquid you can walk through (fords): light, the bed shows through it. Liquid
+    /// colours' alpha is their opacity.
+    pub shallow_liquid: Color,
+    /// Deep liquid: darker and nearly opaque.
+    pub deep_liquid: Color,
+    /// How much liquids glow (magma, corrupted data): 0 for water.
+    pub liquid_glow: f32,
+    /// Bridges, doors, torch handles.
+    pub wood: Color,
+    /// Grass tufts, reeds, bushes.
+    pub foliage: Color,
+    /// Stone props: pillars, ruined walls, boulders, rocks, rubble.
+    pub stone: Color,
+    /// The biome's signature colour, used sparingly: crystals, banners, magic.
+    pub accent: Color,
+    /// The light of torches and crystals.
+    pub light: Color,
+    /// The abyss around the island: the background and the distance fog.
+    pub sky: Color,
+    /// Ambient light: colour and brightness (`GlobalAmbientLight`, about 100–400).
+    pub ambient: Color,
+    pub ambient_brightness: f32,
+    /// The sun (the directional light): colour and illuminance (lux, about 5 000–12 000).
+    pub sun: Color,
+    pub sun_illuminance: f32,
+}
+
+/// The name of one colour in a `Palette`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PaletteSlot {
+    GroundTop,
+    GroundSide,
+    Cliff,
+    ShallowLiquid,
+    DeepLiquid,
+    Wood,
+    Foliage,
+    Stone,
+    Accent,
+    Light,
+    Sky,
+}
+
+impl Palette {
+    /// A plain grey-green palette for tests and biomes that don't care yet.
+    pub const DEFAULT: Self = Self {
+        ground_top: Color::srgb(0.47, 0.6, 0.38),
+        ground_side: Color::srgb(0.5, 0.4, 0.3),
+        cliff: Color::srgb(0.55, 0.53, 0.5),
+        shallow_liquid: Color::srgba(0.45, 0.7, 0.78, 0.6),
+        deep_liquid: Color::srgba(0.16, 0.36, 0.55, 0.92),
+        liquid_glow: 0.0,
+        wood: Color::srgb(0.55, 0.38, 0.24),
+        foliage: Color::srgb(0.36, 0.52, 0.28),
+        stone: Color::srgb(0.62, 0.6, 0.57),
+        accent: Color::srgb(0.85, 0.3, 0.25),
+        light: Color::srgb(1.0, 0.7, 0.4),
+        sky: Color::srgb(0.05, 0.05, 0.09),
+        ambient: Color::srgb(0.75, 0.8, 1.0),
+        ambient_brightness: 250.0,
+        sun: Color::WHITE,
+        sun_illuminance: 9_000.0,
+    };
+
+    /// The colour called `slot`.
+    pub fn color(&self, slot: PaletteSlot) -> Color {
+        match slot {
+            PaletteSlot::GroundTop => self.ground_top,
+            PaletteSlot::GroundSide => self.ground_side,
+            PaletteSlot::Cliff => self.cliff,
+            PaletteSlot::ShallowLiquid => self.shallow_liquid,
+            PaletteSlot::DeepLiquid => self.deep_liquid,
+            PaletteSlot::Wood => self.wood,
+            PaletteSlot::Foliage => self.foliage,
+            PaletteSlot::Stone => self.stone,
+            PaletteSlot::Accent => self.accent,
+            PaletteSlot::Light => self.light,
+            PaletteSlot::Sky => self.sky,
+        }
+    }
+
+    /// Content validation: brightness numbers in range, everything finite.
+    pub fn validate(&self) -> Result<(), String> {
+        let numbers_ok = (0.0..=50.0).contains(&self.liquid_glow)
+            && (0.0..=5_000.0).contains(&self.ambient_brightness)
+            && (0.0..=200_000.0).contains(&self.sun_illuminance);
+        if !numbers_ok {
+            return Err(format!(
+                "palette glow, ambient brightness or sun illuminance out of range: {self:?}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl Default for Palette {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
 }
 
 /// How the floors of a biome are shaped. Read by `world_gen` (see its module docs for the
@@ -294,6 +416,19 @@ mod tests {
         for preset in [LayoutRules::RUINS, LayoutRules::CAVERNS, LayoutRules::ARENA] {
             assert_eq!(preset.validate(), Ok(()));
         }
+    }
+
+    #[test]
+    fn palette_slots_name_every_colour() {
+        let p = Palette::DEFAULT;
+        assert_eq!(p.validate(), Ok(()));
+        assert_eq!(p.color(PaletteSlot::Wood), p.wood);
+        assert_eq!(p.color(PaletteSlot::Sky), p.sky);
+        let broken = Palette {
+            sun_illuminance: -1.0,
+            ..Palette::DEFAULT
+        };
+        assert!(broken.validate().is_err());
     }
 
     #[test]

@@ -12,7 +12,8 @@
 //!   (`block_15_moss`...). Rule: *no two identical variants side by side* (the plain block may
 //!   repeat).
 //! - **Decorations**: on flat, open ground quads the style's ground decorations; on pools (quads
-//!   that are all liquid) its liquid decorations; at a liquid's edge above a drop a waterfall
+//!   that are all liquid) its liquid decorations; in shallow liquid (fords) its shallow
+//!   decorations (reeds, stones); at a liquid's edge above a drop a waterfall
 //!   (*waterfall only below a cliff edge*); at a cliff edge icicles (if the style has them).
 //! - **Wall props** on `Terrain::Wall` points, from the style's list.
 //!
@@ -27,7 +28,7 @@ use bevy::prelude::*;
 use chacha20::ChaCha8Rng;
 use rand::RngExt;
 
-use super::blocks::{BlockSet, shape_for_mask};
+use super::blocks::{BlockSet, Prop, shape_for_mask};
 use super::layout::{Fill, Layout};
 use super::style::{Feature, TerrainStyle};
 use super::wfc::{Rules, Slot, solve};
@@ -45,6 +46,10 @@ pub enum Decor {
     Waterfall,
     Icicles,
     IceFloe,
+    /// Reeds standing in shallow liquid (on its bed).
+    Reeds,
+    /// Stones on the bed of shallow liquid, peeking out of it.
+    Stones,
 }
 
 /// What stands on a `Terrain::Wall` point.
@@ -66,7 +71,7 @@ enum Tile {
 
 /// The result: everything the mesher needs to pick looks. Keyed by what they decorate, so a
 /// partial rebuild (a door opened) keeps everything else exactly as it was.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Choices {
     /// Ground block variant (index in `BlockSet::ground[shape]`) for `(quad, layer)`.
     /// Missing = the plain block.
@@ -75,6 +80,19 @@ pub struct Choices {
     pub decor: HashMap<u32, (Decor, f32)>,
     /// Wall prop and its rotation per wall point. Missing = pillar.
     pub walls: HashMap<PointId, (WallProp, f32)>,
+    /// What `Decor::Light` is: the style's torch or crystal.
+    pub light_prop: Prop,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self {
+            variants: HashMap::new(),
+            decor: HashMap::new(),
+            walls: HashMap::new(),
+            light_prop: Prop::Torch,
+        }
+    }
 }
 
 /// At most this many light props per floor (each one is a real point light).
@@ -135,9 +153,9 @@ impl Rules for StyleRules<'_> {
             Tile::Decor(Decor::None) => self.none_weight,
             Tile::Decor(Decor::Waterfall) => WATERFALL_WEIGHT,
             Tile::Decor(Decor::Icicles) => ICICLES_WEIGHT,
-            Tile::Decor(decor) => {
-                Self::listed(style.ground_decor, decor).max(Self::listed(style.liquid_decor, decor))
-            }
+            Tile::Decor(decor) => Self::listed(style.ground_decor, decor)
+                .max(Self::listed(style.liquid_decor, decor))
+                .max(Self::listed(style.shallow_decor, decor)),
             Tile::Wall(prop) => Self::listed(style.wall_props, prop),
         };
         // Cluster rules: more likely next to the listed neighbours.
@@ -298,7 +316,10 @@ pub fn choose(
 
     // 3. Solve, then store the result by key (with a random rotation for props).
     let tiles = solve(&slots, &rules, rng);
-    let mut choices = Choices::default();
+    let mut choices = Choices {
+        light_prop: style.light_prop,
+        ..Choices::default()
+    };
     for (target, tile) in targets.iter().zip(tiles) {
         let angle = rng.random_range(0.0..std::f32::consts::TAU);
         match (target, tile) {
@@ -355,6 +376,24 @@ fn decor_options(
         }
         options
     };
+
+    // Shallow liquid you can walk through (a ford, with its banks and the deep liquid it
+    // crosses): reeds and stones, so it reads as shallow. Not where it spills over a drop.
+    let shallow = corners.iter().any(|c| c.terrain == Terrain::ShallowLiquid)
+        && corners.iter().all(|c| {
+            matches!(
+                c.terrain,
+                Terrain::ShallowLiquid | Terrain::Liquid | Terrain::Ground | Terrain::Ramp
+            ) && c.height == corners[0].height
+        })
+        && layout.drop(grid, quad, Fill::Liquid).is_none();
+    if shallow {
+        let ids = grid.quads[quad as usize];
+        if ids.iter().any(|id| spawn_points.contains(id)) {
+            return vec![Decor::None];
+        }
+        return with(style.shallow_decor);
+    }
 
     if corners.iter().any(|c| c.fill == Fill::Liquid) {
         // Waterfall only below a cliff edge.
