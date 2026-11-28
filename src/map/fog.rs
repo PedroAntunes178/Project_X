@@ -77,12 +77,25 @@ pub fn shroud_mesh(grid: &FloorGrid, fogged: &[bool]) -> Mesh {
     };
 
     for quad in &grid.quads {
+        // The terrain draws a little ground into an abyss point's quarter too (the rounded inner
+        // corner of three solid corners, waterfalls over the edge). When everything else in the
+        // quad is fogged, cover that quarter as well, or those bits float alone in the dark.
+        let solid: Vec<usize> = quad
+            .iter()
+            .map(|id| id.index())
+            .filter(|&i| grid.points[i].terrain != Terrain::Void)
+            .collect();
+        let edge_cover = (!solid.is_empty() && solid.iter().all(|&i| fogged[i]))
+            .then(|| solid.iter().map(|&i| top_of(i)).fold(f32::MIN, f32::max));
+
         for corner in 0..4 {
             let i = quad[corner].index();
-            if !fogged[i] {
-                continue;
-            }
-            let top = top_of(i);
+            let abyss = grid.points[i].terrain == Terrain::Void;
+            let top = match (fogged[i], abyss, edge_cover) {
+                (true, _, _) => top_of(i),
+                (false, true, Some(top)) => top,
+                _ => continue,
+            };
             let [c, next_mid, centre, previous_mid] = quarter(grid, *quad, corner);
             let at = |p: Vec2, y: f32| Vec3::new(p.x, y, p.y);
             push_quad(
@@ -92,13 +105,20 @@ pub fn shroud_mesh(grid: &FloorGrid, fogged: &[bool]) -> Mesh {
 
             // The two inner edges of the quarter border the quarters of the next and previous
             // corners of the same quad. (The two outer edges border this same point's quarter
-            // in the neighbouring quad: same height, nothing to close.)
-            for (edge, other) in [
+            // in the neighbouring quad: same height, nothing to close. An abyss quarter's outer
+            // edges get sides too: the abyss point's quarter next door may not be covered.)
+            let outer = [
+                ((c, next_mid), quad[corner]),
+                ((previous_mid, c), quad[corner]),
+            ];
+            let inner = [
                 ((next_mid, centre), quad[(corner + 1) % 4]),
                 ((centre, previous_mid), quad[(corner + 3) % 4]),
-            ] {
+            ];
+            let edges = inner.iter().chain(if abyss { &outer[..] } else { &[] });
+            for &(edge, other) in edges {
                 let other = other.index();
-                if fogged[other] && top_of(other) >= top {
+                if other != i && fogged[other] && top_of(other) >= top {
                     continue; // the neighbour's block is as tall: this side is hidden inside
                 }
                 let (a, b) = edge;
@@ -305,6 +325,8 @@ pub(super) fn forget_shroud(mut shroud: ResMut<Shroud>) {
 
 #[cfg(test)]
 mod tests {
+    use bevy::mesh::VertexAttributeValues;
+
     use super::*;
     use crate::map::explore::tests::{id, walled_grid};
 
@@ -332,6 +354,34 @@ mod tests {
         let mesh = shroud_mesh(&grid, &all);
         // Same height everywhere: tops only.
         assert_eq!(mesh.count_vertices(), grid.quads.len() * 4 * 4);
+    }
+
+    #[test]
+    fn abyss_quarters_are_covered_when_their_quad_is_fogged() {
+        let mut grid = walled_grid();
+        let edge = id(0, 0);
+        grid.point_mut(edge).terrain = Terrain::Void;
+        // Only the abyss point's own quarter has a vertex right on the abyss point.
+        let covers_edge = |fogged: &[bool]| {
+            let mesh = shroud_mesh(&grid, fogged);
+            let Some(VertexAttributeValues::Float32x3(positions)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                return false;
+            };
+            let at = grid.point(edge).pos;
+            positions
+                .iter()
+                .any(|p| Vec2::new(p[0], p[2]).distance(at) < 1e-4)
+        };
+        let mut fogged = fogged_points(&grid, None);
+        assert!(!fogged[edge.index()]);
+        assert!(covers_edge(&fogged), "everything around it is fogged");
+        // Once a point of its quad is explored, the abyss quarter stays open (the explored
+        // ground's cliffs must stay visible).
+        let quad = grid.quads.iter().find(|q| q.contains(&edge)).unwrap();
+        fogged[quad.iter().find(|&&c| c != edge).unwrap().index()] = false;
+        assert!(!covers_edge(&fogged));
     }
 
     #[test]

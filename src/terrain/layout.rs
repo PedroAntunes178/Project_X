@@ -25,6 +25,9 @@ use crate::core::grid::{FloorGrid, LAYER_HEIGHT, PointId, Terrain};
 pub const ISLAND_DEPTH: f32 = 6.0;
 /// How much lower than the ground a liquid's surface is, in meters.
 pub const LIQUID_DROP: f32 = 0.12;
+/// How far below the ground the bed of shallow liquid is, in meters. The liquid's surface is
+/// `LIQUID_DROP` below the ground, so a ford is about 20 cm deep and its bed shows through.
+pub const SHALLOW_BED_DEPTH: f32 = 0.32;
 /// How much higher than the ground a bridge deck is (so it doesn't flicker against the ground
 /// it rests on at the banks), in meters.
 pub const BRIDGE_RAISE: f32 = 0.03;
@@ -166,11 +169,10 @@ impl Layout {
     }
 
     /// A ramp quad is drawn as one smooth slope (bilinear between its corners' heights), just like
-    /// `FloorGrid::ground_height` treats it. Quads with a void corner are drawn with blocks.
+    /// `FloorGrid::ground_height` treats it: the quads along a ramp's edge to its
+    /// `FloorGrid::ramp_partner` (see `FloorGrid::is_slope_quad`).
     pub fn is_ramp_quad(&self, grid: &FloorGrid, quad: u32) -> bool {
-        let corners = self.corners(grid, quad);
-        corners.iter().any(|c| c.terrain == Terrain::Ramp)
-            && corners.iter().all(|c| c.fill != Fill::Empty)
+        grid.is_slope_quad(quad as usize)
     }
 
     /// Bit `i` set = corner `i` of the quad is solid ground at `layer`.
@@ -181,6 +183,14 @@ impl Layout {
     /// Bit `i` set = corner `i` of the quad has its liquid surface in `layer`.
     pub fn liquid_mask(&self, grid: &FloorGrid, quad: u32, layer: u8) -> u8 {
         mask(self.corners(grid, quad), |c| c.liquid_at(layer))
+    }
+
+    /// Bit `i` set = corner `i` of the quad is shallow liquid (a ford) whose surface is in
+    /// `layer`. Shallow liquid gets a raised bed under its surface (see `SHALLOW_BED_DEPTH`).
+    pub fn shallow_mask(&self, grid: &FloorGrid, quad: u32, layer: u8) -> u8 {
+        mask(self.corners(grid, quad), |c| {
+            c.liquid_at(layer) && c.terrain == Terrain::ShallowLiquid
+        })
     }
 
     /// Bit `i` set = a bridge deck at `height` covers corner `i`'s quarter: bridge points, and

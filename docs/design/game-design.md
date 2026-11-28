@@ -101,6 +101,23 @@ potion appearances.
   meet the cell edges at their middles and join straight cliffs smoothly). One shared rule,
   `core::grid::cell_covered`, drives both the Blender blocks and `ground_height`. Cells next to
   bridges keep square quarters, matching the planks.
+- **Ramps** slope smoothly in the two cells on either side of the edge between the ramp point
+  and the one neighbour it leads to (one level up or down, `FloorGrid::ramp_partner`); every
+  other cell steps at its middle. So a ramp is one straight strip from one level to the other
+  with walls on its sides, never a tent. `FloorGrid::is_slope_quad` is the one rule both the
+  terrain and `ground_height` use.
+- **Shallow and deep liquid look different:** a ford (shallow liquid) is light and see-through,
+  with a sandy bed just under its surface, reeds and stones; deep liquid is darker, nearly
+  opaque, and lighter only along its shores.
+- **Each biome has its own palette** (`BiomeDef::palette`): ground top, earth and rock of the
+  cliffs, shallow and deep liquid, wood, foliage, stone props, an accent colour, the light of
+  torches and crystals, the sky (the abyss and its fog), ambient light and the sun. Terrain,
+  liquids, bridges and terrain props take their colours from it; monsters, players and items
+  keep their own. Every colour has a name (`PaletteSlot`), so KayKit models, which colour
+  through one swatch texture, can be recoloured per biome by mapping swatches to slots. The
+  hub uses the Verdant Ruins palette; cities follow their biome. The look is soft and friendly
+  (KayKit's Medieval Hexagon pack is the reference): grass with a thin lip over each cliff
+  edge, then earth fading into rock, and the island's underside melting into the sky.
 - **Each biome has its own generation rules** (`BiomeDef::layout`, `LayoutRules`): one
   generator, different numbers. Presets: `RUINS` (Verdant Ruins: grassy islands, rivers and
   ponds, ruined rooms), `CAVERNS` (Frost Caverns: everything between rooms is rock, so rooms and
