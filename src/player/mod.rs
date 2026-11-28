@@ -9,6 +9,7 @@
 //!   `UseAbilityIntent`, `UseItemIntent`, `ThrowItemIntent`, `SelectIntent`,
 //!   `QuickInteractIntent`), plus the click marker and each player's `Selection`.
 //! - [`movement`]: `MoveToIntent` → A* path → walking at `MoveSpeed`. Used by monsters too.
+//! - [`dodge`]: Shift (or B) → a dash or a roll along the floor's points (task 36).
 //! - [`health`]: max health follows effective Toughness.
 //! - [`training`]: moving near enemies trains Agility.
 //!
@@ -22,6 +23,7 @@
 //! written in `Update` is always seen by the `FixedUpdate` systems.
 
 pub mod api;
+pub mod dodge;
 pub mod gamepad;
 pub mod health;
 pub mod input;
@@ -53,6 +55,9 @@ impl Plugin for PlayerPlugin {
             .register_type::<AgilityTraining>()
             .register_type::<ThrowMode>()
             .register_type::<PendingInteraction>()
+            .register_type::<api::Dodger>()
+            .register_type::<api::DodgeCooldown>()
+            .register_type::<api::Dodging>()
             .add_observer(movement::add_walker_components)
             .add_systems(
                 Update,
@@ -63,6 +68,7 @@ impl Plugin for PlayerPlugin {
                         input::mouse_input,
                         input::keyboard_input,
                         input::selection_keys,
+                        dodge::dodge_keys,
                         gamepad::gamepad_buttons,
                     )
                         .in_set(PlayerInputSystems)
@@ -75,6 +81,7 @@ impl Plugin for PlayerPlugin {
                     input::animate_click_markers,
                     spawn::place_players_on_new_floor,
                     health::sync_max_health,
+                    dodge::add_dodgers,
                 )
                     .run_if(in_state(AppState::InRun)),
             )
@@ -86,6 +93,10 @@ impl Plugin for PlayerPlugin {
                     input::quick_interact.before(MovementSystems),
                     // The left stick walks: a new short walk every tick while it's pushed.
                     gamepad::stick_movement.before(MovementSystems),
+                    // Dodges start before movement (they replace the walk this very tick).
+                    (dodge::tick_cooldowns, dodge::start_dodges)
+                        .chain()
+                        .before(MovementSystems),
                     // Hits taken rumble the controller (needs Bevy's gilrs backend).
                     gamepad::rumble_on_hits.run_if(resource_exists::<Messages<
                         bevy::input::gamepad::GamepadRumbleRequest,
@@ -93,6 +104,7 @@ impl Plugin for PlayerPlugin {
                     (
                         movement::start_walks,
                         movement::follow_paths,
+                        dodge::move_dodgers,
                         movement::snap_strays,
                     )
                         .chain()
@@ -542,6 +554,154 @@ mod tests {
             agility_xp > 0.0 && agility_xp < 1.0,
             "agility xp {agility_xp}"
         );
+    }
+
+    // --- Dodging (task 36). The player is a Wanderer: a human, who rolls 3 m in 0.45 s.
+
+    fn dodge(app: &mut App, player: Entity, direction: Vec3) {
+        app.world_mut().write_message(api::DodgeIntent {
+            entity: player,
+            direction,
+        });
+    }
+
+    fn position(app: &App, player: Entity) -> Vec3 {
+        app.world().get::<Transform>(player).unwrap().translation
+    }
+
+    /// Runs `ticks` fixed steps and collects the dodge messages.
+    fn run_ticks(
+        app: &mut App,
+        ticks: usize,
+    ) -> (Vec<api::DodgeStarted>, Vec<api::DodgeRefused>) {
+        let (mut started, mut refused) = (Vec::new(), Vec::new());
+        for _ in 0..ticks {
+            app.update();
+            started.extend(messages::<api::DodgeStarted>(app));
+            refused.extend(messages::<api::DodgeRefused>(app));
+        }
+        (started, refused)
+    }
+
+    #[test]
+    fn a_roll_goes_its_distance_in_its_time_then_cools_down() {
+        let mut app = app();
+        let player = player(&mut app);
+        let roll = app.world().get::<api::Dodger>(player).unwrap().0;
+        assert_eq!(roll, api::DodgeMove::DEFAULT);
+        let start = position(&app, player);
+        // Up the open first column (z grows), far from the wall.
+        dodge(&mut app, player, Vec3::Z);
+        let (started, _) = run_ticks(&mut app, 2);
+        assert_eq!(started.len(), 1);
+        assert!(app.world().get::<api::Dodging>(player).is_some());
+        run_ticks(&mut app, 60);
+        assert!(app.world().get::<api::Dodging>(player).is_none(), "over");
+        let moved = position(&app, player) - start;
+        assert!((moved.length() - roll.distance).abs() < 0.1, "moved {moved}");
+        assert!(moved.normalize().dot(Vec3::Z) > 0.99);
+
+        // About a second after it started: still cooling down, so nothing happens.
+        let before = position(&app, player);
+        dodge(&mut app, player, Vec3::NEG_Z);
+        let (started, refused) = run_ticks(&mut app, 2);
+        assert!(started.is_empty());
+        assert_eq!(refused[0].reason, api::DodgeRefusal::CoolingDown);
+        assert_eq!(position(&app, player), before);
+        // After the cooldown it works again.
+        run_ticks(&mut app, 30);
+        let cooldown = app.world().get::<api::DodgeCooldown>(player).unwrap();
+        assert!(cooldown.is_ready());
+        dodge(&mut app, player, Vec3::NEG_Z);
+        let (started, _) = run_ticks(&mut app, 2);
+        assert_eq!(started.len(), 1);
+    }
+
+    #[test]
+    fn a_roll_stops_at_a_wall() {
+        let mut app = app();
+        let player = player(&mut app);
+        // Towards the wall in column 2: the roll ends on column 1 (2 m), never in the wall.
+        dodge(&mut app, player, Vec3::X);
+        for _ in 0..60 {
+            app.update();
+            let at = position(&app, player);
+            let grid = app.world().resource::<FloorGrid>();
+            assert!(at.x <= grid.world_pos(FloorGrid::lattice_id(6, 1, 0)).x + 1e-3);
+        }
+        let grid = app.world().resource::<FloorGrid>();
+        let next_to_wall = grid.world_pos(FloorGrid::lattice_id(6, 1, 0));
+        assert!(position(&app, player).distance(next_to_wall) < 1e-3);
+    }
+
+    #[test]
+    fn a_roll_replaces_the_walk_and_is_faster() {
+        let mut app = app();
+        let player = player(&mut app);
+        let grid = app.world().resource::<FloorGrid>().clone();
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination: grid.world_pos(FloorGrid::lattice_id(6, 0, 5)),
+        });
+        run_ticks(&mut app, 5);
+        // Dodge sideways: the walk up the column is forgotten.
+        dodge(&mut app, player, Vec3::X);
+        let mut fastest: f32 = 0.0;
+        for _ in 0..20 {
+            app.update();
+            let speed = app.world().get::<Velocity>(player).unwrap().0.length();
+            fastest = fastest.max(speed);
+        }
+        assert!(fastest > 5.0, "rolls faster than walking: {fastest}");
+        run_ticks(&mut app, 120);
+        let walk = app.world().get::<WalkPath>(player).unwrap();
+        assert!(!walk.is_walking());
+        assert!(position(&app, player).z < 1.5, "didn't walk on");
+    }
+
+    #[test]
+    fn no_dodging_when_carrying_too_much() {
+        let mut app = app();
+        let player = player(&mut app);
+        app.world_mut()
+            .entity_mut(player)
+            .insert(crate::inventory::api::Encumbered);
+        let start = position(&app, player);
+        dodge(&mut app, player, Vec3::Z);
+        let (started, refused) = run_ticks(&mut app, 30);
+        assert!(started.is_empty());
+        assert_eq!(refused.len(), 1);
+        assert_eq!(refused[0].reason, api::DodgeRefusal::Encumbered);
+        assert_eq!(position(&app, player), start);
+    }
+
+    #[test]
+    fn dodge_intents_are_per_player() {
+        let mut app = app();
+        let first = player(&mut app);
+        // A second player (as local co-op will spawn), one column over.
+        let grid = app.world().resource::<FloorGrid>().clone();
+        let at = grid.world_pos(FloorGrid::lattice_id(6, 0, 2));
+        let second = app
+            .world_mut()
+            .spawn((
+                Player,
+                crate::core::components::Race(crate::content::races::AVIAN),
+                crate::core::components::MoveSpeed(4.0),
+                Transform::from_translation(at),
+                FloorPos(FloorGrid::lattice_id(6, 0, 2)),
+            ))
+            .id();
+        app.update();
+        let dash = app.world().get::<api::Dodger>(second).unwrap().0;
+        assert_eq!(dash.kind, api::DodgeKind::Dash);
+        let first_at = position(&app, first);
+        dodge(&mut app, second, Vec3::Z);
+        let (started, _) = run_ticks(&mut app, 60);
+        assert_eq!(started.len(), 1);
+        assert_eq!(started[0].entity, second);
+        assert_eq!(position(&app, first), first_at);
+        assert!(position(&app, second).distance(at) > 3.0);
     }
 
     #[test]

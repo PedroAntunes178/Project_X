@@ -29,6 +29,7 @@ pub enum KeyAction {
     Throw,
     QuickSlot(usize),
     Interact,
+    Dodge,
     Map,
     Inventory,
     Pause,
@@ -36,7 +37,7 @@ pub enum KeyAction {
 }
 
 impl KeyAction {
-    pub const ALL: [KeyAction; 14] = [
+    pub const ALL: [KeyAction; 15] = [
         KeyAction::WeaponSpell1,
         KeyAction::WeaponSpell2,
         KeyAction::ArmorSpell1,
@@ -47,6 +48,7 @@ impl KeyAction {
         KeyAction::QuickSlot(2),
         KeyAction::QuickSlot(3),
         KeyAction::Interact,
+        KeyAction::Dodge,
         KeyAction::Map,
         KeyAction::Inventory,
         KeyAction::Pause,
@@ -62,6 +64,7 @@ impl KeyAction {
             KeyAction::Throw => "Throw".into(),
             KeyAction::QuickSlot(i) => format!("Quick slot {}", i + 1),
             KeyAction::Interact => "Interact".into(),
+            KeyAction::Dodge => "Dash / roll".into(),
             KeyAction::Map => "Map".into(),
             KeyAction::Inventory => "Inventory".into(),
             KeyAction::Pause => "Pause / close".into(),
@@ -79,6 +82,7 @@ impl KeyAction {
             KeyAction::Throw => keys.throw,
             KeyAction::QuickSlot(i) => keys.quick_slots[i.min(3)],
             KeyAction::Interact => keys.interact,
+            KeyAction::Dodge => keys.dodge,
             KeyAction::Map => keys.map,
             KeyAction::Inventory => keys.inventory,
             KeyAction::Pause => keys.pause,
@@ -95,6 +99,7 @@ impl KeyAction {
             KeyAction::Throw => &mut keys.throw,
             KeyAction::QuickSlot(i) => &mut keys.quick_slots[i.min(3)],
             KeyAction::Interact => &mut keys.interact,
+            KeyAction::Dodge => &mut keys.dodge,
             KeyAction::Map => &mut keys.map,
             KeyAction::Inventory => &mut keys.inventory,
             KeyAction::Pause => &mut keys.pause,
@@ -126,12 +131,13 @@ pub enum PadAction {
     ArmorSpell2,
     Throw,
     NextTarget,
+    Dodge,
     QuickSlot(usize),
     Map,
 }
 
 impl PadAction {
-    pub const ALL: [PadAction; 12] = [
+    pub const ALL: [PadAction; 13] = [
         PadAction::Interact,
         PadAction::WeaponSpell1,
         PadAction::WeaponSpell2,
@@ -139,6 +145,7 @@ impl PadAction {
         PadAction::ArmorSpell2,
         PadAction::Throw,
         PadAction::NextTarget,
+        PadAction::Dodge,
         PadAction::QuickSlot(0),
         PadAction::QuickSlot(1),
         PadAction::QuickSlot(2),
@@ -155,6 +162,7 @@ impl PadAction {
             PadAction::ArmorSpell2 => "Armor spell 2".into(),
             PadAction::Throw => "Throw".into(),
             PadAction::NextTarget => "Next target".into(),
+            PadAction::Dodge => "Dash / roll".into(),
             PadAction::QuickSlot(i) => format!("Quick slot {}", i + 1),
             PadAction::Map => "Map (hold: inventory)".into(),
         }
@@ -170,6 +178,7 @@ impl PadAction {
             PadAction::ArmorSpell2 => pad.armor_spell_2,
             PadAction::Throw => pad.throw,
             PadAction::NextTarget => pad.next_target,
+            PadAction::Dodge => pad.dodge,
             PadAction::QuickSlot(i) => pad.quick_slots[i.min(3)],
             PadAction::Map => pad.map,
         }
@@ -184,6 +193,7 @@ impl PadAction {
             PadAction::ArmorSpell2 => &mut pad.armor_spell_2,
             PadAction::Throw => &mut pad.throw,
             PadAction::NextTarget => &mut pad.next_target,
+            PadAction::Dodge => &mut pad.dodge,
             PadAction::QuickSlot(i) => &mut pad.quick_slots[i.min(3)],
             PadAction::Map => &mut pad.map,
         }
@@ -199,6 +209,7 @@ impl PadAction {
             KeyAction::Throw => PadAction::Throw,
             KeyAction::QuickSlot(i) => PadAction::QuickSlot(i),
             KeyAction::Interact => PadAction::Interact,
+            KeyAction::Dodge => PadAction::Dodge,
             KeyAction::Map => PadAction::Map,
             KeyAction::Inventory | KeyAction::Pause | KeyAction::BugReport => return None,
         })
@@ -634,6 +645,8 @@ pub struct ControlsNotice(pub Option<String>);
 
 /// Settings files from before the Interact key had the map on Space, which is now Interact:
 /// moves the map to M (see `Keybindings::upgrade_old_bindings`) and tells the player once.
+/// Files older than the dodge key (task 36) whose Shift is taken get the dodge on the next free
+/// key (`Keybindings::upgrade_dodge_binding`), also told once.
 ///
 /// Runs whenever `Settings` change (a profile was loaded). Fixing them changes `Settings` again,
 /// so `persistence` saves the fixed file and the notice never shows twice.
@@ -641,15 +654,24 @@ pub fn upgrade_old_settings(mut settings: ResMut<Settings>, mut notice: ResMut<C
     // Only take the settings mutably when something must change: `bypass_change_detection`
     // reads without marking them changed (which would make `persistence` save for nothing).
     let mut keys = settings.bypass_change_detection().keys.clone();
-    let Some(map_key) = keys.upgrade_old_bindings() else {
+    let map_moved = keys.upgrade_old_bindings();
+    let dodge_moved = keys.upgrade_dodge_binding();
+    if map_moved.is_none() && dodge_moved.is_none() {
         return;
-    };
+    }
     settings.keys = keys;
-    notice.0 = Some(format!(
-        "The map moved to {}: {} now interacts",
-        key_name(map_key),
-        key_name(settings.keys.interact)
-    ));
+    let mut notes = Vec::new();
+    if let Some(map_key) = map_moved {
+        notes.push(format!(
+            "The map moved to {}: {} now interacts",
+            key_name(map_key),
+            key_name(settings.keys.interact)
+        ));
+    }
+    if let Some(dodge_key) = dodge_moved {
+        notes.push(format!("Dash / roll is on {}", key_name(dodge_key)));
+    }
+    notice.0 = Some(notes.join(". "));
 }
 
 /// Leaving a screen with a pending rebind cancels it.

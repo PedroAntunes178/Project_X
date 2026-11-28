@@ -68,6 +68,12 @@ pub const FIELD_BLIND_INSCRIBE_RISK: f32 = 0.1;
 /// Skill XP multiplier for crafting at field stations.
 pub const FIELD_STATION_XP_MULTIPLIER: f32 = 0.5;
 
+/// Dodging (Shift, task 36), shared by every race: how long a dodge makes you immune to hits
+/// (in the middle of the motion), and the usual wait before the next one. Each race's distance
+/// and duration are in `content/races.rs`.
+pub const DODGE_IMMUNE_SECS: f32 = 0.2;
+pub const DODGE_COOLDOWN_SECS: f32 = 1.2;
+
 /// How much layout hazards (chasms, obstacles) grow with depth: ×1 on floor 1, up to ×2.
 /// Used by `LayoutRules::at_depth`.
 pub fn layout_hazard_scale(depth: u32) -> f32 {

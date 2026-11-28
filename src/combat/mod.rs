@@ -89,12 +89,14 @@ pub struct CombatPlugin;
 impl Plugin for CombatPlugin {
     fn build(&self, app: &mut App) {
         api::register(app);
+        crate::player::api::register(app); // `DodgeStarted`, read below
         app.init_resource::<CombatRng>()
             .add_systems(OnEnter(AppState::InRun), seed_combat_rng)
             .add_systems(
                 FixedUpdate,
                 (
-                    // 1. Orders and timers.
+                    // 1. Orders and timers. A dodge cancels attacks and casts first.
+                    attack::cancel_on_dodge,
                     abilities::add_ability_cooldowns,
                     attack::track_orders,
                     attack::tick_cooldowns,

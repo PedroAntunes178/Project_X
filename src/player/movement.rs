@@ -30,6 +30,8 @@ use crate::core::status::{StatusDef, StatusEffects};
 use crate::inventory::api::Encumbered;
 use crate::npcs::api::Npc;
 
+use super::api::Dodging;
+
 /// Speed multiplier while standing in `Terrain::ShallowLiquid` (a ford).
 pub const SHALLOW_LIQUID_SPEED_MULTIPLIER: f32 = 0.5;
 
@@ -368,13 +370,14 @@ type WalkerQuery<'a> = (
     Has<Encumbered>,
 );
 
-/// Moves every walker along its path (at most `speed × dt` per tick).
+/// Moves every walker along its path (at most `speed × dt` per tick). Not while dodging: the
+/// dodge moves the entity then (`dodge::move_dodgers`), and the walk resumes afterwards.
 pub(super) fn follow_paths(
     mut commands: Commands,
     time: Res<Time>,
     grid: Option<Res<FloorGrid>>,
     status_defs: Res<Registry<StatusDef>>,
-    mut walkers: Query<(Entity, WalkerQuery)>,
+    mut walkers: Query<(Entity, WalkerQuery), Without<Dodging>>,
 ) {
     // In `FixedUpdate`, `Time` is the fixed clock: `dt` is always one gameplay tick.
     let dt = time.delta_secs();
@@ -483,7 +486,7 @@ pub(super) fn snap_strays(
             &mut Velocity,
             Option<&mut FloorPos>,
         ),
-        With<MoveSpeed>,
+        (With<MoveSpeed>, Without<Dodging>),
     >,
     mut teleported: MessageWriter<Teleported>,
 ) {

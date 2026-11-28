@@ -14,6 +14,13 @@ use crate::core::motion::MotionParams;
 use crate::core::registry::RegisterContent;
 use crate::core::rigs::{ClipSet, ClipSetDef, MotionProfile, RigTemplate};
 
+/// The clips every playable character has: KayKit's, plus `Dodge_Forward` for the dash and the
+/// roll (task 36; `kaykit_to_rig.py` copies it into the playable models only).
+const PLAYABLE_CLIPS: ClipSet = ClipSet {
+    dodge: Some("Dodge_Forward"),
+    ..ClipSet::KAYKIT
+};
+
 pub const WANDERER: CharacterId = CharacterId("wanderer");
 pub const AVIAN_SWORDSMAN: CharacterId = CharacterId("avian_swordsman");
 pub const TIEFLING_CHARACTER: CharacterId = CharacterId("tiefling");
@@ -28,7 +35,7 @@ pub fn register(app: &mut App) {
         "wanderer",
         "models/kaykit/wanderer.glb",
         Color::srgb(0.2, 0.45, 0.8),
-        ClipSet::KAYKIT,
+        PLAYABLE_CLIPS,
     );
     // KayKit's Avian Swordsman as it comes (tunic, hood, bracers: clothes, no armor). Quick
     // and light: its clips play a little faster.
@@ -39,7 +46,7 @@ pub fn register(app: &mut App) {
         Color::srgb(0.2, 0.5, 0.75),
         ClipSet {
             tempo: 1.1,
-            ..ClipSet::KAYKIT
+            ..PLAYABLE_CLIPS
         },
     );
     // KayKit's Tiefling as she comes (vest, shirt, belts: clothes, no armor).
@@ -48,7 +55,7 @@ pub fn register(app: &mut App) {
         "tiefling",
         "models/kaykit/tiefling.glb",
         Color::srgb(0.75, 0.25, 0.2),
-        ClipSet::KAYKIT,
+        PLAYABLE_CLIPS,
     );
     // KayKit's Orc Raider without his war pack (a backpack) and the metal on his bracers.
     // Heavy: his clips play a little slower.
@@ -59,7 +66,7 @@ pub fn register(app: &mut App) {
         Color::srgb(0.4, 0.6, 0.25),
         ClipSet {
             tempo: 0.9,
-            ..ClipSet::KAYKIT
+            ..PLAYABLE_CLIPS
         },
     );
 

@@ -21,6 +21,7 @@ use crate::core::registry::Registry;
 use crate::core::rigs::{MotionProfile, RigTemplate};
 use crate::core::status::{StatusBehavior, StatusDef, StatusEffects};
 use crate::enemies::api::BossPhaseChanged;
+use crate::player::api::DodgeStarted;
 
 /// How far (meters) a creature notices things to look at.
 const LOOK_RADIUS: f32 = 6.0;
@@ -139,9 +140,10 @@ pub(super) fn attach_rigs(
     }
 }
 
-/// Feeds gameplay facts to the animators: teleports, attacks, hits, boss phase changes.
+/// Feeds gameplay facts to the animators: teleports, attacks, hits, boss phase changes, dodges.
 pub(super) fn react_to_messages(
     mut teleports: MessageReader<Teleported>,
+    mut dodges: MessageReader<DodgeStarted>,
     mut attacks: MessageReader<AttackStarted>,
     mut damage: MessageReader<DamageDealt>,
     mut phases: MessageReader<BossPhaseChanged>,
@@ -151,6 +153,12 @@ pub(super) fn react_to_messages(
     for teleport in teleports.read() {
         if let Ok((mut animator, ..)) = animators.get_mut(teleport.entity) {
             animator.request_reset();
+        }
+    }
+    for dodge in dodges.read() {
+        if let Ok((mut animator, ..)) = animators.get_mut(dodge.entity) {
+            let d = dodge.dodge;
+            animator.start_dodge(d.kind, dodge.direction, d.duration_secs);
         }
     }
     for attack in attacks.read() {

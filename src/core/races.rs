@@ -23,12 +23,19 @@
 //! (a single primitive) is attached to `Body`. See `docs/design/rigs.md`.
 //!
 //! If an item has no appearance for a body type yet, it still works; it just isn't shown.
+//!
+//! ## Dodging (task 36)
+//! Every race can **dodge** (Shift): the avian dashes, the others roll. How is content data,
+//! a [`DodgeDef`] per race (the numbers are a [`DodgeMove`]); a race without one rolls like a
+//! human ([`DodgeMove::DEFAULT`]). `DodgeMove` names no race, so a monster could dodge later
+//! with the same numbers and the same movement code (`player::api::Dodger`).
 
 use super::ids::{BodyId, CharacterId, ItemId, ModelId, RaceId};
 use super::monsters::CharacterDef;
 use super::registry::{Definition, Registry};
 use super::rigs::RigTemplate;
 use super::stats::Stat;
+use bevy::prelude::Reflect;
 
 #[derive(Debug, Clone)]
 pub struct RaceDef {
@@ -46,7 +53,7 @@ pub struct RaceDef {
     /// (`(Stat::Agility, 1.15)` = 15% more Agility XP). Stats not listed gain XP normally.
     /// `progression::api::talent_multiplier` applies it.
     pub talent: &'static [(Stat, f32)],
-    // Task 36 adds how this race dodges (avian dash, orc heavy roll, human/tiefling roll).
+    // How the race dodges is its `DodgeDef` (below), a registry of its own like the looks.
 }
 
 impl Definition for RaceDef {
@@ -83,6 +90,112 @@ pub fn starting_stats(
 ) -> Option<[u32; 5]> {
     let race = characters.get(character)?.race;
     races.get(race).map(|r| r.starting_stats)
+}
+
+/// What a dodge looks like: the same gameplay (a quick move with a moment of immunity), shown
+/// differently by the animation module.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Reflect)]
+pub enum DodgeKind {
+    /// A quick, low glide (the avian).
+    Dash,
+    /// A roll: the body tucks and turns over once.
+    Roll,
+}
+
+/// The numbers of a dodge. Distances in meters, times in seconds.
+///
+/// The character moves `distance` along the floor in `duration_secs` (it stops early at an
+/// obstacle, and the dodge still lasts its whole duration), and can't be hit for
+/// `immune_secs` in the *middle* of it: dodging too early or too late doesn't help, so timing
+/// matters. The next dodge is possible `cooldown_secs` after this one started.
+#[derive(Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct DodgeMove {
+    pub kind: DodgeKind,
+    pub distance: f32,
+    pub duration_secs: f32,
+    pub cooldown_secs: f32,
+    pub immune_secs: f32,
+}
+
+impl DodgeMove {
+    /// The roll of a race without a [`DodgeDef`] (the human's numbers).
+    pub const DEFAULT: Self = Self {
+        kind: DodgeKind::Roll,
+        distance: 3.0,
+        duration_secs: 0.45,
+        cooldown_secs: super::difficulty::DODGE_COOLDOWN_SECS,
+        immune_secs: super::difficulty::DODGE_IMMUNE_SECS,
+    };
+
+    /// Ground speed (m/s) while dodging.
+    pub fn speed(&self) -> f32 {
+        if self.duration_secs > 0.0 {
+            self.distance / self.duration_secs
+        } else {
+            0.0
+        }
+    }
+
+    /// When (seconds since the dodge started) the immunity begins and ends: `immune_secs`
+    /// centred on the middle of the motion.
+    pub fn immune_window(&self) -> (f32, f32) {
+        let immune = self.immune_secs.clamp(0.0, self.duration_secs.max(0.0));
+        let start = (self.duration_secs - immune) / 2.0;
+        (start, start + immune)
+    }
+
+    /// Can't be hit `elapsed` seconds into the dodge?
+    pub fn is_immune_at(&self, elapsed: f32) -> bool {
+        let (start, end) = self.immune_window();
+        elapsed >= start && elapsed < end
+    }
+
+    /// Content validation: positive, finite numbers; the immunity fits in the motion.
+    pub fn validate(&self) -> Result<(), String> {
+        let numbers = [
+            ("distance", self.distance),
+            ("duration_secs", self.duration_secs),
+            ("cooldown_secs", self.cooldown_secs),
+            ("immune_secs", self.immune_secs),
+        ];
+        for (name, value) in numbers {
+            if !value.is_finite() || value <= 0.0 || value > 20.0 {
+                return Err(format!("dodge {name} must be between 0 and 20: {value}"));
+            }
+        }
+        if self.immune_secs > self.duration_secs {
+            return Err("a dodge can't be immune for longer than it lasts".into());
+        }
+        Ok(())
+    }
+}
+
+impl Default for DodgeMove {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// How one race dodges.
+#[derive(Debug, Clone)]
+pub struct DodgeDef {
+    pub race: RaceId,
+    pub dodge: DodgeMove,
+}
+
+impl Definition for DodgeDef {
+    type Id = RaceId;
+    fn id(&self) -> RaceId {
+        self.race
+    }
+}
+
+/// How `race` dodges: its [`DodgeDef`], or [`DodgeMove::DEFAULT`] if it has none (or the
+/// registry is missing, as in small test apps).
+pub fn dodge_of(dodges: Option<&Registry<DodgeDef>>, race: RaceId) -> DodgeMove {
+    dodges
+        .and_then(|d| d.get(race))
+        .map_or(DodgeMove::DEFAULT, |d| d.dodge)
 }
 
 /// How a wearable item (armor, backpack) looks on one body type.
@@ -147,6 +260,51 @@ mod tests {
         // Another body has no look yet; an unknown race has none either.
         assert_eq!(look("giant"), None);
         assert_eq!(look("ratfolk"), None);
+    }
+
+    #[test]
+    fn the_immunity_is_in_the_middle_of_the_dodge() {
+        let roll = DodgeMove {
+            duration_secs: 0.6,
+            immune_secs: 0.2,
+            ..DodgeMove::DEFAULT
+        };
+        let (start, end) = roll.immune_window();
+        assert!((start - 0.2).abs() < 1e-6 && (end - 0.4).abs() < 1e-6);
+        assert!(!roll.is_immune_at(0.0));
+        assert!(!roll.is_immune_at(0.19));
+        assert!(roll.is_immune_at(0.21));
+        assert!(roll.is_immune_at(0.39));
+        assert!(!roll.is_immune_at(0.41));
+        assert!(!roll.is_immune_at(f32::NAN));
+        assert!((roll.speed() - 5.0).abs() < 1e-5);
+        assert_eq!(DodgeMove::DEFAULT.validate(), Ok(()));
+        let too_long = DodgeMove {
+            immune_secs: 1.0,
+            ..roll
+        };
+        assert!(too_long.validate().is_err());
+        let broken = DodgeMove {
+            distance: f32::NAN,
+            ..roll
+        };
+        assert!(broken.validate().is_err());
+    }
+
+    #[test]
+    fn races_without_a_dodge_roll_like_a_human() {
+        let mut dodges = Registry::default();
+        let dash = DodgeMove {
+            kind: DodgeKind::Dash,
+            ..DodgeMove::DEFAULT
+        };
+        dodges.register(DodgeDef {
+            race: RaceId("avian"),
+            dodge: dash,
+        });
+        assert_eq!(dodge_of(Some(&dodges), RaceId("avian")), dash);
+        assert_eq!(dodge_of(Some(&dodges), RaceId("orc")), DodgeMove::DEFAULT);
+        assert_eq!(dodge_of(None, RaceId("avian")), DodgeMove::DEFAULT);
     }
 
     #[test]

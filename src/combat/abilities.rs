@@ -32,6 +32,7 @@ use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::stats::{Stat, Stats, requirements_met_for};
 use crate::core::status::{StatusDef, StatusEffects};
+use crate::player::api::Dodging;
 use crate::progression;
 
 /// Seconds between pressing an ability key and the spell taking effect.
@@ -220,7 +221,8 @@ pub(super) fn start_casts(
             Has<Casting>,
             Has<Player>,
         ),
-        Without<Dead>,
+        // No casting in the middle of a dodge (task 36).
+        (Without<Dead>, Without<Dodging>),
     >,
     mut started: MessageWriter<AttackStarted>,
     mut stat_xp: MessageWriter<StatXpGained>,

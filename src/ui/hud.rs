@@ -1,6 +1,6 @@
 //! The in-run HUD: floor and run time (top left), one panel per player at the bottom (health,
-//! gold, statuses, channel bar, Q/W/E/D abilities, quick slots 1-4) and a boss bar (top
-//! center). The top right corner belongs to the map module's mini-map.
+//! gold, statuses, channel bar, Q/W/E/D abilities, the dash or roll on Shift, quick slots 1-4)
+//! and a boss bar (top center). The top right corner belongs to the map module's mini-map.
 //!
 //! ## Spawn once, update every frame
 //! Unlike the menus, the HUD changes every frame (cooldowns, timers), so it is built once and
@@ -28,12 +28,14 @@ use crate::core::stats::Stats;
 use crate::core::status::{StatusDef, StatusEffects};
 use crate::effects::api::Channeling;
 use crate::enemies::api::BossPhase;
+use crate::inventory::api::Encumbered;
+use crate::player::api::{DodgeCooldown, DodgeKind, DodgeRefusal, DodgeRefused, Dodger};
 
 use super::names::{
     floor_label, format_time, item_display_color, item_display_name, key_name, status_label,
 };
 use super::gamepad::pad_hints;
-use super::settings::{KeyAction, prompt};
+use super::settings::{ControlsNotice, KeyAction, prompt};
 use super::theme;
 
 /// Everything of the HUD that hides while the pause menu is open.
@@ -91,6 +93,15 @@ pub struct HudAbilitySlot {
     name: Entity,
     overlay: Entity,
     timer: Entity,
+}
+
+/// The dodge slot (Shift): "Roll" or "Dash", shaded while it cools down, greyed out while
+/// the player carries too much to dodge.
+#[derive(Component, Debug)]
+pub struct HudDodgeSlot {
+    pub player: Entity,
+    name: Entity,
+    overlay: Entity,
 }
 
 #[derive(Component, Debug)]
@@ -387,12 +398,14 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
         (AbilitySlot::Armor(1), KeyAction::ArmorSpell2),
     ]
     .map(|(slot, key)| spawn_ability_slot(commands, player, slot, key, settings));
+    let dodge = spawn_dodge_slot(commands, player, settings);
     let quick = std::array::from_fn::<_, QUICK_SLOT_COUNT, _>(|index| {
         spawn_quick_slot(commands, player, index, settings)
     });
     let slots_row = commands
         .spawn(theme::row(6.0))
         .add_children(&abilities)
+        .add_child(dodge)
         .id();
     let spacer = commands
         .spawn(Node {
@@ -495,7 +508,24 @@ fn spawn_ability_slot(
 ) -> Entity {
     let (square, name, timer) = spawn_slot_square(commands, key, settings);
     // The cooldown shade: covers the slot from the bottom, shrinking as it cools down.
-    let overlay = commands
+    let overlay = spawn_cooldown_shade(commands);
+    commands
+        .entity(square)
+        .insert(HudAbilitySlot {
+            player,
+            slot,
+            name,
+            overlay,
+            timer,
+        })
+        // Insert the shade first so it is drawn below the texts.
+        .insert_children(0, &[overlay]);
+    square
+}
+
+/// A cooldown shade like the abilities' (see [`spawn_ability_slot`]).
+fn spawn_cooldown_shade(commands: &mut Commands) -> Entity {
+    commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -507,17 +537,19 @@ fn spawn_ability_slot(
             },
             BackgroundColor(Color::srgba(0.02, 0.02, 0.06, 0.8)),
         ))
-        .id();
+        .id()
+}
+
+fn spawn_dodge_slot(commands: &mut Commands, player: Entity, settings: &Settings) -> Entity {
+    let (square, name, _corner) = spawn_slot_square(commands, KeyAction::Dodge, settings);
+    let overlay = spawn_cooldown_shade(commands);
     commands
         .entity(square)
-        .insert(HudAbilitySlot {
+        .insert(HudDodgeSlot {
             player,
-            slot,
             name,
             overlay,
-            timer,
         })
-        // Insert the shade first so it is drawn below the texts.
         .insert_children(0, &[overlay]);
     square
 }
@@ -876,6 +908,60 @@ pub fn update_ability_slots(
             if node.height != height {
                 node.height = height;
             }
+        }
+    }
+}
+
+/// The dodge slot: its name (from the race's dodge), the cooldown shade, greyed out while
+/// encumbered (no dodging then).
+#[allow(clippy::type_complexity)]
+pub fn update_dodge_slots(
+    players: Query<(Option<&Dodger>, Option<&DodgeCooldown>, Has<Encumbered>), With<Player>>,
+    mut slots: Query<(&HudDodgeSlot, &mut BackgroundColor, &mut BorderColor)>,
+    mut nodes: Query<&mut Node>,
+    mut texts: Query<(&mut Text, &mut TextColor)>,
+) {
+    for (slot, mut background, mut border) in &mut slots {
+        let (dodger, cooldown, encumbered) = players.get(slot.player).unwrap_or((None, None, false));
+        let name = match dodger.map(|d| d.0.kind) {
+            Some(DodgeKind::Dash) => "Dash",
+            Some(DodgeKind::Roll) => "Roll",
+            None => "",
+        };
+        let shade = cooldown.map_or(0.0, DodgeCooldown::fraction);
+        let (name_color, fill, edge) = if encumbered || dodger.is_none() {
+            (theme::TEXT_DISABLED, theme::BUTTON_DISABLED, theme::BORDER)
+        } else if shade > 0.0 {
+            (theme::TEXT, theme::BUTTON, theme::BORDER)
+        } else {
+            (theme::TEXT, theme::BUTTON, theme::BORDER_ACTIVE)
+        };
+        background.set_if_neq(BackgroundColor(fill));
+        border.set_if_neq(BorderColor::all(edge));
+        if let Ok((mut text, mut color)) = texts.get_mut(slot.name) {
+            set_text(&mut text, name);
+            color.set_if_neq(TextColor(name_color));
+        }
+        if let Ok(mut node) = nodes.get_mut(slot.overlay) {
+            let height = percent(shade * 100.0);
+            if node.height != height {
+                node.height = height;
+            }
+        }
+    }
+}
+
+/// A player who tries to dodge while carrying too much gets a toast (through the controls
+/// notice, the one-line toast the settings use). The cooldown refusal stays silent: pressing
+/// Shift again a moment too early is normal.
+pub fn tell_dodge_refusals(
+    mut refusals: MessageReader<DodgeRefused>,
+    players: Query<(), With<Player>>,
+    mut notice: ResMut<ControlsNotice>,
+) {
+    for refusal in refusals.read() {
+        if refusal.reason == DodgeRefusal::Encumbered && players.contains(refusal.entity) {
+            notice.0 = Some("Too heavy to dodge: drop something first".into());
         }
     }
 }

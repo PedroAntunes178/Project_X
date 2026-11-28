@@ -19,7 +19,7 @@ use std::f32::consts::{PI, TAU};
 use bevy::math::Affine3A;
 use bevy::prelude::*;
 
-use super::actions::{Attack, Hit, Shake};
+use super::actions::{Attack, Dodge, Hit, Shake};
 use super::legs::{Gait, GaitInput, solve_leg};
 use super::rig::Rig;
 use super::safety::{
@@ -27,6 +27,7 @@ use super::safety::{
     max_tilt, tilt_rotation,
 };
 use crate::core::motion::{MotionParams, SecondOrder, nearest_angle, sanitize_dt};
+use crate::core::races::DodgeKind;
 use crate::core::rigs::{MotionProfile, RigTemplate};
 
 /// A jump farther than this between frames (meters) is a teleport: snap instead of animating.
@@ -242,6 +243,7 @@ pub struct Animator {
     attack: Option<Attack>,
     hit: Option<Hit>,
     shake: Option<Shake>,
+    dodge: Option<Dodge>,
     /// Direction the last hit came from (dead creatures fall away from it).
     last_hit_away: Vec3,
     /// This frame's ground velocity and what the creature looks at (world), for the clip layer
@@ -284,6 +286,7 @@ impl Animator {
             attack: None,
             hit: None,
             shake: None,
+            dodge: None,
             last_hit_away: Vec3::NEG_Z,
             last_velocity: Vec3::ZERO,
             last_look: None,
@@ -372,6 +375,16 @@ impl Animator {
         self.shake = Some(Shake::default());
     }
 
+    /// A dodge started (task 36): lean into it and crouch; a roll also turns over once.
+    pub fn start_dodge(&mut self, kind: DodgeKind, direction: Vec3, duration_secs: f32) {
+        self.dodge = Some(Dodge::new(kind, direction, duration_secs));
+    }
+
+    /// In the middle of a dodge (no footsteps then).
+    pub fn is_dodging(&self) -> bool {
+        self.dodge.is_some()
+    }
+
     fn style(&self) -> Style {
         match (&self.rig, self.template) {
             (_, RigTemplate::Skinned) => Style::Skinned,
@@ -432,6 +445,19 @@ impl Animator {
         {
             self.shake = None;
         }
+        if let Some(dodge) = &mut self.dodge
+            && !dodge.update(dt)
+        {
+            self.dodge = None;
+        }
+        // A dodge leans the body into its direction and crouches it (a dash low and far
+        // forward, a roll tucked).
+        let dodge = self.dodge;
+        let (dodge_lean, dodge_crouch) = match dodge {
+            Some(d) if d.kind == DodgeKind::Dash => (0.5 * d.envelope(), 0.12 * d.envelope()),
+            Some(d) => (0.2 * d.envelope(), 0.08 * d.envelope()),
+            None => (0.0, 0.0),
+        };
         let attack = self.attack.as_ref();
         let windup = attack.map_or(0.0, Attack::windup_amount);
         let strike = attack.map_or(0.0, Attack::strike_amount);
@@ -531,6 +557,9 @@ impl Animator {
         if let Some(hit) = &self.hit {
             lean += flat(hit.push()) * 2.0;
         }
+        if let Some(d) = dodge {
+            lean += flat(d.direction) * dodge_lean;
+        }
         if style != Style::Skinned {
             // (Skinned bodies fall over in their death clip.)
             lean += flat(self.last_hit_away) * collapse * max_tilt() * 0.6;
@@ -578,19 +607,32 @@ impl Animator {
         } else {
             rig_height * 0.2
         };
-        let world_position = base + Vec3::Y * (height + bob - collapse * sink) + jolt + lunge;
+        let world_position = base
+            + Vec3::Y * (height + bob - collapse * sink - dodge_crouch * rig_height)
+            + jolt
+            + lunge;
         let to_entity = entity_rotation.inverse();
-        let offset = finite_transform(Transform {
+        let mut offset = finite_transform(Transform {
             translation: clamp_offset(to_entity * (world_position - entity_position)),
             rotation: clamp_tilt(to_entity * tilt_rotation(lean) * heading, max_tilt()),
             scale,
         });
+        // The roll's somersault: a full turn around the body's middle, on top of everything
+        // (the only rotation allowed past the tilt limit, and only for a moment).
+        if let Some(d) = dodge {
+            offset = roll_over(offset, to_entity * d.direction, rig_height, d.roll_angle());
+        }
         self.last_offset = offset;
         let rest = self.visual.map_or(Transform::IDENTITY, |v| v.rest);
         let mut pose = Pose {
             visual: finite_transform(offset.mul_transform(rest)),
             parts: Vec::new(),
-            planted: gait.planted,
+            // No footsteps in the middle of a dodge.
+            planted: if dodge.is_some() {
+                Vec::new()
+            } else {
+                gait.planted
+            },
         };
 
         // --- Parts (a skinned model's bones are posed by its clips instead).
@@ -786,6 +828,7 @@ impl Animator {
         self.gait.feet.clear(); // re-planted under the body on the next update
         self.hit = None;
         self.shake = None;
+        self.dodge = None;
         self.needs_reset = false;
     }
 
@@ -796,6 +839,28 @@ impl Animator {
 }
 
 /// The heading (rotation around Y) of a rotation, in radians: 0 faces +Z.
+/// Turns a visual offset (local to the entity) by `angle` radians forward along `direction`
+/// (local, horizontal), around a point in the middle of a body `height` tall: a somersault.
+/// Unchanged when anything isn't finite or there is nothing to turn.
+pub fn roll_over(offset: Transform, direction: Vec3, height: f32, angle: f32) -> Transform {
+    let flat = Vec3::new(direction.x, 0.0, direction.z);
+    let (Some(forward), true) = (flat.try_normalize(), angle.is_finite() && height.is_finite())
+    else {
+        return offset;
+    };
+    if angle.abs() < 1e-4 {
+        return offset;
+    }
+    // Turning around (up × forward) tips the head forward and the feet backward.
+    let turn = Quat::from_axis_angle(Vec3::Y.cross(forward), angle);
+    let pivot = offset.translation + Vec3::Y * (height.clamp(0.2, 3.0) * 0.4);
+    finite_transform(Transform {
+        translation: pivot + turn * (offset.translation - pivot),
+        rotation: (turn * offset.rotation).normalize(),
+        scale: offset.scale,
+    })
+}
+
 pub fn yaw_of(rotation: Quat) -> f32 {
     let facing = finite_rotation(rotation) * Vec3::Z;
     if Vec2::new(facing.x, facing.z).length_squared() < 1e-8 {

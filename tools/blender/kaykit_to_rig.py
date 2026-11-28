@@ -104,7 +104,15 @@ ANIMATIONS = "assets/models/kaykit/animations"
 # `core::rigs::ClipSet::KAYKIT` names. Recipes add what their character needs on top.
 CLIP_FILES = [
     f"{ANIMATIONS}/Rig_Medium_{name}.glb"
-    for name in ("General", "MovementBasic", "CombatMelee", "Simulation", "Tools", "Special")
+    for name in (
+        "General",
+        "MovementBasic",
+        "MovementAdvanced",
+        "CombatMelee",
+        "Simulation",
+        "Tools",
+        "Special",
+    )
 ]
 KAYKIT_CLIPS = [
     "Idle_A",
@@ -120,6 +128,9 @@ KAYKIT_CLIPS = [
     "Throw",
     "Interact",
 ]
+# Playable characters also dodge (task 36): `Dodge_Forward`, a quick lunge, is the base of
+# the dash and of the roll (the game adds the roll's somersault on top).
+PLAYABLE_CLIPS = KAYKIT_CLIPS + ["Dodge_Forward"]
 
 RECIPES = {
     # The Wanderer: KayKit's Barbarian without anything that reads as armor. The bear hat goes;
@@ -129,6 +140,7 @@ RECIPES = {
     "wanderer": {
         "input": f"{SOURCE}/Barbarian.glb",
         "output": f"{OUT}/wanderer.glb",
+        "clip_names": PLAYABLE_CLIPS,
         "remove_mesh": ["BearHat"],
         "remove": [
             "Body:cell=7,0",  # fur mantle
@@ -179,11 +191,13 @@ RECIPES = {
     "avian_swordsman": {
         "input": f"{SOURCE}/AvianSwordsman.glb",
         "output": f"{OUT}/avian_swordsman.glb",
+        "clip_names": PLAYABLE_CLIPS,
     },
     # The Tiefling as she comes: vest, shirt, belts and wraps are clothes; horns and tail body.
     "tiefling": {
         "input": f"{SOURCE}/Tiefling.glb",
         "output": f"{OUT}/tiefling.glb",
+        "clip_names": PLAYABLE_CLIPS,
     },
     # The Orc Raider: the war pack (drum, horns, a backpack) goes, and the metal on his arms
     # (bracer studs, the band on his left arm: the grey swatches) becomes leather; removing it
@@ -192,6 +206,7 @@ RECIPES = {
     "orc_raider": {
         "input": f"{SOURCE}/OrcRaider.glb",
         "output": f"{OUT}/orc_raider.glb",
+        "clip_names": PLAYABLE_CLIPS,
         "texture": f"{SOURCE}/orc_texture_A.png",
         "remove_mesh": ["Orc_Warpack"],
         "reswatch": [

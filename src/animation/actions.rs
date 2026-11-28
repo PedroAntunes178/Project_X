@@ -1,4 +1,5 @@
-//! Actions: attack swings, hit jolts and boss shakes, as small timelines driving springs.
+//! Actions: attack swings, hit jolts, boss shakes and dodges, as small timelines driving
+//! springs.
 //!
 //! ## The attack swing
 //! An attack is one number, the swing `progress`: 0 = neutral, below 0 = wound up (arm pulled
@@ -15,6 +16,7 @@ use std::sync::OnceLock;
 use bevy::prelude::*;
 
 use crate::core::motion::{MotionParams, SecondOrder};
+use crate::core::races::DodgeKind;
 
 /// Damping and initial response of the attack swing (see the module docs).
 const SWING_ZETA: f32 = 0.45;
@@ -253,5 +255,64 @@ mod tests {
             }
         }
         assert!(!alive, "the attack should finish");
+    }
+}
+
+/// A dodge (task 36), shown from the gameplay `DodgeStarted`: the body leans into it and
+/// crouches, and a roll turns the whole body over once around its middle (a somersault).
+/// For skinned characters the `Dodge_Forward` clip plays underneath (`clips.rs`).
+#[derive(Debug, Clone, Copy)]
+pub struct Dodge {
+    pub kind: DodgeKind,
+    /// Horizontal, unit length.
+    pub direction: Vec3,
+    duration: f32,
+    elapsed: f32,
+}
+
+impl Dodge {
+    pub fn new(kind: DodgeKind, direction: Vec3, duration_secs: f32) -> Self {
+        let flat = Vec3::new(direction.x, 0.0, direction.z);
+        Self {
+            kind,
+            direction: flat.try_normalize().unwrap_or(Vec3::Z),
+            duration: if duration_secs.is_finite() {
+                duration_secs.clamp(0.05, 3.0)
+            } else {
+                0.4
+            },
+            elapsed: 0.0,
+        }
+    }
+
+    /// Advances the dodge. Returns `false` once it's over.
+    pub fn update(&mut self, dt: f32) -> bool {
+        if dt.is_finite() && dt > 0.0 {
+            self.elapsed += dt;
+        }
+        self.elapsed < self.duration
+    }
+
+    /// 0 at the start, 1 at the end.
+    pub fn progress(&self) -> f32 {
+        (self.elapsed / self.duration).clamp(0.0, 1.0)
+    }
+
+    /// How strongly the body leans and crouches: rises and falls smoothly over the dodge.
+    pub fn envelope(&self) -> f32 {
+        (self.progress() * std::f32::consts::PI).sin().max(0.0)
+    }
+
+    /// The roll's turn so far (radians, 0 → one full turn), eased in and out so the body
+    /// tucks in, turns fast through the middle and comes up slowly. Zero for a dash.
+    pub fn roll_angle(&self) -> f32 {
+        match self.kind {
+            DodgeKind::Roll => {
+                let t = self.progress();
+                // Smoothstep: 3t² − 2t³.
+                TAU * t * t * (3.0 - 2.0 * t)
+            }
+            DodgeKind::Dash => 0.0,
+        }
     }
 }

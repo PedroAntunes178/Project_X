@@ -639,3 +639,73 @@ fn monsters_hit_players_and_the_last_player_death_ends_the_run() {
     assert_eq!(app.world().resource::<Log>().died.len(), 1);
     assert!(damage_to(&app, monster).is_empty());
 }
+
+/// Task 36: a dodging player can't be hit during the immunity window in the middle of the
+/// dodge, but can be before and after it; damage over time still ticks.
+#[test]
+fn dodging_is_immune_only_in_the_middle_of_the_motion() {
+    use crate::player::api::{DodgeMove, Dodging};
+    let mut app = test_app();
+    let player = spawn_player(&mut app, SWORD_ITEM, None, Vec3::ZERO);
+    let roll = DodgeMove::DEFAULT; // 0.45 s, immune from 0.125 to 0.325 s
+    let hit = |app: &mut App, elapsed: f32, kind: DamageKind| {
+        app.world_mut().entity_mut(player).insert(Dodging {
+            dodge: roll,
+            direction: Vec3::X,
+            elapsed,
+        });
+        app.world_mut().resource_mut::<Log>().dealt.clear();
+        app.world_mut().write_message(DamageRequested {
+            source: None,
+            target: player,
+            amount: 5.0,
+            kind,
+            trains: None,
+        });
+        app.update();
+        !damage_to(app, player).is_empty()
+    };
+    assert!(hit(&mut app, 0.0, DamageKind::Attack), "too early");
+    assert!(!hit(&mut app, 0.2, DamageKind::Attack), "in the window");
+    assert!(!hit(&mut app, 0.2, DamageKind::Thrown), "in the window");
+    assert!(hit(&mut app, 0.2, DamageKind::Status), "poison still ticks");
+    assert!(hit(&mut app, 0.4, DamageKind::Attack), "too late");
+}
+
+/// Task 36: a dodge cancels the attack order and its windup, and nothing new starts during it.
+#[test]
+fn a_dodge_cancels_attacks_and_blocks_new_ones() {
+    use crate::player::api::{DodgeMove, DodgeStarted, Dodging};
+    let mut app = test_app();
+    let player = spawn_player(&mut app, SWORD_ITEM, None, Vec3::ZERO);
+    let monster = spawn_target(&mut app, Faction::Hostile, 1000.0, Vec3::new(1.0, 0.0, 0.0));
+    attack(&mut app, player, AttackTarget::Entity(monster));
+    run_secs(&mut app, 0.05);
+    assert!(app.world().get::<attack::AttackOrder>(player).is_some());
+
+    let dodging = Dodging {
+        dodge: DodgeMove::DEFAULT,
+        direction: Vec3::NEG_X,
+        elapsed: 0.0,
+    };
+    app.world_mut().entity_mut(player).insert(dodging);
+    app.world_mut().write_message(DodgeStarted {
+        entity: player,
+        dodge: dodging.dodge,
+        direction: dodging.direction,
+    });
+    app.update();
+    let world = app.world();
+    assert!(world.get::<attack::AttackOrder>(player).is_none());
+    assert!(world.get::<attack::Windup>(player).is_none());
+
+    // A new attack order waits: no swing while `Dodging` is on.
+    attack(&mut app, player, AttackTarget::Entity(monster));
+    app.world_mut().resource_mut::<Log>().started.clear();
+    run_secs(&mut app, 0.5);
+    assert!(app.world().resource::<Log>().started.is_empty());
+    // Once the dodge is over, it attacks.
+    app.world_mut().entity_mut(player).remove::<Dodging>();
+    run_secs(&mut app, 1.0);
+    assert!(!app.world().resource::<Log>().started.is_empty());
+}
