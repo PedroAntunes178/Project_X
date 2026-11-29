@@ -11,6 +11,8 @@
 //!   `EntityDied`), with `difficulty::xp_scale` and per-enemy diminishing returns
 //!   ([`xp::XpFatigue`]). Other skills and stats are trained by whoever does the action
 //!   (crafting, foraging, runes, combat, player movement) by sending the XP messages.
+//! - **Past Knowledge Orbs** (`RecallPastLifeRequested`) give back part of the past life's XP,
+//!   see `past_life.rs` and `docs/design/past-life.md`.
 //!
 //! ## Formulas for other modules
 //! The pure functions in [`skill_bonuses`] and [`stat_bonuses`] say what levels and stats *do*
@@ -22,6 +24,7 @@
 //! `PauseState::Running`, in the [`ProgressionSystems`] set.
 
 pub mod api;
+mod past_life;
 pub mod skill_bonuses;
 pub mod stat_bonuses;
 mod systems;
@@ -52,6 +55,7 @@ impl Plugin for ProgressionPlugin {
                 FixedUpdate,
                 (
                     systems::xp_from_combat,
+                    past_life::recall_past_life,
                     systems::apply_skill_xp,
                     systems::apply_stat_xp,
                     systems::update_character_level,

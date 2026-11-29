@@ -15,6 +15,7 @@ impl SaveFile for PastLife {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::difficulty::PAST_LIFE_POOL_FRACTION;
     use crate::core::ids::{CharacterId, SkillId};
     use crate::core::skills::SkillProgress;
     use crate::core::skills::{Skills, xp_to_next_level};
@@ -50,14 +51,38 @@ mod tests {
     #[test]
     fn built_from_character() {
         let life = sample();
+        // The pool holds 90% of what was earned.
         let foraging = xp_to_next_level(1) + xp_to_next_level(2) + 10.0;
-        assert_eq!(life.skill_xp[&SkillId("foraging")], foraging);
+        assert_eq!(
+            life.skill_xp[&SkillId("foraging")],
+            foraging * PAST_LIFE_POOL_FRACTION
+        );
         assert!(!life.skill_xp.contains_key(&SkillId("sword")));
         assert_eq!(life.remaining, life.skill_xp);
         assert_eq!(life.stat_xp.len(), 2); // Strength (trained) and Magic (leftover XP)
-        assert_eq!(life.stat_xp[&Stat::Magic], 2.5);
+        assert_eq!(life.stat_xp[&Stat::Magic], 2.5 * PAST_LIFE_POOL_FRACTION);
         assert_eq!(life.stat_remaining, life.stat_xp);
         assert!(!life.is_exhausted());
+    }
+
+    /// Co-op: every player's life goes into one joint pool.
+    #[test]
+    fn merged_lives_add_up() {
+        let one = sample();
+        let mut other = sample();
+        other.depth_reached = 9;
+        other.remaining.insert(SkillId("foraging"), 1.0);
+        other.stat_xp.insert(Stat::Agility, 4.0);
+        other.stat_remaining.insert(Stat::Agility, 4.0);
+
+        let mut joint = one.clone();
+        joint.merge(&other);
+        assert_eq!(joint.depth_reached, 9);
+        let foraging = SkillId("foraging");
+        assert_eq!(joint.skill_xp[&foraging], 2.0 * one.skill_xp[&foraging]);
+        assert_eq!(joint.remaining[&foraging], one.remaining[&foraging] + 1.0);
+        assert_eq!(joint.stat_xp[&Stat::Agility], 4.0);
+        assert_eq!(joint.stat_xp[&Stat::Magic], 2.0 * one.stat_xp[&Stat::Magic]);
     }
 
     #[test]

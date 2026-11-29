@@ -23,6 +23,7 @@ use crate::core::difficulty::xp_scale;
 use crate::core::ids::ItemId;
 use crate::core::items::{Inventory, ItemDef, ItemKind};
 use crate::core::messages::{DamageDealt, DamageKind, ItemConsumed, StatXpGained};
+use crate::core::profiles::Profiles;
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::states::AppState;
@@ -99,6 +100,13 @@ type Users<'w, 's> = Query<
     ),
 >;
 
+/// True if the active profile has a past life with XP left for a Past Knowledge Orb.
+fn has_past_life_to_recall(profiles: Option<&Profiles>) -> bool {
+    profiles
+        .and_then(Profiles::active_past_life)
+        .is_some_and(|life| !life.is_exhausted())
+}
+
 /// `UseItemIntent`: drink a potion, eat food, use a special item, or start a tool's channel.
 #[allow(clippy::too_many_arguments)] // A Bevy system: each argument is one thing it needs.
 pub(super) fn use_items(
@@ -110,6 +118,7 @@ pub(super) fn use_items(
     mut applier: EffectApplier,
     mut consumed: MessageWriter<ItemConsumed>,
     mut refused: MessageWriter<ItemUseRefused>,
+    profiles: Option<Res<Profiles>>,
 ) {
     let mut reserved = Reserved::default();
     // Channels started this tick: `Channeling` is inserted by a command, so `users` can't see it
@@ -159,6 +168,14 @@ pub(super) fn use_items(
                 continue;
             }
         };
+        // A Past Knowledge Orb is kept when the past life has nothing (left) to give back.
+        // In co-op this is the party's joint pool, whoever uses the orb.
+        if effects.contains(&Effect::RecallPastLife)
+            && !has_past_life_to_recall(profiles.as_deref())
+        {
+            refuse(&mut refused, user, item, UseRefusal::NothingToRecall);
+            continue;
+        }
         if !reserved.take(inventory, user, item) {
             refuse(&mut refused, user, item, UseRefusal::NotCarried);
             continue;

@@ -21,7 +21,7 @@ use crate::core::states::{AppState, RunState};
 use crate::effects::api::{ChannelInterrupted, ItemUseRefused, PotionIdentified};
 use crate::inventory::api::{PickupRefusal, PickupRefused};
 use crate::player::api::InteractionOutOfReach;
-use crate::progression::api::SkillLeveledUp;
+use crate::progression::api::{PastLifeRecalled, Recalled, SkillLeveledUp};
 use crate::runes::api::{ReadMishap, RuneRead, RunesRefused};
 
 use super::names::{item_display_name, refusal_text, skill_name};
@@ -44,6 +44,16 @@ pub struct ToastColumn;
 pub struct Toast {
     born: f64,
     color: Color,
+}
+
+/// "You remember your past life… +45 Foraging XP" (rounded, at least 1).
+pub fn past_life_text(recall: &PastLifeRecalled, skills: &Registry<SkillDef>) -> String {
+    let what = match recall.what {
+        Recalled::Skill(skill) => skill_name(skill, skills),
+        Recalled::Stat(stat) => stat.name().to_string(),
+    };
+    let amount = recall.amount.round().max(1.0);
+    format!("You remember your past life… +{amount} {what} XP")
 }
 
 /// The column, bottom right (the mini-map is top right).
@@ -74,6 +84,7 @@ type MoreReaders<'w, 's> = (
     MessageReader<'w, 's, RunesRefused>,
     MessageReader<'w, 's, PickupRefused>,
     MessageReader<'w, 's, InteractionOutOfReach>,
+    MessageReader<'w, 's, PastLifeRecalled>,
 );
 
 /// Turns gameplay messages into toasts. Only messages about players count.
@@ -87,7 +98,14 @@ pub fn spawn_toasts(
     mut refused: MessageReader<ItemUseRefused>,
     mut interrupted: MessageReader<ChannelInterrupted>,
     // A tuple of readers counts as one system parameter (Bevy allows at most 16 per system).
-    (mut keys_needed, mut runes_read, mut runes_refused, mut pickups_refused, mut out_of_reach): MoreReaders,
+    (
+        mut keys_needed,
+        mut runes_read,
+        mut runes_refused,
+        mut pickups_refused,
+        mut out_of_reach,
+        mut recalled,
+    ): MoreReaders,
     (abilities, names, mut notice): (
         Res<Registry<AbilityDef>>,
         Query<&Name>,
@@ -157,6 +175,10 @@ pub fn spawn_toasts(
         // Read the name *now*: if the potion gets identified later, older toasts keep saying
         // what the player knew at the time.
         new.push((format!("+{amount} {}", item_name(gain.item)), theme::TEXT));
+    }
+    for recall in recalled.read().filter(|m| players.contains(m.entity)) {
+        chime = true; // the audio module has no sound of its own for this
+        new.push((past_life_text(recall, &skills), theme::MAGIC));
     }
     for unreachable in out_of_reach.read().filter(|m| players.contains(m.actor)) {
         let what = names

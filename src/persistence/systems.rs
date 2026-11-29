@@ -20,6 +20,7 @@ use crate::core::skills::Skills;
 use crate::core::states::{AppState, RunState};
 use crate::core::stats::Stats;
 use crate::core::status::StatusEffects;
+use crate::progression::api::{PastLifeRecalled, take_from_pool};
 use crate::world_gen::api::TravelRequested;
 
 use super::api::{
@@ -411,6 +412,41 @@ pub(crate) fn save_on_floor_entry(
     }
 }
 
+/// A Past Knowledge Orb was used: take what it gave back out of the active profile's past-life
+/// pool and save `past_life.ron` right away, so the pool can't be refilled by quitting (or by
+/// starting a new run without dying) and orbs can't be farmed.
+///
+/// Runs in `FixedUpdate` right after `ProgressionSystems`, so the next orb (even one used in
+/// the next fixed tick of the same frame) already sees the smaller pool.
+pub(crate) fn shrink_past_life_pool(
+    mut recalled: MessageReader<PastLifeRecalled>,
+    save_dir: Res<SaveDir>,
+    mut profiles: ResMut<Profiles>,
+    mut problems: ResMut<SaveProblems>,
+) {
+    if recalled.is_empty() {
+        return;
+    }
+    let Some(slot) = profiles.active else {
+        recalled.clear();
+        return;
+    };
+    let Some(life) = profiles
+        .active_profile_mut()
+        .and_then(|p| p.past_life.as_mut())
+    else {
+        recalled.clear();
+        return;
+    };
+    // One joint pool in co-op: whoever used the orb, it shrinks the same pool.
+    for recall in recalled.read() {
+        take_from_pool(life, recall.what, recall.amount);
+    }
+    let dir = save_dir.path();
+    let result = profile::save_past_life(dir, slot, Some(&*life));
+    problems.check_write(&profile::slot_dir(dir, slot), result);
+}
+
 /// End of a run: leaderboard entry, profile stats, past life, and the run save is deleted.
 ///
 /// Runs in `PostUpdate`: the run's players are despawned when `AppState::InRun` is left, which
@@ -476,20 +512,37 @@ pub(crate) fn record_run_end(
     active.stats.best_depth = active.stats.best_depth.max(end.depth);
     active.stats.play_secs += end.elapsed_secs;
 
-    // The past life comes from the (first) player's final skills and stats. Co-op will need
-    // to decide whose life a profile remembers; for now there is one player.
-    let live = snapshot_players(&players).into_iter().next();
-    let saved = active.run.as_ref().and_then(|s| s.players.first().cloned());
-    let player = live.or(saved).unwrap_or_default();
+    // The past life is one joint pool: every player's skills and stats added together (in
+    // co-op any player's orb draws from it). Live players if they still exist, else the last
+    // floor save.
+    let live = snapshot_players(&players);
+    let saved = active.run.as_ref().map(|s| s.players.clone());
+    let players = if live.is_empty() {
+        saved.unwrap_or_default()
+    } else {
+        live
+    };
+    // Co-op (task 33): each player should use the starting stats of their own character; for
+    // now there is one character per run.
     let starting_stats = starting_stats(&characters, &races, run.character).unwrap_or([0; 5]);
     // Victory also ends this character's life, so it is remembered the same way as a death.
-    let life = PastLife::from_character(
-        run.character,
-        end.depth,
-        &player.skills.unwrap_or_default(),
-        &player.stats.unwrap_or_default(),
-        starting_stats,
-    );
+    let mut life = PastLife {
+        character: run.character,
+        depth_reached: end.depth,
+        skill_xp: default(),
+        remaining: default(),
+        stat_xp: default(),
+        stat_remaining: default(),
+    };
+    for player in players {
+        life.merge(&PastLife::from_character(
+            run.character,
+            end.depth,
+            &player.skills.unwrap_or_default(),
+            &player.stats.unwrap_or_default(),
+            starting_stats,
+        ));
+    }
     active.past_life = Some(life);
     active.run = None;
 

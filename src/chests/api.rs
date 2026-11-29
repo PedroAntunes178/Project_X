@@ -138,8 +138,7 @@ pub struct LootTableDef {
     /// (`difficulty::price`), so a chest's gold keeps buying about the same.
     pub gold: (u32, u32),
     /// The Past Knowledge Orb item, if this kind of chest can hold one. It is rolled on its
-    /// own, with `past_knowledge_orb_chance` (Phase 2: no past life is passed in yet, so the
-    /// chance is 0 for now).
+    /// own, with `past_knowledge_orb_chance` (0 without a past life).
     pub orb: Option<ItemId>,
     pub entries: &'static [LootEntry],
 }
@@ -258,7 +257,8 @@ pub struct LootContext<'a> {
     pub items: &'a Registry<ItemDef>,
     /// To find a rune's tier (the tier of the ability it teaches).
     pub abilities: &'a Registry<AbilityDef>,
-    /// The floor where the past life died, if there is one (Phase 2; `None` for now).
+    /// The floor where the active profile's past life died, if there is one with XP left to
+    /// recover (`open::past_death_depth`). `None` means no orbs.
     pub past_death_depth: Option<u32>,
 }
 

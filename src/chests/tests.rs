@@ -14,7 +14,7 @@ use super::api::{
 };
 use super::keys::{find_key, found_key_instance, has_key, use_key, works_here};
 use super::loot::{category_pool, roll_loot};
-use super::open::loot_spots;
+use super::open::{loot_spots, past_death_depth};
 use super::spawn::{chest_table, open_area};
 use super::*;
 use crate::animation::api::LootPop;
@@ -227,6 +227,58 @@ fn orbs_only_with_a_past_life_and_more_near_its_death() {
         })
         .count();
     assert!((30..=90).contains(&orbs), "{orbs} orbs in 200 chests");
+}
+
+/// The chests read the past death depth from the active profile; no profile, no past life or
+/// a used-up pool all mean no orbs. With a past life, orbs drop more often near its depth.
+#[test]
+fn orb_chance_follows_the_active_profiles_past_life() {
+    use std::collections::HashMap;
+
+    use crate::core::ids::{CharacterId, SkillId};
+    use crate::core::profiles::{PastLife, Profile, Profiles};
+
+    let mut profiles = Profiles::default();
+    assert_eq!(past_death_depth(None), None);
+    assert_eq!(past_death_depth(Some(&profiles)), None, "no profile");
+    profiles.slots[0] = Some(Profile::new("Ada"));
+    profiles.active = Some(0);
+    assert_eq!(past_death_depth(Some(&profiles)), None, "no past life yet");
+
+    let pool = HashMap::from([(SkillId("foraging"), 100.0)]);
+    let mut life = PastLife {
+        character: CharacterId("wanderer"),
+        depth_reached: 8,
+        skill_xp: pool.clone(),
+        remaining: pool,
+        stat_xp: HashMap::new(),
+        stat_remaining: HashMap::new(),
+    };
+    profiles.slots[0].as_mut().unwrap().past_life = Some(life.clone());
+    assert_eq!(past_death_depth(Some(&profiles)), Some(8));
+
+    // Near the death depth a gold chest holds an orb more often than far from it.
+    let app = content_app();
+    let count = |depth: u32| {
+        (0..400)
+            .filter(|&index| {
+                let mut rng = RunRng::new(3).for_floor(depth, &format!("chest_{index}"));
+                let drops = roll_loot(
+                    table(&app, GOLD_CHEST_TABLE),
+                    &ctx(&app, depth, past_death_depth(Some(&profiles))),
+                    &mut rng,
+                );
+                items_of(&drops).contains(&PAST_KNOWLEDGE_ORB)
+            })
+            .count()
+    };
+    let (near, far) = (count(8), count(1));
+    assert!(near > far && far > 0, "near {near}, far {far}");
+
+    // Pool used up: no more orbs.
+    life.remaining.insert(SkillId("foraging"), 0.0);
+    profiles.slots[0].as_mut().unwrap().past_life = Some(life);
+    assert_eq!(past_death_depth(Some(&profiles)), None, "pool used up");
 }
 
 #[test]
