@@ -1,5 +1,5 @@
 //! The screens around a run: main menu (profiles, continue, new run, leaderboard, settings,
-//! quit), character select and the run-over screen.
+//! credits, quit), character select and the run-over screen.
 //!
 //! ## Rebuild instead of update
 //! The main menu is *rebuilt from scratch* whenever what it shows changes (the current
@@ -30,6 +30,7 @@ use crate::persistence::api::{
     ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, SelectProfileRequested,
 };
 
+use super::credits::{CREDITS_FONT, spawn_credits_screen};
 use super::leaderboard::{LeaderboardNames, spawn_leaderboard_table};
 use super::names::format_time;
 use super::settings::SettingsPanel;
@@ -49,6 +50,8 @@ pub enum MenuScreen {
     ConfirmDelete(usize),
     Leaderboard,
     Settings,
+    /// The scrolling credits (`credits.rs`).
+    Credits,
 }
 
 /// The root entity of the current main-menu screen.
@@ -104,6 +107,8 @@ pub fn rebuild_main_menu(
     items: Res<Registry<ItemDef>>,
     roots: Query<Entity, With<MenuRoot>>,
     focus: Option<ResMut<InputFocus>>,
+    // Missing in headless tests: the credits then use the default font.
+    asset_server: Option<Res<AssetServer>>,
 ) {
     let data_changed = profiles.as_ref().is_some_and(|p| p.is_changed())
         || leaderboard.as_ref().is_some_and(|l| l.is_changed())
@@ -176,6 +181,10 @@ pub fn rebuild_main_menu(
                     panel.spawn(button("Back", UiAction::Back));
                 });
             }
+            MenuScreen::Credits => {
+                let font = asset_server.as_ref().map(|server| server.load(CREDITS_FONT));
+                spawn_credits_screen(menu, font);
+            }
         }
     });
 }
@@ -221,6 +230,7 @@ fn spawn_main_screen(
                 actions.spawn(button_with("New Run", UiAction::NewRun, wide));
                 actions.spawn(button_with("Leaderboard", UiAction::OpenLeaderboard, wide));
                 actions.spawn(button_with("Settings", UiAction::OpenSettings, wide));
+                actions.spawn(button_with("Credits", UiAction::OpenCredits, wide));
                 actions.spawn(button_with(
                     "Quit",
                     UiAction::Quit,
@@ -442,6 +452,7 @@ pub fn handle_menu_actions(
             UiAction::NewRun => next_state.set(AppState::CharacterSelect),
             UiAction::OpenLeaderboard => *screen = MenuScreen::Leaderboard,
             UiAction::OpenSettings => *screen = MenuScreen::Settings,
+            UiAction::OpenCredits => *screen = MenuScreen::Credits,
             UiAction::Quit => {
                 exit.write(AppExit::Success);
             }

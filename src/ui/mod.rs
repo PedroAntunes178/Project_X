@@ -2,7 +2,8 @@
 //!
 //! | File | What |
 //! |---|---|
-//! | `menu.rs` | main menu (profiles, continue, new run, leaderboard, settings, quit), character select, run over |
+//! | `menu.rs` | main menu (profiles, continue, new run, leaderboard, settings, credits, quit), character select, run over |
+//! | `credits.rs` | the credits text (also `CREDITS.md`) and the scrolling credits screen |
 //! | `hud.rs` | floor and timer, per-player health, gold, statuses, channel bar, Q/W/E/D, quick slots, boss bar |
 //! | `toasts.rs` | short messages: level-ups, items gained, potions identified, "you can't use that" |
 //! | `pause.rs` | Esc, the pause menu and its settings / leaderboard windows |
@@ -29,6 +30,7 @@
 pub mod api;
 
 mod blur;
+mod credits;
 mod gamepad;
 mod hover;
 mod hud;
@@ -145,6 +147,7 @@ impl Plugin for UiPlugin {
                         menu::main_menu_keys,
                         menu::handle_menu_actions,
                         menu::rebuild_main_menu,
+                        credits::scroll_credits,
                     )
                         .chain()
                         .run_if(in_state(AppState::MainMenu)),
