@@ -65,6 +65,11 @@ pub struct PlayerHud {
     pub player: Entity,
 }
 
+/// The row of action slots (Q W E D, dodge) and quick slots (1–4) in a player's panel. In
+/// co-op it stacks them in two rows, so two panels fit side by side at the bottom.
+#[derive(Component, Debug)]
+pub struct HudSlotsRow;
+
 /// Co-op: "P2 · Orc Raider" above a player's panel (hidden in single-player), or "Press any
 /// button" while the player waits for a device.
 #[derive(Component, Debug)]
@@ -425,21 +430,17 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
     let quick = std::array::from_fn::<_, QUICK_SLOT_COUNT, _>(|index| {
         spawn_quick_slot(commands, player, index, settings)
     });
-    let slots_row = commands
+    let actions_row = commands
         .spawn(theme::row(6.0))
         .add_children(&abilities)
         .add_child(dodge)
         .id();
-    let spacer = commands
-        .spawn(Node {
-            width: px(14),
-            ..default()
-        })
+    let quick_row = commands.spawn(theme::row(6.0)).add_children(&quick).id();
+    // One row in single-player, two in co-op (see `place_player_huds`).
+    let slots_row = commands
+        .spawn((HudSlotsRow, slots_row_node(false)))
+        .add_children(&[actions_row, quick_row])
         .id();
-    commands
-        .entity(slots_row)
-        .add_child(spacer)
-        .add_children(&quick);
 
     // A dark plate behind the bars and slots.
     let plate = commands
@@ -506,13 +507,17 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
 pub fn place_player_huds(
     mode: Res<GameMode>,
     slots: Query<&PlayerSlot>,
-    mut huds: Query<(&PlayerHud, &mut Node)>,
+    mut huds: Query<(&PlayerHud, &mut Node), Without<HudSlotsRow>>,
+    mut slot_rows: Query<&mut Node, With<HudSlotsRow>>,
     added: Query<(), Added<PlayerHud>>,
 ) {
     if !mode.is_changed() && added.is_empty() {
         return;
     }
     let coop = *mode == GameMode::Coop;
+    for mut node in &mut slot_rows {
+        *node = slots_row_node(coop);
+    }
     for (hud, mut node) in &mut huds {
         let slot = slots.get(hud.player).map_or(0, |s| s.0);
         let (top, bottom, left, right) = match (coop, slot) {
@@ -537,6 +542,20 @@ pub fn place_player_huds(
             (true, _) => AlignItems::FlexEnd,
             _ => AlignItems::Center,
         };
+    }
+}
+
+/// The layout of [`HudSlotsRow`]: action and quick slots side by side, or (co-op) stacked.
+fn slots_row_node(coop: bool) -> Node {
+    if coop {
+        Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(6),
+            ..default()
+        }
+    } else {
+        theme::row(20.0)
     }
 }
 

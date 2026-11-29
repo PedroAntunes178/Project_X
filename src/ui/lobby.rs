@@ -368,7 +368,8 @@ pub fn show_lobby(
             }
             let slot = PlayerSlot(index as u8);
             let label = if seat.ready {
-                format!("P{} ✓", index + 1)
+                // Plain text: the UI font (Fira Mono) has no check mark glyph.
+                format!("P{} ready", index + 1)
             } else {
                 format!("P{}", index + 1)
             };
