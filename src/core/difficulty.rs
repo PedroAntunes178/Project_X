@@ -153,6 +153,13 @@ pub fn xp_scale(source_level: u32, player_level: u32) -> f32 {
     (1.0 + 0.2 * diff).clamp(0.05, 2.0)
 }
 
+/// The share of a past life's earned XP that goes into its Past Knowledge Orb pool.
+///
+/// Below 1 on purpose: otherwise dying early on purpose and recovering everything with orbs
+/// would be a free loop. Recovering is always a little worse than having kept the life.
+/// (Orb XP also ignores race talents, so a talented stat can't come back larger either.)
+pub const PAST_LIFE_POOL_FRACTION: f32 = 0.9;
+
 /// Chance of a Past Knowledge Orb when the chest stands on the floor where the past life died.
 pub const ORB_CHANCE_AT_DEATH_DEPTH: f32 = 0.3;
 /// How quickly the orb chance falls off with every floor between the chest and that depth.

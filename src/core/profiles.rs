@@ -27,6 +27,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::components::Health;
+use super::difficulty::PAST_LIFE_POOL_FRACTION;
 use super::ids::{CharacterId, ItemId, SkillId};
 use super::items::{Equipment, Gold, Inventory};
 use super::settings::Settings;
@@ -178,16 +179,20 @@ pub struct SaveProblems(pub Vec<SaveProblem>);
 
 // ---------------------------------------------------------------- past life
 
-/// The most recent life of a profile (replaces the previous one on every death).
+/// The most recent life of a profile (replaces the previous one on every death or victory).
+///
+/// In co-op it is one **joint pool**: the XP of every player of the last run added together
+/// (see [`PastLife::merge`]). Any player's orb draws from it, whoever earned the XP.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PastLife {
     pub character: CharacterId,
     pub depth_reached: u32,
-    /// Total XP the past life earned in each skill (pool size, never changes).
+    /// Pool size per skill: `PAST_LIFE_POOL_FRACTION` (90%) of the XP the past life earned in
+    /// it. Never changes.
     pub skill_xp: HashMap<SkillId, f32>,
     /// XP still available to recover per skill.
     pub remaining: HashMap<SkillId, f32>,
-    /// Total stat XP earned per stat (pool size, never changes).
+    /// Pool size per stat (90% of the stat XP earned, never changes).
     pub stat_xp: HashMap<Stat, f32>,
     /// Stat XP still available to recover.
     pub stat_remaining: HashMap<Stat, f32>,
@@ -198,7 +203,8 @@ impl PastLife {
     ///
     /// `starting_stats` are the values the character began the run with
     /// (`RaceDef::starting_stats` of its race): only what was trained *above* them counts as earned.
-    /// Skills and stats with no XP earned are left out of the maps.
+    /// Skills and stats with no XP earned are left out of the maps. The pools hold
+    /// `PAST_LIFE_POOL_FRACTION` of what was earned, see there why.
     pub fn from_character(
         character: CharacterId,
         depth_reached: u32,
@@ -209,7 +215,10 @@ impl PastLife {
         let skill_xp: HashMap<SkillId, f32> = skills
             .progress
             .iter()
-            .map(|(&skill, progress)| (skill, total_skill_xp(progress.level, progress.xp)))
+            .map(|(&skill, progress)| {
+                let earned = total_skill_xp(progress.level, progress.xp);
+                (skill, earned * PAST_LIFE_POOL_FRACTION)
+            })
             .filter(|(_, xp)| *xp > 0.0)
             .collect();
 
@@ -217,8 +226,9 @@ impl PastLife {
             .iter()
             .map(|&stat| {
                 let progress = stats.trained[stat.index()];
-                let xp = total_stat_xp(starting_stats[stat.index()], progress.value, progress.xp);
-                (stat, xp)
+                let earned =
+                    total_stat_xp(starting_stats[stat.index()], progress.value, progress.xp);
+                (stat, earned * PAST_LIFE_POOL_FRACTION)
             })
             .filter(|(_, xp)| *xp > 0.0)
             .collect();
@@ -232,6 +242,21 @@ impl PastLife {
             skill_xp,
             stat_xp,
         }
+    }
+
+    /// Adds another player's life to this one: the joint pool of a co-op run. Pools and what is
+    /// left are summed per skill and stat; the depth is the deepest either reached.
+    pub fn merge(&mut self, other: &PastLife) {
+        fn add<K: Copy + Eq + std::hash::Hash>(into: &mut HashMap<K, f32>, from: &HashMap<K, f32>) {
+            for (&key, &xp) in from {
+                *into.entry(key).or_default() += xp;
+            }
+        }
+        self.depth_reached = self.depth_reached.max(other.depth_reached);
+        add(&mut self.skill_xp, &other.skill_xp);
+        add(&mut self.remaining, &other.remaining);
+        add(&mut self.stat_xp, &other.stat_xp);
+        add(&mut self.stat_remaining, &other.stat_remaining);
     }
 
     /// True if there is nothing left for orbs to give.

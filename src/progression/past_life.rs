@@ -12,18 +12,25 @@
 //! saves it) when it reads `PastLifeRecalled`, so what is on disk always matches what is in
 //! memory. That happens later in the same fixed tick, so the next orb sees the smaller pool.
 //!
-//! **Co-op (later):** each orb should draw from the profile of the player who used it. Local
-//! co-op shares one profile for now, so every player draws from the active profile's pool.
+//! **Co-op:** the past life is one joint pool (every player of the last run added together, see
+//! `PastLife::merge`), and any player's orb draws from it, whoever earned the XP.
+//!
+//! **Never a gain:** the pool holds only 90% of what the life earned
+//! (`difficulty::PAST_LIFE_POOL_FRACTION`), and orb stat XP ignores race talents, so dying on
+//! purpose to farm orbs always loses XP.
 
 use bevy::prelude::*;
 use rand::{Rng, RngExt};
 
+use crate::core::components::Race;
 use crate::core::messages::{RecallPastLifeRequested, SkillXpGained, StatXpGained};
 use crate::core::profiles::{PastLife, Profiles};
+use crate::core::races::RaceDef;
+use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
 use crate::core::stats::Stat;
 
-use super::api::{PastLifeRecalled, Recalled};
+use super::api::{PastLifeRecalled, Recalled, talent_multiplier};
 
 /// An orb gives back between these fractions of the skill's (or stat's) *original* total XP,
 /// never more than what is left in its pool.
@@ -145,6 +152,7 @@ pub(super) fn recall_past_life(
     mut skill_xp: MessageWriter<SkillXpGained>,
     mut stat_xp: MessageWriter<StatXpGained>,
     mut recalled: MessageWriter<PastLifeRecalled>,
+    (player_races, races): (Query<&Race>, Option<Res<Registry<RaceDef>>>),
 ) {
     if requests.is_empty() {
         return;
@@ -180,10 +188,19 @@ pub(super) fn recall_past_life(
                 });
             }
             Recalled::Stat(stat) => {
+                // `apply_stat_xp` multiplies stat XP by the race's talent (×1.15). Divide it
+                // out here, so the player gets exactly what left the pool: otherwise dying on
+                // purpose and recovering a talented stat would *gain* XP (see
+                // `difficulty::PAST_LIFE_POOL_FRACTION`).
+                let talent = player_races
+                    .get(entity)
+                    .ok()
+                    .and_then(|race| races.as_deref()?.get(race.0))
+                    .map_or(1.0, |race| talent_multiplier(race, stat));
                 stat_xp.write(StatXpGained {
                     entity,
                     stat,
-                    amount,
+                    amount: amount / talent,
                     source: None,
                 });
             }
@@ -309,5 +326,79 @@ mod tests {
         };
         assert_eq!(draw(42), draw(42));
         assert_ne!(draw(42), draw(43));
+    }
+
+    /// Orb stat XP ignores the race talent: an orc (Strength ×1.15) gains exactly what left
+    /// the pool, so recovering never beats having kept the life.
+    #[test]
+    fn the_race_talent_does_not_apply_to_orb_xp() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+
+        use crate::content::BaseContentPlugin;
+        use crate::content::races::ORC;
+        use crate::core::CorePlugin;
+        use crate::core::components::Player;
+        use crate::core::profiles::{Profile, total_stat_xp};
+        use crate::core::states::AppState;
+        use crate::core::stats::Stats;
+        use crate::progression::ProgressionPlugin;
+        use crate::progression::api::ProgressionSystems;
+
+        #[derive(Resource, Default)]
+        struct Recalls(Vec<PastLifeRecalled>);
+        fn log(mut reader: MessageReader<PastLifeRecalled>, mut log: ResMut<Recalls>) {
+            log.0.extend(reader.read().copied());
+        }
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .add_plugins((CorePlugin, BaseContentPlugin, ProgressionPlugin))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+                1.0 / crate::core::GAMEPLAY_HZ,
+            )))
+            .init_resource::<Recalls>()
+            .add_systems(FixedUpdate, log.after(ProgressionSystems))
+            .insert_state(AppState::InRun);
+        app.update();
+        app.insert_resource(RunRng::new(9));
+
+        // A past life that only trained Strength.
+        let strength = HashMap::from([(Stat::Strength, 300.0)]);
+        let mut profile = Profile::new("Ada");
+        profile.past_life = Some(PastLife {
+            character: CharacterId("orc_raider"),
+            depth_reached: 3,
+            skill_xp: HashMap::new(),
+            remaining: HashMap::new(),
+            stat_xp: strength.clone(),
+            stat_remaining: strength,
+        });
+        let mut profiles = Profiles::default();
+        profiles.slots[0] = Some(profile);
+        profiles.active = Some(0);
+        app.insert_resource(profiles);
+
+        let player = app
+            .world_mut()
+            .spawn((Player, Race(ORC), Stats::new([10; 5])))
+            .id();
+        app.update();
+        app.world_mut()
+            .write_message(RecallPastLifeRequested { entity: player });
+        app.update();
+        app.update();
+
+        let recalls = &app.world().resource::<Recalls>().0;
+        assert_eq!(recalls.len(), 1);
+        assert_eq!(recalls[0].what, Recalled::Stat(Stat::Strength));
+        let progress = app.world().get::<Stats>(player).unwrap().trained[Stat::Strength.index()];
+        let gained = total_stat_xp(10, progress.value, progress.xp);
+        assert!(
+            (gained - recalls[0].amount).abs() < 1e-2,
+            "{gained} vs {}",
+            recalls[0].amount
+        );
     }
 }

@@ -114,8 +114,8 @@ pub struct LootSources<'w> {
 /// (`difficulty::past_knowledge_orb_chance`). `None`, so chests never hold orbs, when there is
 /// no profile or no past life yet, and also once its pool is used up (an orb would be useless).
 ///
-/// Co-op (later): it should be the profile of the player opening the chest. Local co-op shares
-/// one profile for now.
+/// Co-op: the past life is one joint pool for the whole party, so it doesn't matter who opens
+/// the chest.
 pub fn past_death_depth(profiles: Option<&Profiles>) -> Option<u32> {
     profiles
         .and_then(Profiles::active_past_life)

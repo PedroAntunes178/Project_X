@@ -36,9 +36,10 @@ pub enum Recalled {
 }
 
 /// `entity` used a Past Knowledge Orb and recovered `amount` XP of `what` from the active
-/// profile's past life (progression also wrote the matching `SkillXpGained`/`StatXpGained`).
+/// profile's past life, the party's joint pool in co-op (progression also wrote the matching `SkillXpGained`/`StatXpGained`).
 ///
-/// `persistence` takes `amount` out of the saved pool (`PastLife::remaining`) and saves it; the
+/// `amount` is what left the pool (orb stat XP ignores the race talent, so it is also what the
+/// player gains). `persistence` takes `amount` out of the saved pool (`PastLife::remaining`) and saves it; the
 /// UI shows "You remember your past life… +X Foraging XP".
 #[derive(Message, Debug, Clone, Copy)]
 pub struct PastLifeRecalled {

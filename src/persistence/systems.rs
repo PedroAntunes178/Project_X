@@ -438,8 +438,7 @@ pub(crate) fn shrink_past_life_pool(
         recalled.clear();
         return;
     };
-    // Co-op (later): each recall should shrink the pool of the profile of the player who used
-    // the orb. Local co-op shares one profile for now.
+    // One joint pool in co-op: whoever used the orb, it shrinks the same pool.
     for recall in recalled.read() {
         take_from_pool(life, recall.what, recall.amount);
     }
@@ -513,20 +512,37 @@ pub(crate) fn record_run_end(
     active.stats.best_depth = active.stats.best_depth.max(end.depth);
     active.stats.play_secs += end.elapsed_secs;
 
-    // The past life comes from the (first) player's final skills and stats. Co-op will need
-    // to decide whose life a profile remembers; for now there is one player.
-    let live = snapshot_players(&players).into_iter().next();
-    let saved = active.run.as_ref().and_then(|s| s.players.first().cloned());
-    let player = live.or(saved).unwrap_or_default();
+    // The past life is one joint pool: every player's skills and stats added together (in
+    // co-op any player's orb draws from it). Live players if they still exist, else the last
+    // floor save.
+    let live = snapshot_players(&players);
+    let saved = active.run.as_ref().map(|s| s.players.clone());
+    let players = if live.is_empty() {
+        saved.unwrap_or_default()
+    } else {
+        live
+    };
+    // Co-op (task 33): each player should use the starting stats of their own character; for
+    // now there is one character per run.
     let starting_stats = starting_stats(&characters, &races, run.character).unwrap_or([0; 5]);
     // Victory also ends this character's life, so it is remembered the same way as a death.
-    let life = PastLife::from_character(
-        run.character,
-        end.depth,
-        &player.skills.unwrap_or_default(),
-        &player.stats.unwrap_or_default(),
-        starting_stats,
-    );
+    let mut life = PastLife {
+        character: run.character,
+        depth_reached: end.depth,
+        skill_xp: default(),
+        remaining: default(),
+        stat_xp: default(),
+        stat_remaining: default(),
+    };
+    for player in players {
+        life.merge(&PastLife::from_character(
+            run.character,
+            end.depth,
+            &player.skills.unwrap_or_default(),
+            &player.stats.unwrap_or_default(),
+            starting_stats,
+        ));
+    }
     active.past_life = Some(life);
     active.run = None;
 

@@ -93,6 +93,7 @@ mod tests {
     use crate::content::BaseContentPlugin;
     use crate::core::CorePlugin;
     use crate::core::components::{Health, Player};
+    use crate::core::difficulty::PAST_LIFE_POOL_FRACTION;
     use crate::core::ids::{CharacterId, SkillId};
     use crate::core::items::Gold;
     use crate::core::messages::{FloorGenerated, RunEnded};
@@ -303,8 +304,48 @@ mod tests {
         assert_eq!((profile.stats.runs, profile.stats.best_depth), (1, 6));
         let life = profile.past_life.as_ref().unwrap();
         assert_eq!(life.depth_reached, 6);
-        assert_eq!(life.skill_xp[&SkillId("foraging")], total_skill_xp(2, 0.0));
+        // 90% of what was earned (`PAST_LIFE_POOL_FRACTION`).
+        assert_eq!(
+            life.skill_xp[&SkillId("foraging")],
+            total_skill_xp(2, 0.0) * PAST_LIFE_POOL_FRACTION
+        );
         assert!(life.stat_xp.contains_key(&Stat::Strength));
+    }
+
+    /// Co-op: the past life is one joint pool, every player's XP added together.
+    #[test]
+    fn a_coop_past_life_is_one_joint_pool() {
+        let dir = TempDir::new("plugin_joint_pool");
+        let mut app = start_app(&dir);
+        send(
+            &mut app,
+            CreateProfileRequested {
+                slot: 0,
+                name: "Ada".into(),
+            },
+        );
+        app.world_mut()
+            .insert_resource(NextState::Pending(AppState::InRun));
+        app.update();
+        spawn_player(&mut app, 0, 2);
+        spawn_player(&mut app, 0, 3);
+        send(
+            &mut app,
+            RunEnded {
+                victory: false,
+                depth: 4,
+                elapsed_secs: 60.0,
+                cause: None,
+            },
+        );
+        let life = profiles(&app).get(0).unwrap().past_life.clone().unwrap();
+        let earned = total_skill_xp(2, 0.0) + total_skill_xp(3, 0.0);
+        let pool = life.skill_xp[&SkillId("foraging")];
+        assert!(
+            (pool - earned * PAST_LIFE_POOL_FRACTION).abs() < 1e-3,
+            "{pool}"
+        );
+        assert_eq!(life.remaining, life.skill_xp);
     }
 
     /// Playing a character other than the Wanderer: the run save and the leaderboard remember
@@ -353,7 +394,10 @@ mod tests {
         let board = app.world().resource::<Leaderboard>();
         assert_eq!(board.entries[0].character, ORC_RAIDER);
         let life = profiles(&app).get(0).unwrap().past_life.clone().unwrap();
-        assert_eq!(life.stat_xp[&Stat::Strength], total_stat_xp(16, 17, 0.0));
+        assert_eq!(
+            life.stat_xp[&Stat::Strength],
+            total_stat_xp(16, 17, 0.0) * PAST_LIFE_POOL_FRACTION
+        );
     }
 
     /// Past Knowledge Orbs, end to end: using one grants XP from the profile's past life, the

@@ -7,8 +7,13 @@ treasure chests. Runs stay fresh, yet the last life still matters.
 ## Rules
 - **Only the most recent life counts** (per profile). When a character dies *or wins*, its record replaces
   the previous one. No stacking across lives (avoids slow permanent power creep).
-- **Finite pool.** On death we save the past life's total XP per skill and per stat. That is the pool orbs draw
-  from. Once a skill's pool is empty, orbs can't give more for it, so orbs can't be farmed.
+- **Finite pool.** On death we save **90%** of the past life's total XP per skill and per stat
+  (`difficulty::PAST_LIFE_POOL_FRACTION`). That is the pool orbs draw from. Once a skill's pool is empty, orbs can't give more for it, so orbs can't be farmed.
+- **Never a gain.** The pool is smaller than what was earned, and orb XP ignores race talents
+  (×1.15 on talented stats), so dying on floor 1 on purpose and recovering with orbs, run after
+  run, always loses XP.
+- **Co-op: one joint pool.** The past life of a co-op run is every player's XP added together.
+  An orb doesn't say whose XP it holds: player 1 may recover what player 2 trained.
 - **Partial refund.** Using an orb grants 15–25% (rolled with `RunRng`) of the past life's
   original XP in one skill **or stat**, taken from the remaining pool.
 - **Which skill or stat.** Weighted random, favouring what the past life trained most.
@@ -21,7 +26,8 @@ treasure chests. Runs stay fresh, yet the last life still matters.
 struct PastLife {
     character: CharacterId,
     depth_reached: u32,
-    /// Total XP the past life earned in each skill (pool size, never changes).
+    /// 90% of the XP the past life earned in each skill (pool size, never changes).
+    /// In co-op: all players' XP added together.
     skill_xp: HashMap<SkillId, f32>,
     /// XP still available to recover per skill.
     remaining: HashMap<SkillId, f32>,
@@ -39,8 +45,9 @@ struct PastLife {
   teach you") when there is nothing left to recall. Otherwise it is used up and `effects` writes
   `RecallPastLifeRequested`. `progression` (`past_life.rs`) picks a skill or stat with XP left,
   weighted by the past life's original total, rolls 15–25% of that total (capped at what is
-  left) and writes `SkillXpGained` / `StatXpGained` (no diminishing returns; a race talent
-  still applies to stat XP) plus the fact `PastLifeRecalled`.
+  left) and writes `SkillXpGained` / `StatXpGained` (no diminishing returns, and stat XP is
+  divided by the user's race talent so the talent doesn't apply) plus the fact
+  `PastLifeRecalled`.
 - **Randomness.** `RunRng::fork("past_life_orb_<XP left in the pool>")`: the label changes with
   every orb, so the same seed and the same pool always give the same result (also after
   "Continue"), with no counter to save.
@@ -49,10 +56,11 @@ struct PastLife {
   tick, so the next orb sees the smaller pool). Quitting or starting a new run doesn't refill it;
   only the next death (or victory) replaces the whole record.
 - **Toast.** The UI shows "You remember your past life… +45 Foraging XP" for `PastLifeRecalled`.
-- **Co-op (later).** Each orb should use the profile of the player who used it: the drop chance
-  that of the player opening the chest, the refusal check, the draw and the pool that of the
-  user. Local co-op shares one profile for now, so everything uses the active profile. When
-  players get their own profiles, `PastLifeRecalled::entity` already says whose pool to shrink.
+- **Co-op.** At the end of a run `persistence` builds one `PastLife` per player and adds them
+  together (`PastLife::merge`; the depth is the deepest reached). The drop chance, the refusal
+  check, the draw and the pool all use that joint pool, whoever opens the chest or uses the orb.
+  Still to do with task 33: each player's stats should count from their own character's starting
+  stats (today every player uses the run's character).
 
 ## Where it is built
 | Piece | When | Module |
@@ -64,4 +72,5 @@ struct PastLife {
 | Using an orb: pick skill/stat, roll %, draw from pool, write `SkillXpGained`/`StatXpGained` | Phase 2, task 32 (done) | `progression/past_life.rs` |
 | Shrink the pool and save `past_life.ron` on every orb | Phase 2, task 32 (done) | `persistence/` |
 | Toast: "You remember your past life… +X Foraging XP" | Phase 2, task 32 (done) | `ui/toasts.rs` |
-| Per-player profiles in co-op | Later (with co-op profiles) | `persistence/`, `progression/`, `chests/` |
+| Joint co-op pool (all players' XP added together), pool = 90% of earned XP | Phase 2, task 32 (done) | `core/profiles.rs`, `persistence/` |
+| Each co-op player's own starting stats in the pool | With task 33 (co-op) | `persistence/` |

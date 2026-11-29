@@ -169,7 +169,7 @@ pub(super) fn use_items(
             }
         };
         // A Past Knowledge Orb is kept when the past life has nothing (left) to give back.
-        // Co-op (later): check the profile of the player using it; local co-op shares one.
+        // In co-op this is the party's joint pool, whoever uses the orb.
         if effects.contains(&Effect::RecallPastLife)
             && !has_past_life_to_recall(profiles.as_deref())
         {
