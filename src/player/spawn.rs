@@ -9,8 +9,9 @@ use super::movement::{WalkPath, nearest_walkable};
 use super::training::AgilityTraining;
 use crate::content::characters::WANDERER;
 use crate::core::components::{
-    Faction, FloorPos, Health, Level, MoveSpeed, Player, Race, Velocity,
+    Dead, Faction, FloorPos, Health, Level, MoveSpeed, Player, Race, Velocity,
 };
+use crate::core::difficulty::revived_health;
 use crate::core::grid::{FloorGrid, PointId, SpawnKind};
 use crate::core::items::{Equipment, Gold, Inventory};
 use crate::core::messages::{FloorGenerated, Teleported};
@@ -47,6 +48,10 @@ pub fn start_points(grid: &FloorGrid, start: PointId, count: usize) -> Vec<Point
 /// and `ControlledBy`) if there are none yet, otherwise move every player to
 /// the new floor's start. Either way, send `Teleported` so smoothed visuals (camera, animation)
 /// jump instead of swinging across the map.
+///
+/// Co-op: a player who fell on the last floor (`Dead`, or saved with no health) gets back up
+/// here with `revived_health` (the survivors carried them down the stairs). In single-player
+/// the run is already over when the only player falls, so this never happens there.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(super) fn place_players_on_new_floor(
     mut commands: Commands,
@@ -63,6 +68,8 @@ pub(super) fn place_players_on_new_floor(
             &mut Transform,
             Option<&mut WalkPath>,
             Option<&mut Velocity>,
+            Option<&mut Health>,
+            Has<Dead>,
         ),
         With<Player>,
     >,
@@ -128,7 +135,9 @@ pub(super) fn place_players_on_new_floor(
     let mut sorted: Vec<_> = players.iter_mut().collect();
     sorted.sort_by_key(|(entity, slot, ..)| (slot.copied(), *entity));
     let spots = start_points(&grid, start, sorted.len());
-    for ((entity, _, mut transform, path, velocity), point) in sorted.into_iter().zip(spots) {
+    for ((entity, slot, mut transform, path, velocity, health, dead), point) in
+        sorted.into_iter().zip(spots)
+    {
         transform.translation = grid.world_pos(point);
         if let Some(mut path) = path {
             path.clear();
@@ -141,6 +150,19 @@ pub(super) fn place_players_on_new_floor(
             .entity(entity)
             .insert(FloorPos(point))
             .remove::<(PendingInteraction, ThrowMode)>();
+        // Health is changed right away (not through `Commands`) so a save of this floor,
+        // written this frame, already has the revived player.
+        if let Some(mut health) = health
+            && (dead || health.is_dead())
+        {
+            health.current = revived_health(health.max);
+            commands.entity(entity).remove::<Dead>();
+            info!(
+                "{} gets back up on floor {}",
+                slot.map_or("a player".to_string(), |s| s.label()),
+                floor.depth
+            );
+        }
         teleported.write(Teleported { entity });
     }
 }

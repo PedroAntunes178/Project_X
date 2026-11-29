@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use bevy::prelude::*;
 
 use crate::core::components::{Health, Player};
+use crate::core::difficulty::revived_health;
 use crate::core::items::{Equipment, Gold, Inventory};
 use crate::core::messages::{FloorGenerated, RunEnded};
 use crate::core::monsters::CharacterDef;
@@ -334,7 +335,12 @@ pub(crate) fn restore_players(
     for (entity, saved) in entities.into_iter().zip(&pending.players) {
         let mut player = commands.entity(entity);
         // `insert` takes ownership, so we clone each saved component.
-        if let Some(c) = saved.health {
+        if let Some(mut c) = saved.health {
+            // A co-op player saved while down gets back up on the saved floor (like taking
+            // the stairs), instead of dying a second time when the run loads.
+            if c.is_dead() {
+                c.current = revived_health(c.max);
+            }
             player.insert(c);
         }
         if let Some(c) = &saved.stats {

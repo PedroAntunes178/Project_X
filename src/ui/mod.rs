@@ -79,6 +79,7 @@ impl Plugin for UiPlugin {
         selection::add_selection_gizmos(app);
 
         app.add_message::<widgets::ButtonActivated>()
+            .add_message::<inventory::ToggleInventory>()
             .init_resource::<widgets::NavMemory>()
             .init_resource::<settings::Rebinding>()
             .init_resource::<settings::PadRebinding>()
@@ -212,7 +213,11 @@ impl Plugin for UiPlugin {
                     hud::update_selection_hints,
                 )
                     .after(hud::sync_player_huds),
-                inventory::toggle_inventory,
+                (
+                    inventory::close_inventory_of_downed_players,
+                    inventory::toggle_inventory,
+                )
+                    .chain(),
                 inventory::refresh_inventory_windows,
                 inventory::handle_inventory_actions,
                 pause::handle_pause_actions,

@@ -1,6 +1,7 @@
 //! End to end, local co-op (task 33): the two-player version of `first_floor.rs`. Two players
 //! (one on the keyboard, one on a controller) start in the hub with their own characters, both
 //! take a kit from the greeter, and the stairs take *both* down to floor 1 and then floor 2.
+//! On floor 1 Player 2 falls: the run goes on, and Player 2 gets back up on floor 2.
 //!
 //! Like `first_floor.rs`, this runs the real gameplay plugins together (everything except
 //! rendering, sound and UI).
@@ -17,7 +18,8 @@ use project_x::content::BaseContentPlugin;
 use project_x::content::characters::{ORC_RAIDER, WANDERER};
 use project_x::content::items::{SWORD_ITEM, TOWER_KEY};
 use project_x::core::CorePlugin;
-use project_x::core::components::{Health, Player};
+use project_x::core::components::{Dead, Health, Player};
+use project_x::core::difficulty::revived_health;
 use project_x::core::grid::{FloorGrid, npc};
 use project_x::core::items::Inventory;
 use project_x::core::messages::InteractIntent;
@@ -240,6 +242,22 @@ fn two_players_go_down_together() {
         );
     }
 
+    // Player 2 falls on floor 1. With Player 1 still standing, the run goes on.
+    app.world_mut().get_mut::<Health>(second).unwrap().current = 0.0;
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(
+        app.world().get::<Dead>(second).is_some(),
+        "Player 2 is down"
+    );
+    assert!(app.world().get::<Dead>(first).is_none());
+    assert_eq!(
+        *app.world().resource::<State<AppState>>().get(),
+        AppState::InRun,
+        "one player down is not the end of a co-op run"
+    );
+
     // And on to floor 2: stairs down from floor 1 are open (no key needed past the hub).
     let stairs = {
         let mut query = app.world_mut().query_filtered::<Entity, With<Stairs>>();
@@ -260,4 +278,11 @@ fn two_players_go_down_together() {
             "both players stand on floor 2"
         );
     }
+    // Player 2 got back up at the stairs.
+    assert!(
+        app.world().get::<Dead>(second).is_none(),
+        "Player 2 is back"
+    );
+    let health = app.world().get::<Health>(second).unwrap();
+    assert_eq!(health.current, revived_health(health.max));
 }

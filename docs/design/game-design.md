@@ -262,6 +262,30 @@ potion appearances.
   freeze; only the pause menu does. Station windows (cauldron, campfire, rune desk/stone) can't
   be opened with a hostile nearby; the inventory works anywhere.
 
+## Local co-op (2–4 players, one machine)
+- **Joining:** at character select, a controller joins with Start and the keyboard with J. Each
+  player moves their own cursor (left/right), picks a character (any of them, also the same one)
+  and readies with A or Enter; B or Esc un-readies, then leaves. The run starts when everyone is
+  ready. Player 1 is whoever was there first. Alone, the screen works as in single-player.
+- **One device per player:** the keyboard and mouse are one player, each controller another.
+  Every player has a slot (Player 1–4) with a colour, and their own HUD in a screen corner with
+  their name, key or button labels and selection hint. Rumble goes only to the player who was
+  hit. An unplugged controller pauses the run; the next free device that presses a button takes
+  that player over (also how a continued co-op run hands out devices).
+- **One shared camera** follows the middle of the players still standing (split-screen is a
+  later task). Floors are not bigger or harder for more players yet.
+- **Windows** belong to the player who opened them and sit on their half of the screen; the
+  others keep playing, and only the owner's device drives the window. Still one window on screen
+  at a time.
+- **Falling:** a player at 0 health is *down* until the next floor: they lie where they fell,
+  can't act, and get back up at the stairs with half their health when the others go down. The
+  run ends only when every player is down at once.
+- **Loot and gold:** whoever picks something up gets it; gold, the greeter's kit and the Tower Key
+  are per player. Items change hands by selling and buying at a merchant (no direct trade yet).
+  Saves keep every player's character and things; the leaderboard lists the whole party.
+- **Leaving:** in the hub, the pause menu lets any player but Player 1 leave. With one player
+  left the game is single-player again (windows freeze it, every device drives that player).
+
 ## Skills (adventurer, not professions)
 Learn by doing. Foraging, Potion Making, Cooking, Rune Reading, Rune Inscribing, and
 proficiencies: Sword, Staff, Light Armor, Heavy Armor.
