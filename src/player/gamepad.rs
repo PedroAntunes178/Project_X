@@ -18,7 +18,12 @@
 //! - the *next target* button (LT by default) cycles through nearby monsters and things,
 //!   what's in front of the character first;
 //! - flicking the right stick selects what lies in that direction;
-//! - B clears the selection.
+//! - B clears the selection, unless B is the dodge button (the default since task 36): then
+//!   clicking the right stick does (it always works).
+//!
+//! ## Dodging
+//! The dodge button (B by default, task 36) dashes or rolls along the left stick, or the way
+//! the character faces when the stick is idle: a `DodgeIntent` (see `dodge.rs`).
 //!
 //! Spells and throws aim at the selected monster; without one, at the nearest monster in front
 //! ("aim assist"), and without that, straight ahead.
@@ -44,10 +49,10 @@ use crate::core::input::text_field_has_focus;
 use crate::core::items::{Inventory, ItemDef};
 use crate::core::messages::{AbilitySlot, DamageDealt, MoveToIntent, UseAbilityIntent};
 use crate::core::registry::Registry;
-use crate::core::settings::{PAD_BACK, Settings};
+use crate::core::settings::{PAD_BACK, PAD_CLEAR_SELECTION, Settings};
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
-use super::api::{QuickInteractIntent, SelectIntent, Selection};
+use super::api::{DodgeIntent, QuickInteractIntent, SelectIntent, Selection};
 use super::input::{PendingInteraction, is_creature, is_throwable};
 use super::movement::facing_direction;
 
@@ -393,6 +398,7 @@ pub(super) fn gamepad_buttons(
         MessageWriter<UseAbilityIntent>,
         MessageWriter<UseItemIntent>,
         MessageWriter<ThrowItemIntent>,
+        MessageWriter<DodgeIntent>,
     ),
 ) {
     // Flicks are tracked even while ignored, so a stick held through a window doesn't fire
@@ -419,7 +425,7 @@ pub(super) fn gamepad_buttons(
     }
     let pad = &settings.gamepad.buttons;
     let rotation = camera_rotation(&cameras);
-    let (interacts, selects, abilities, uses, throws) = &mut writers;
+    let (interacts, selects, abilities, uses, throws, dodges) = &mut writers;
 
     for (player, transform, quick_slots, inventory, selection) in &players {
         let pads = pads_for(player, &gamepads);
@@ -451,10 +457,27 @@ pub(super) fn gamepad_buttons(
                 attack_nearest: true,
             });
         }
-        if pressed(PAD_BACK) && selection.is_some() {
+        // B clears the selection, unless B is the dodge (the default): then the right stick's
+        // click does. The right stick's click always works.
+        let clear = (pressed(PAD_BACK) && pad.dodge != PAD_BACK) || pressed(PAD_CLEAR_SELECTION);
+        if clear && selection.is_some() {
             selects.write(SelectIntent {
                 player,
                 target: None,
+            });
+        }
+        // Dodge along the left stick, or the way the character faces.
+        if pressed(pad.dodge) {
+            let stick = pads
+                .iter()
+                .map(|p| settings.gamepad.apply_dead_zone(p.left_stick()))
+                .max_by(|a, b| a.length().total_cmp(&b.length()))
+                .unwrap_or(Vec2::ZERO);
+            let direction = stick_to_world(stick, rotation)
+                .map_or_else(|| facing_direction(transform), |d| Vec3::new(d.x, 0.0, d.y));
+            dodges.write(DodgeIntent {
+                entity: player,
+                direction,
             });
         }
         if pressed(pad.next_target) {

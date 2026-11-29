@@ -176,6 +176,11 @@ impl Plugin for UiPlugin {
                 hud::update_statuses,
                 hud::update_channel_bars,
                 hud::update_ability_slots,
+                // The dodge slot, and the toast before the toasts are spawned this frame.
+                (
+                    hud::update_dodge_slots,
+                    hud::tell_dodge_refusals.before(toasts::spawn_toasts),
+                ),
                 hud::update_quick_slots,
                 hud::update_key_labels,
                 hud::update_boss_bar,

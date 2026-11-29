@@ -171,6 +171,8 @@ pub fn key_name(key: KeyCode) -> String {
     match key {
         KeyCode::Escape => "Esc".into(),
         KeyCode::Space => "Space".into(),
+        KeyCode::ShiftLeft => "Shift".into(),
+        KeyCode::ShiftRight => "Right Shift".into(),
         KeyCode::ArrowUp => "Up".into(),
         KeyCode::ArrowDown => "Down".into(),
         KeyCode::ArrowLeft => "Left".into(),

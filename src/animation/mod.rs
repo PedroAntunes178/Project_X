@@ -21,6 +21,7 @@
 //! - `equipment.rs`: shows the equipped weapon, armor and backpack, tinted by tier, glowing per
 //!   inscribed ability.
 //! - `objects.rs`: chest lids, loot popping out, the cauldron's potion surface.
+//! - `dust.rs`: dust kicked up by a dash or a roll (task 36).
 //! - `safety.rs`: the last line of defence (offset, tilt and NaN clamps).
 //! - `clips.rs`: skinned characters (`RigTemplate::Skinned`: every humanoid) play KayKit's
 //!   animation clips as their base layer (chosen per model in content, `ClipSetDef`); the
@@ -35,6 +36,7 @@ mod animator;
 pub mod api;
 mod clips;
 mod corpse;
+mod dust;
 mod equipment;
 mod legs;
 mod objects;
@@ -61,6 +63,7 @@ impl Plugin for AnimationPlugin {
         api::register(app);
         crate::enemies::api::register(app); // messages we send or read
         crate::effects::api::register(app);
+        crate::player::api::register(app); // `DodgeStarted`
         app.add_message::<crate::core::messages::InteractIntent>();
         app.add_systems(FixedPostUpdate, systems::record_ticks)
             .add_systems(
@@ -75,6 +78,7 @@ impl Plugin for AnimationPlugin {
                         .chain(),
                     (equipment::sync_equipment, equipment::fit_equipment).chain(),
                     corpse::animate_corpses,
+                    (dust::kick_up_dust, dust::settle_dust).chain(),
                     (objects::start_lids, objects::animate_lids).chain(),
                     (objects::start_pops, objects::animate_pops).chain(),
                     (objects::find_surfaces, objects::wobble_surfaces).chain(),

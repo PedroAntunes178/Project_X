@@ -73,6 +73,7 @@ impl Plugin for SoundPlugin {
         enemies::api::register(app);
         progression::api::register(app);
         runes::api::register(app);
+        crate::player::api::register(app); // `DodgeStarted`
 
         // Playing files needs Bevy's asset server; without it (a bare test app) the module
         // only registers its messages.
@@ -108,6 +109,7 @@ impl Plugin for SoundPlugin {
                     (
                         reactions::footsteps,
                         reactions::combat_sounds,
+                        reactions::dodge_sounds,
                         reactions::item_sounds,
                         reactions::notification_sounds,
                         reactions::chest_sounds,

@@ -185,6 +185,10 @@ pub struct ClipSet {
     pub use_item: Option<&'static str>,
     pub throw: Option<&'static str>,
     pub interact: Option<&'static str>,
+    /// Dodging (task 36): played sped up to the dodge's duration, on the whole body. The roll
+    /// adds its somersault on top (procedural). `None`: the creature can't dodge, or dodges
+    /// with procedural motion only.
+    pub dodge: Option<&'static str>,
     /// Ground speed (m/s) at which `walk`, played at normal speed, has no foot sliding.
     pub walk_speed: f32,
     /// The same for `run`.
@@ -236,6 +240,7 @@ impl ClipSet {
         use_item: Some("Use_Item"),
         throw: Some("Throw"),
         interact: Some("Interact"),
+        dodge: None,
         walk_speed: 0.52,
         run_speed: 1.87,
         attack_hit_secs: 0.58,
@@ -259,6 +264,7 @@ impl ClipSet {
         names.extend(self.use_item);
         names.extend(self.throw);
         names.extend(self.interact);
+        names.extend(self.dodge);
         names
     }
 

@@ -25,6 +25,7 @@ use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::stats::{Stat, Stats};
 use crate::core::status::{StatusDef, StatusEffects};
+use crate::player::api::{DodgeStarted, Dodging};
 use crate::progression;
 
 /// When chasing a target, send a new `MoveToIntent` once it has moved this far (meters) from
@@ -135,6 +136,17 @@ fn proficiency_level(
     }
 }
 
+/// A dodge (task 36) cancels the dodger's attack order, its windup and its cast: dodging away
+/// from a monster must not walk you straight back to it. While `Dodging` is on, nothing new
+/// starts (`pursue_and_attack` and `start_casts` skip dodgers).
+pub(super) fn cancel_on_dodge(mut commands: Commands, mut dodges: MessageReader<DodgeStarted>) {
+    for dodge in dodges.read() {
+        if let Ok(mut entity) = commands.get_entity(dodge.entity) {
+            entity.remove::<(AttackOrder, Windup, Casting)>();
+        }
+    }
+}
+
 /// `AttackIntent` → `AttackOrder`; foreign `MoveToIntent` → cancel the order (and any windup).
 ///
 /// Move orders are handled first, so "click ground, then click enemy" in the same tick ends
@@ -220,7 +232,12 @@ pub(super) fn pursue_and_attack(
             Option<&Weapon>,
             AttackerData,
         ),
-        (Without<Windup>, Without<Casting>, Without<Dead>),
+        (
+            Without<Windup>,
+            Without<Casting>,
+            Without<Dead>,
+            Without<Dodging>,
+        ),
     >,
     targets: Query<(&Transform, Option<&Faction>, &Health), Without<Dead>>,
     mut moves: MessageWriter<MoveToIntent>,

@@ -19,6 +19,7 @@ use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::RunState;
 use crate::core::stats::{Stat, Stats};
+use crate::player::api::Dodging;
 
 /// Stat XP a player gets for each hit that lands (Strength for melee, Dexterity for
 /// projectiles), before `difficulty::xp_scale`.
@@ -64,10 +65,15 @@ impl DefenderItem<'_, '_> {
 }
 
 /// Applies damage requests: defences, `Health`, `DamageDealt`, and stat XP for the attacker.
+///
+/// A target in the middle of a dodge (its 0.2 s immunity window, task 36) isn't hit at all;
+/// damage over time (poison, burning) still ticks.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_damage(
     mut requests: MessageReader<DamageRequested>,
     abilities: Res<Registry<AbilityDef>>,
     mut defenders: Query<Defender, Without<Dead>>,
+    dodgers: Query<&Dodging>,
     attackers: Query<(Option<&Level>, Has<Player>)>,
     levels: Query<&Level>,
     mut dealt: MessageWriter<DamageDealt>,
@@ -79,6 +85,12 @@ pub(super) fn apply_damage(
         };
         if defender.health.is_dead() {
             continue; // already killed this tick
+        }
+        if request.kind != DamageKind::Status
+            && dodgers.get(request.target).is_ok_and(Dodging::is_immune)
+        {
+            debug!("{} dodged a hit", request.target);
+            continue;
         }
         // Damage over time (poison, burning) ignores defences; everything else is mitigated.
         let damage = if request.kind == DamageKind::Status {

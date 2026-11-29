@@ -58,6 +58,7 @@ use crate::core::registry::Registry;
 use crate::core::rigs::{ClipSet, ClipSetDef, GatherMotion, GatherMotionDef, RigTemplate, bone};
 use crate::core::status::{StatusDef, StatusEffects};
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
+use crate::player::api::DodgeStarted;
 
 /// The clips a skinned creature plays. Added automatically to every creature whose model is
 /// skinned, from the model's [`ClipSetDef`] (a demo may insert its own).
@@ -103,9 +104,10 @@ pub enum Slot {
     UseItem,
     Throw,
     Interact,
+    Dodge,
 }
 
-pub const SLOTS: usize = 13;
+pub const SLOTS: usize = 14;
 pub const BASE_SLOTS: usize = 4;
 
 impl Slot {
@@ -123,6 +125,7 @@ impl Slot {
         Slot::UseItem,
         Slot::Throw,
         Slot::Interact,
+        Slot::Dodge,
     ];
     pub const BASE: [Slot; BASE_SLOTS] = [Slot::Idle, Slot::Walk, Slot::Run, Slot::Death];
 
@@ -146,6 +149,7 @@ impl Slot {
             Slot::UseItem => set.use_item,
             Slot::Throw => set.throw,
             Slot::Interact => set.interact,
+            Slot::Dodge => set.dodge,
         }
     }
 
@@ -159,9 +163,11 @@ impl Slot {
     }
 
     /// Which action wins when two overlap: an attack is never cut short by a flinch (the
-    /// procedural jolt still shows the hit), and neither is cut by a wave or a pick-up.
+    /// procedural jolt still shows the hit), and neither is cut by a wave or a pick-up. A dodge
+    /// cuts everything short (gameplay cancels the attack too).
     pub fn priority(self) -> u8 {
         match self {
+            Slot::Dodge => 4,
             Slot::Attack | Slot::Death => 3,
             Slot::Hit => 2,
             _ => 1,
@@ -234,6 +240,16 @@ pub fn attack_playback_speed(windup_secs: f32, set: &ClipSet) -> f32 {
         return 1.0;
     }
     (set.attack_hit_secs / windup_secs.max(0.05)).clamp(PLAYBACK_RANGE.0, PLAYBACK_RANGE.1)
+}
+
+/// Playback speed of the dodge clip so it plays exactly once over the dodge's duration.
+pub fn dodge_playback_speed(clip_secs: f32, dodge_secs: f32) -> f32 {
+    let speed = clip_secs / dodge_secs.max(0.05);
+    if speed.is_finite() {
+        speed.clamp(PLAYBACK_RANGE.0, PLAYBACK_RANGE.1)
+    } else {
+        1.0
+    }
 }
 
 /// How much an action shows this frame, on each half of the body (0..1).
@@ -552,6 +568,7 @@ pub(super) struct ClipEvents<'w, 's> {
     interacts: MessageReader<'w, 's, InteractIntent>,
     uses: MessageReader<'w, 's, UseItemIntent>,
     throws: MessageReader<'w, 's, ThrowItemIntent>,
+    dodges: MessageReader<'w, 's, DodgeStarted>,
     /// Plants that appeared (remembered in `plants`: foraging takes `Gatherable` away in the
     /// same tick a plant is picked, before we see the `InteractIntent`).
     new_plants: Query<'w, 's, (Entity, &'static Gatherable), Added<Gatherable>>,
@@ -563,7 +580,7 @@ pub(super) struct ClipEvents<'w, 's> {
 /// What happened to one creature this frame.
 #[derive(Debug, Default, Clone)]
 struct Happened {
-    /// The actions it starts: (slot, the attack's windup for attacks).
+    /// The actions it starts: (slot, its timing: the attack's windup, the dodge's duration).
     actions: Vec<(Slot, Option<f32>)>,
     /// Hit: the direction away from the attacker.
     hit_away: Option<Vec3>,
@@ -635,6 +652,12 @@ impl ClipEvents<'_, '_> {
                 .or_default()
                 .actions
                 .push((Slot::Throw, None));
+        }
+        for dodge in self.dodges.read() {
+            out.entry(dodge.entity)
+                .or_default()
+                .actions
+                .push((Slot::Dodge, Some(dodge.dodge.duration_secs)));
         }
         out
     }
@@ -747,13 +770,16 @@ pub(super) fn drive_clips(
             .into_iter()
             .filter(|(slot, _)| clip.nodes[slot.index()].is_some())
             .max_by_key(|(slot, _)| slot.priority());
-        if let (false, Some((slot, windup))) = (dead, strongest)
+        if let (false, Some((slot, timing))) = (dead, strongest)
             && slot.priority() >= running
             && let Some((legs, upper)) = clip.nodes[slot.index()]
         {
-            let speed = match windup {
-                Some(windup) => attack_playback_speed(windup, &clip.set),
-                None => playback_speed(slot, 0.0, &clip.set),
+            let speed = match (slot, timing) {
+                (Slot::Dodge, Some(secs)) => {
+                    dodge_playback_speed(clip.durations[slot.index()], secs)
+                }
+                (_, Some(windup)) => attack_playback_speed(windup, &clip.set),
+                (_, None) => playback_speed(slot, 0.0, &clip.set),
             };
             // A different action ends at once (its weight goes to the new one).
             if let Some(old) = clip.action.filter(|a| a.slot != slot)
@@ -807,7 +833,12 @@ pub(super) fn drive_clips(
             clip.action.map(|a| ActionWeight {
                 slot: a.slot,
                 upper: a.amount,
-                legs: a.amount * clip.legs_share,
+                // A dodge moves the whole body, legs included, even at full speed.
+                legs: if a.slot == Slot::Dodge {
+                    a.amount
+                } else {
+                    a.amount * clip.legs_share
+                },
             }),
         );
         for slot in Slot::ALL {

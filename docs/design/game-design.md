@@ -187,6 +187,19 @@ potion appearances.
   nothing near → nothing happens. Space never walks across the map without a selection.
 - **Spells and throws** aim at the selected monster when there is one (Q/W/E/D cast at it,
   F throws at it right away); otherwise at the cursor (F: throw mode, then click).
+- **Dash or roll (Shift):** a quick evade towards the cursor (with a controller: along the
+  left stick, or the way the character faces). How depends on the race (`DodgeDef`): the
+  **avian dashes** (a quick, low glide, 4 m in 0.3 s), the **orc** does a **heavy shoulder
+  roll** (2.5 m in 0.55 s, a slightly longer cooldown), **human and tiefling roll** (3 m in
+  0.45 s). The character can't be hit for **0.2 s in the middle** of the motion, so timing
+  matters; poison and burning still tick. The dodge follows the floor's points like a walk,
+  only faster: never through walls, doors, deep water or off the island, it stops early at an
+  obstacle. It cancels the walk, the attack and the cast; no attacking or casting during it.
+  A small **cooldown** (about 1.2 s, per player) shows as a shaded "Roll"/"Dash" slot next to
+  the abilities. **Over the carry limit** there is no dodging at all (a toast says so).
+  Footsteps pause during it and a whoosh plays; a dash leaves a trail of dust, a roll turns
+  the body over once (KayKit's `Dodge_Forward` clip with a somersault on top). First numbers:
+  tune after playing.
 - **Default keys (all rebindable):**
 
   | Key | Action |
@@ -196,6 +209,7 @@ potion appearances.
   | F | throw (at the selected monster, else click a target) |
   | 1–4 | potion/food quick slots |
   | Space | interact with the selection, or the nearest thing |
+  | Shift | dash or roll towards the cursor |
   | M | map |
   | other mouse button | select (right if you move with left) |
   | I | inventory / character window |
@@ -213,7 +227,7 @@ potion appearances.
     The camera looks a little ahead of where you walk.
   - **Targeting** uses the selection: LT cycles through nearby monsters and things (what's in
     front first, only what you can see), flicking the right stick selects what lies that way,
-    B clears it. Spells and throws aim at the selected monster; without one, at the nearest
+    clicking the right stick clears it (B too, if B isn't the dodge button). Spells and throws aim at the selected monster; without one, at the nearest
     monster in front (aim assist), else straight ahead. A with nothing selected and nothing in
     reach selects and attacks the nearest monster.
   - **Default layout (in-run buttons rebindable in Settings):**
@@ -226,7 +240,8 @@ potion appearances.
     | RT | throw a quick-slot potion at the selection / nearest monster |
     | LT | next target |
     | right stick (flick) | select what lies that way |
-    | B | clear the selection; in menus and windows: back / close |
+    | B | dash or roll (along the left stick); in menus and windows: back / close |
+    | right stick (click) | clear the selection |
     | D-pad up, right, down, left | quick slots 1–4 |
     | Start | pause (in menus: back / close) |
     | Select | map; hold for half a second: inventory |

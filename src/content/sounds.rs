@@ -66,6 +66,8 @@ pub const FOOTSTEP_SPLASH: SoundId = SoundId("footstep_splash");
 
 /// A melee attack starts (swords, claws, unarmed).
 pub const SWING: SoundId = SoundId("swing");
+/// A dash or a roll (task 36): a quick whoosh (the swing's samples, quieter).
+pub const DODGE_WHOOSH: SoundId = SoundId("dodge_whoosh");
 /// A projectile attack starts (staff bolts).
 pub const STAFF_ATTACK: SoundId = SoundId("staff_attack");
 /// Damage landed, by `DamageKind`.
@@ -288,6 +290,16 @@ pub fn register(app: &mut App) {
             ],
             0.6,
             0.1,
+        ),
+        effect(
+            DODGE_WHOOSH,
+            &[
+                "audio/sfx/swing_1.wav",
+                "audio/sfx/swing_2.wav",
+                "audio/sfx/swing_3.wav",
+            ],
+            0.45,
+            0.15,
         ),
         effect(
             STAFF_ATTACK,

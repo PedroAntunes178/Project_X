@@ -4,11 +4,16 @@
 //! Every race starts with the same stat total (50) and the same total talent bonus (+30% XP
 //! spread over its stats), so races differ in shape, not in power. The numbers are a first
 //! proposal (task 29): tune them after playing.
+//!
+//! Each race also dodges its own way (Shift, task 36): the avian dashes, the orc does a heavy
+//! shoulder roll, human and tiefling roll. Immunity and cooldown are shared
+//! (`core::difficulty`); distance and duration are the race's.
 
 use bevy::prelude::*;
 
 use crate::core::ids::{BodyId, RaceId};
-use crate::core::races::RaceDef;
+use crate::core::difficulty::{DODGE_COOLDOWN_SECS, DODGE_IMMUNE_SECS};
+use crate::core::races::{DodgeDef, DodgeKind, DodgeMove, RaceDef};
 use crate::core::registry::RegisterContent;
 use crate::core::rigs::RigTemplate;
 use crate::core::stats::Stat;
@@ -66,7 +71,46 @@ pub fn register(app: &mut App) {
         starting_stats: [16, 14, 6, 7, 7],
         talent: &[(Stat::Strength, 1.15), (Stat::Toughness, 1.15)],
     });
+
+    // How each race dodges. First proposal: tune after the owner tries them in a fight.
+    app.register_content(DodgeDef {
+        race: HUMAN,
+        dodge: ROLL,
+    })
+    .register_content(DodgeDef {
+        race: TIEFLING,
+        dodge: ROLL,
+    })
+    .register_content(DodgeDef {
+        race: AVIAN,
+        // Light and quick: farther and much faster than a roll.
+        dodge: DodgeMove {
+            kind: DodgeKind::Dash,
+            distance: 4.0,
+            duration_secs: 0.3,
+            ..ROLL
+        },
+    })
+    .register_content(DodgeDef {
+        race: ORC,
+        // Heavy: shorter and a bit slower, and a little longer to get up again.
+        dodge: DodgeMove {
+            distance: 2.5,
+            duration_secs: 0.55,
+            cooldown_secs: DODGE_COOLDOWN_SECS + 0.2,
+            ..ROLL
+        },
+    });
 }
+
+/// The roll of humans and tieflings: 3 m in 0.45 s.
+const ROLL: DodgeMove = DodgeMove {
+    kind: DodgeKind::Roll,
+    distance: 3.0,
+    duration_secs: 0.45,
+    cooldown_secs: DODGE_COOLDOWN_SECS,
+    immune_secs: DODGE_IMMUNE_SECS,
+};
 
 #[cfg(test)]
 mod tests {
@@ -80,6 +124,28 @@ mod tests {
         app.world_mut()
             .remove_resource::<Registry<RaceDef>>()
             .unwrap()
+    }
+
+    #[test]
+    fn every_race_dodges_its_own_way() {
+        let mut app = App::new();
+        register(&mut app);
+        let world = app.world();
+        let dodges = world.resource::<Registry<DodgeDef>>();
+        for race in world.resource::<Registry<RaceDef>>().iter() {
+            let dodge = dodges.get(race.id).expect("every race has a dodge").dodge;
+            assert_eq!(dodge.validate(), Ok(()), "{}", race.id);
+            assert_eq!(dodge.immune_secs, DODGE_IMMUNE_SECS);
+        }
+        let kind = |race| dodges.get(race).unwrap().dodge.kind;
+        assert_eq!(kind(AVIAN), DodgeKind::Dash);
+        assert_eq!(kind(ORC), DodgeKind::Roll);
+        assert_eq!(kind(HUMAN), DodgeKind::Roll);
+        let orc = dodges.get(ORC).unwrap().dodge;
+        let human = dodges.get(HUMAN).unwrap().dodge;
+        assert!(orc.distance < human.distance && orc.duration_secs > human.duration_secs);
+        // The human's roll is also the default for races without one.
+        assert_eq!(human, DodgeMove::DEFAULT);
     }
 
     #[test]

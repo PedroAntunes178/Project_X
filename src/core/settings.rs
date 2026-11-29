@@ -93,6 +93,8 @@ pub struct Keybindings {
     pub quick_slots: [KeyCode; 4],
     /// Interact with the selection, or with the nearest thing in reach.
     pub interact: KeyCode,
+    /// Dash or roll towards the cursor (task 36). On either Shift key, both work.
+    pub dodge: KeyCode,
     pub map: KeyCode,
     /// Inventory / character window.
     pub inventory: KeyCode,
@@ -116,6 +118,7 @@ impl Default for Keybindings {
                 KeyCode::Digit4,
             ],
             interact: KeyCode::Space,
+            dodge: KeyCode::ShiftLeft,
             map: KeyCode::KeyM,
             inventory: KeyCode::KeyI,
             pause: KeyCode::Escape,
@@ -190,6 +193,9 @@ pub struct GamepadBindings {
     pub throw: GamepadButton,
     /// Select the next monster or thing nearby (what's in front first).
     pub next_target: GamepadButton,
+    /// Dash or roll along the left stick (or ahead). B by default; with the dodge on B, the
+    /// right stick's click clears the selection instead (see [`PAD_CLEAR_SELECTION`]).
+    pub dodge: GamepadButton,
     pub quick_slots: [GamepadButton; 4],
     /// A short press opens the map; holding it opens the inventory.
     pub map: GamepadButton,
@@ -205,6 +211,7 @@ impl Default for GamepadBindings {
             armor_spell_2: GamepadButton::RightTrigger,
             throw: GamepadButton::RightTrigger2,
             next_target: GamepadButton::LeftTrigger2,
+            dodge: GamepadButton::East,
             quick_slots: [
                 GamepadButton::DPadUp,
                 GamepadButton::DPadRight,
@@ -220,6 +227,16 @@ impl Default for GamepadBindings {
 pub const PAD_CONFIRM: GamepadButton = GamepadButton::South;
 pub const PAD_BACK: GamepadButton = GamepadButton::East;
 pub const PAD_PAUSE: GamepadButton = GamepadButton::Start;
+/// Clears the selection in a run, besides B when B isn't the dodge button.
+pub const PAD_CLEAR_SELECTION: GamepadButton = GamepadButton::RightThumb;
+
+/// Keys an old settings file's dodge moves to when Shift is already taken by another action.
+const DODGE_FALLBACK_KEYS: [KeyCode; 4] = [
+    KeyCode::ShiftLeft,
+    KeyCode::ShiftRight,
+    KeyCode::KeyR,
+    KeyCode::KeyV,
+];
 
 /// Keys an old settings file's map is moved to when its key is now taken by Interact: M first,
 /// then a few others in case the player had already bound M to something else.
@@ -235,6 +252,7 @@ impl Keybindings {
             self.armor_spell_2,
             self.throw,
             self.interact,
+            self.dodge,
             self.map,
             self.inventory,
             self.pause,
@@ -260,6 +278,31 @@ impl Keybindings {
             .find(|key| !taken.contains(key))?;
         self.map = free;
         Some(free)
+    }
+
+    /// Fixes bindings from a settings file older than the dodge key (task 36): such a file gets
+    /// the default (left Shift), which another action may already use. The dodge then moves to
+    /// the first free key of [`DODGE_FALLBACK_KEYS`]. Returns its new key when it moved.
+    pub fn upgrade_dodge_binding(&mut self) -> Option<KeyCode> {
+        let mut others = self.all_keys();
+        // `all_keys` lists the dodge once; remove it so only the *other* keys count.
+        if let Some(i) = others.iter().position(|k| *k == self.dodge) {
+            others.remove(i);
+        }
+        if !others.contains(&self.dodge) {
+            return None;
+        }
+        let free = DODGE_FALLBACK_KEYS
+            .into_iter()
+            .find(|key| !others.contains(key))?;
+        self.dodge = free;
+        Some(free)
+    }
+
+    /// Is `key` the dodge key? Either Shift counts when the dodge is on a Shift.
+    pub fn is_dodge(&self, key: KeyCode) -> bool {
+        let shift = |k| matches!(k, KeyCode::ShiftLeft | KeyCode::ShiftRight);
+        key == self.dodge || (shift(key) && shift(self.dodge))
     }
 }
 
@@ -299,10 +342,33 @@ mod tests {
     }
 
     #[test]
+    fn the_dodge_is_on_shift_and_avoids_taken_keys() {
+        let mut keys = Settings::default().keys;
+        assert_eq!(keys.dodge, KeyCode::ShiftLeft);
+        assert!(keys.is_dodge(KeyCode::ShiftRight));
+        assert!(!keys.is_dodge(KeyCode::Space));
+        assert_eq!(keys.upgrade_dodge_binding(), None);
+        // An old file that had put the throw on left Shift: the dodge takes right Shift.
+        let old = "(keys: (throw: ShiftLeft))";
+        let mut settings: Settings = ron::from_str(old).unwrap();
+        assert_eq!(settings.keys.dodge, KeyCode::ShiftLeft);
+        assert_eq!(
+            settings.keys.upgrade_dodge_binding(),
+            Some(KeyCode::ShiftRight)
+        );
+        assert_eq!(settings.keys.upgrade_dodge_binding(), None, "only once");
+        keys.throw = KeyCode::ShiftLeft;
+        keys.map = KeyCode::ShiftRight;
+        assert_eq!(keys.upgrade_dodge_binding(), Some(KeyCode::KeyR));
+        assert!(!keys.is_dodge(KeyCode::ShiftLeft));
+    }
+
+    #[test]
     fn settings_without_a_gamepad_section_get_the_default_layout() {
         let settings: Settings = ron::from_str("(move_button: Left)").unwrap();
         assert_eq!(settings.gamepad, GamepadSettings::default());
         assert_eq!(settings.gamepad.buttons.interact, GamepadButton::South);
+        assert_eq!(settings.gamepad.buttons.dodge, GamepadButton::East);
         // And the section survives a save and load.
         let mut changed = Settings::default();
         changed.gamepad.buttons.map = GamepadButton::Start;

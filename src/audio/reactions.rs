@@ -26,8 +26,8 @@ use crate::animation::api::FootPlanted;
 use crate::chests::api::{KeyNeeded, Opened};
 use crate::combat::api::AbilityCast;
 use crate::content::sounds::{
-    ABILITY_LEARNED, CHEST_OPEN, COINS, LEVEL_UP, PICKUP, POTION_IDENTIFIED, POTION_SHATTER,
-    SPELL_CAST, UI_ERROR,
+    ABILITY_LEARNED, CHEST_OPEN, COINS, DODGE_WHOOSH, LEVEL_UP, PICKUP, POTION_IDENTIFIED,
+    POTION_SHATTER, SPELL_CAST, UI_ERROR,
 };
 use crate::core::biomes::BiomeDef;
 use crate::core::components::{Health, Player, Weapon};
@@ -43,6 +43,7 @@ use crate::crafting::api::CraftRefused;
 use crate::effects::api::{ItemUseRefused, PotionIdentified, PotionShattered, ThrowItemIntent};
 use crate::enemies::api::Monster;
 use crate::merchants::api::{TradeRefused, Traded};
+use crate::player::api::DodgeStarted;
 use crate::progression::api::SkillLeveledUp;
 use crate::runes::api::{AbilityLearned, RunesRefused};
 
@@ -104,6 +105,21 @@ pub fn footsteps(
         sounds.write(PlaySound {
             sound: rules::footstep_for(step.terrain, ground),
             at: Some(step.position),
+        });
+    }
+}
+
+/// The whoosh of a dash or a roll (task 36). Footsteps pause by themselves during a dodge: the
+/// animation module plants no feet then.
+pub fn dodge_sounds(
+    mut dodges: MessageReader<DodgeStarted>,
+    positions: Query<&GlobalTransform>,
+    mut sounds: MessageWriter<PlaySound>,
+) {
+    for dodge in dodges.read() {
+        sounds.write(PlaySound {
+            sound: DODGE_WHOOSH,
+            at: positions.get(dodge.entity).ok().map(GlobalTransform::translation),
         });
     }
 }

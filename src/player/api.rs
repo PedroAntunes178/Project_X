@@ -1,5 +1,5 @@
 //! The player module's public face: its system sets, the reach rule for interacting with
-//! things, and the message sent when something can't be reached.
+//! things, the message sent when something can't be reached, and dodging (task 36).
 //!
 //! Other modules may use only what this file exposes (see `CLAUDE.md`, "Module APIs").
 
@@ -62,11 +62,109 @@ pub struct InteractionOutOfReach {
     pub target: Entity,
 }
 
+// ---------------------------------------------------------------------------------------------
+// Dodging: a dash or a roll (task 36)
+// ---------------------------------------------------------------------------------------------
+
+pub use crate::core::races::{DodgeKind, DodgeMove};
+
+/// Dodge (Shift, or B on a controller): `entity` dashes or rolls along `direction` (horizontal,
+/// any length; zero means "the way it faces"). Input writes it for players; the player module
+/// carries it out for any entity with a [`Dodger`], so a monster could dodge too.
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct DodgeIntent {
+    pub entity: Entity,
+    pub direction: Vec3,
+}
+
+/// This entity can dodge, and how. Players get it from their race (`core::races::DodgeDef`).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct Dodger(pub DodgeMove);
+
+/// Time until the next dodge (seconds); `total` is the whole wait, for the HUD's shade.
+/// Added together with [`Dodger`].
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Reflect)]
+pub struct DodgeCooldown {
+    pub remaining: f32,
+    pub total: f32,
+}
+
+impl DodgeCooldown {
+    pub fn is_ready(&self) -> bool {
+        self.remaining.is_nan() || self.remaining <= 0.0
+    }
+
+    /// How much of the wait is left: 1 just after dodging, 0 when ready.
+    pub fn fraction(&self) -> f32 {
+        if self.total > 0.0 && self.remaining.is_finite() {
+            (self.remaining / self.total).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// On an entity in the middle of a dodge (gameplay state, in `FixedUpdate`). While it's there
+/// the entity follows the dodge instead of its walk, can't attack or cast (combat checks), and
+/// can't be hit during the immunity window ([`Dodging::is_immune`]). The animation module
+/// shows it; the audio module pauses footsteps.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Reflect)]
+pub struct Dodging {
+    pub dodge: DodgeMove,
+    /// Horizontal, unit length.
+    pub direction: Vec3,
+    /// Seconds since it started.
+    pub elapsed: f32,
+}
+
+impl Dodging {
+    /// In the immunity window right now (the middle of the motion)?
+    pub fn is_immune(&self) -> bool {
+        self.dodge.is_immune_at(self.elapsed)
+    }
+
+    /// 0 at the start, 1 at the end.
+    pub fn progress(&self) -> f32 {
+        if self.dodge.duration_secs > 0.0 {
+            (self.elapsed / self.dodge.duration_secs).clamp(0.0, 1.0)
+        } else {
+            1.0
+        }
+    }
+}
+
+/// A dodge started (for the animation, the whoosh and anything else that reacts to it).
+#[derive(Message, Debug, Clone, Copy, PartialEq)]
+pub struct DodgeStarted {
+    pub entity: Entity,
+    pub dodge: DodgeMove,
+    /// Horizontal, unit length.
+    pub direction: Vec3,
+}
+
+/// Why a dodge didn't happen (only the reasons worth telling the player).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DodgeRefusal {
+    /// Over the carry limit (`inventory::api::Encumbered`): no dodging at all.
+    Encumbered,
+    /// Still waiting for the cooldown.
+    CoolingDown,
+}
+
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DodgeRefused {
+    pub entity: Entity,
+    pub reason: DodgeRefusal,
+}
+
 /// Registers this module's messages. The module's own plugin calls it; a plugin that reads or
 /// writes one of these messages calls it too, so it also works in tests and demos without this
 /// module (registering twice is harmless: Bevy skips messages it already knows).
 pub fn register(app: &mut App) {
     app.add_message::<InteractionOutOfReach>()
         .add_message::<SelectIntent>()
-        .add_message::<QuickInteractIntent>();
+        .add_message::<QuickInteractIntent>()
+        .add_message::<DodgeIntent>()
+        .add_message::<DodgeStarted>()
+        .add_message::<DodgeRefused>();
 }
