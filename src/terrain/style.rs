@@ -80,15 +80,21 @@ use Feature as F;
 use WallProp::*;
 
 /// Verdant Ruins: crumbling walls, rubble that clusters around them, and nature taking over
-/// (grass and moss grow near ruins).
+/// (grass and moss grow near ruins, trees in groves with bushes at their feet).
 pub const RUINS: TerrainStyle = TerrainStyle {
     name: "ruins",
     variants: Variants::Only(&["dirt", "moss", "rocky"]),
-    ground_decor: &[(Grass, 3.0), (Rocks, 0.8), (Rubble, 0.5), (Light, 0.3)],
+    ground_decor: &[
+        (Grass, 3.0),
+        (Bush, 0.8),
+        (Rocks, 0.8),
+        (Rubble, 0.5),
+        (Light, 0.3),
+    ],
     liquid_decor: &[],
     shallow_decor: &[(Reeds, 3.0), (Stones, 1.0)],
     light_prop: Prop::Torch,
-    wall_props: &[(Pillar, 2.0), (Ruin, 3.0), (Boulder, 0.5)],
+    wall_props: &[(Pillar, 2.0), (Ruin, 3.0), (Tree, 1.2), (Boulder, 0.5)],
     spread_out: &[Rocks, Light],
     waterfalls: true,
     icicles: false,
@@ -115,6 +121,17 @@ pub const RUINS: TerrainStyle = TerrainStyle {
             near: &[F::Wall(Ruin), F::Wall(Pillar), F::Decor(Rubble)],
             bonus: 3.0,
         },
+        // Groves: trees grow near trees, bushes at their feet.
+        Cluster {
+            feature: F::Wall(Tree),
+            near: &[F::Wall(Tree)],
+            bonus: 3.0,
+        },
+        Cluster {
+            feature: F::Decor(Bush),
+            near: &[F::Wall(Tree), F::Decor(Bush)],
+            bonus: 3.0,
+        },
         Cluster {
             feature: F::Variant("moss"),
             near: &[F::Wall(Ruin), F::Wall(Pillar), F::Decor(Rubble)],
@@ -124,7 +141,7 @@ pub const RUINS: TerrainStyle = TerrainStyle {
 };
 
 /// Frost Caverns: rock and ice, icicles under every cliff edge, pools that freeze over in
-/// patches, crystals for light. No ruins, no moss.
+/// patches, crystals for light, a few bare trees. No ruins, no moss.
 pub const ICE_CAVES: TerrainStyle = TerrainStyle {
     name: "ice_caves",
     variants: Variants::Only(&["rocky", "icy"]),
@@ -132,7 +149,7 @@ pub const ICE_CAVES: TerrainStyle = TerrainStyle {
     liquid_decor: &[(IceFloe, 1.0)],
     shallow_decor: &[(Stones, 2.0), (Reeds, 0.5)],
     light_prop: Prop::Crystal,
-    wall_props: &[(Boulder, 3.0), (Pillar, 1.0)],
+    wall_props: &[(Boulder, 3.0), (Pillar, 1.0), (BareTree, 0.8)],
     spread_out: &[Light],
     waterfalls: true,
     icicles: true,

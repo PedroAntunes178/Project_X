@@ -1,5 +1,6 @@
 //! Items: weapons, armor, backpacks, runes, keys, potions, materials and special items.
-//! Owned by several tasks; each section says which. M1 placeholders for now.
+//! Owned by several tasks; each section says which. The models are KayKit pieces (task 35,
+//! `tools/blender/kaykit_props.py`), sized to read on the ground where items lie as loot.
 
 use bevy::prelude::*;
 
@@ -19,6 +20,9 @@ pub const SWORD_ITEM: ItemId = ItemId("sword");
 pub const STAFF_BOLT_MODEL: ModelId = ModelId("staff_bolt");
 pub const ARCANE_BOLT_MODEL: ModelId = ModelId("arcane_bolt");
 pub const STAFF_ITEM: ItemId = ItemId("staff");
+/// The upgrades of the starting weapons (tier 2, KayKit models): what the wooden ones lead to.
+pub const KNIGHTS_SWORD: ItemId = ItemId("knights_sword");
+pub const MAGES_STAFF: ItemId = ItemId("mages_staff");
 pub const TRAVELER_GARB: ItemId = ItemId("traveler_garb");
 pub const IRON_MAIL: ItemId = ItemId("iron_mail");
 pub const RANGER_LEATHERS: ItemId = ItemId("ranger_leathers");
@@ -81,12 +85,9 @@ fn default_weight(kind: &ItemKind) -> f32 {
     }
 }
 
-/// Registers an item together with a placeholder model of the same name.
-fn add(app: &mut App, shape: PlaceholderShape, color: Color, def: ItemDef) {
-    add_with_gltf(app, None, shape, color, def);
-}
-
-/// Like `add`, but with a real model file under `assets/` (the placeholder is the fallback).
+/// Registers an item together with its model (same name as the item): the file under `assets/`
+/// (most are built from KayKit pieces by `tools/blender/kaykit_props.py`) and the placeholder
+/// shape shown if it fails to load.
 fn add_with_gltf(
     app: &mut App,
     gltf: Option<&'static str>,
@@ -137,9 +138,42 @@ pub fn register(app: &mut App) {
                 proficiency: SWORD,
                 active_slots: 1,
                 passive_slots: 0,
-                upgrades_to: &[],
+                upgrades_to: &[KNIGHTS_SWORD],
             }),
         ),
+    );
+    // KayKit Adventurers' `sword_1handed` (`tools/blender/kaykit_props.py`).
+    add_with_gltf(
+        app,
+        Some("models/props/knights_sword.glb"),
+        PlaceholderShape::Cuboid {
+            size: Vec3::new(0.08, 0.08, 0.9),
+        },
+        Color::srgb(0.75, 0.75, 0.8),
+        ItemDef {
+            description: "Real steel, well balanced. Hits harder and swings faster than wood.",
+            tier: 2,
+            weight: 3.0,
+            requirements: &[Requirement::Skill(SWORD, 3)],
+            ..item(
+                KNIGHTS_SWORD,
+                "Knight's Sword",
+                1,
+                80,
+                ItemKind::Weapon(WeaponInfo {
+                    stats: WeaponStats {
+                        damage: 15.0,
+                        cooldown: 0.55,
+                        range: 1.7,
+                        style: AttackStyle::Melee { arc_degrees: 110.0 },
+                    },
+                    proficiency: SWORD,
+                    active_slots: 2,
+                    passive_slots: 1,
+                    upgrades_to: &[],
+                }),
+            )
+        },
     );
     add_with_gltf(
         app,
@@ -164,10 +198,44 @@ pub fn register(app: &mut App) {
                 proficiency: STAFF,
                 active_slots: 1,
                 passive_slots: 0,
-                // Weapon tree: add e.g. ItemId("fire_staff") here once it exists.
-                upgrades_to: &[],
+                // Weapon tree: add more (e.g. a fire staff) next to the Mage's Staff.
+                upgrades_to: &[MAGES_STAFF],
             }),
         ),
+    );
+    // KayKit Adventurers' `staff` (`tools/blender/kaykit_props.py`).
+    add_with_gltf(
+        app,
+        Some("models/props/mages_staff.glb"),
+        PlaceholderShape::Cylinder {
+            radius: 0.04,
+            height: 1.4,
+        },
+        Color::srgb(0.45, 0.3, 0.55),
+        ItemDef {
+            description: "A mage's staff with a crystal at its head. Stronger, quicker bolts.",
+            tier: 2,
+            weight: 2.5,
+            requirements: &[Requirement::Skill(STAFF, 3)],
+            ..item(
+                MAGES_STAFF,
+                "Mage's Staff",
+                1,
+                80,
+                ItemKind::Weapon(WeaponInfo {
+                    stats: WeaponStats {
+                        damage: 11.0,
+                        cooldown: 0.7,
+                        range: 9.0,
+                        style: AttackStyle::Projectile { speed: 14.0 },
+                    },
+                    proficiency: STAFF,
+                    active_slots: 2,
+                    passive_slots: 1,
+                    upgrades_to: &[],
+                }),
+            )
+        },
     );
 
     // Projectiles fired by weapons and spells (combat moves them; these are just the looks).
@@ -187,8 +255,9 @@ pub fn register(app: &mut App) {
     }
 
     // --- Armor. Owned by: inventory (task 4). ---
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/traveler_garb.glb"),
         small,
         Color::srgb(0.55, 0.45, 0.3),
         item(
@@ -204,8 +273,9 @@ pub fn register(app: &mut App) {
             }),
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/iron_mail.glb"),
         small,
         Color::srgb(0.45, 0.45, 0.5),
         ItemDef {
@@ -228,8 +298,9 @@ pub fn register(app: &mut App) {
     );
 
     // Tier 2: rune slots (armor leans passive: never more active than passive slots).
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/ranger_leathers.glb"),
         small,
         Color::srgb(0.35, 0.45, 0.25),
         ItemDef {
@@ -255,8 +326,9 @@ pub fn register(app: &mut App) {
             )
         },
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/steel_plate.glb"),
         small,
         Color::srgb(0.6, 0.62, 0.68),
         ItemDef {
@@ -287,8 +359,9 @@ pub fn register(app: &mut App) {
     let pack = PlaceholderShape::Cuboid {
         size: Vec3::new(0.4, 0.5, 0.25),
     };
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/basic_backpack.glb"),
         pack,
         Color::srgb(0.5, 0.38, 0.25),
         item(
@@ -299,8 +372,9 @@ pub fn register(app: &mut App) {
             ItemKind::Backpack { capacity: 10.0 },
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/warriors_pack.glb"),
         pack,
         Color::srgb(0.45, 0.2, 0.15),
         ItemDef {
@@ -315,8 +389,9 @@ pub fn register(app: &mut App) {
             )
         },
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/magic_pocket.glb"),
         pack,
         Color::srgb(0.45, 0.3, 0.7),
         ItemDef {
@@ -348,8 +423,9 @@ pub fn register(app: &mut App) {
         (RUNE_BATTLE_CRY, "Rune of Battle Cry", BATTLE_CRY, 1),
     ];
     for (id, name, ability, tier) in runes {
-        add(
+        add_with_gltf(
             app,
+            Some("models/props/rune.glb"),
             rune,
             Color::srgb(0.35, 0.35, 0.45),
             ItemDef {
@@ -361,8 +437,9 @@ pub fn register(app: &mut App) {
     }
 
     // --- Materials. Rune Ink owned by: crafting (task 8). ---
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/rune_ink.glb"),
         bottle,
         Color::srgb(0.1, 0.1, 0.25),
         ItemDef {
@@ -373,8 +450,9 @@ pub fn register(app: &mut App) {
 
     // --- Keys. Owned by: chests (task 16). ---
     // Keys weigh nothing. The chests module recognises them by `ItemKind::Key(kind)`.
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/tower_key.glb"),
         small,
         Color::srgb(0.6, 0.3, 0.9),
         ItemDef {
@@ -406,8 +484,11 @@ pub fn register(app: &mut App) {
     );
 
     // --- Potions. Owned by: effects (task 17). ---
-    add(
+    // Every potion shows the same grey bottle (`potion.glb`): potions are unidentified until
+    // drunk and their bottle shapes are shuffled every run, so the model must not give them away.
+    add_with_gltf(
         app,
+        Some("models/props/potion.glb"),
         bottle,
         Color::srgb(0.85, 0.1, 0.1),
         item(
@@ -424,8 +505,9 @@ pub fn register(app: &mut App) {
             }),
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/potion.glb"),
         bottle,
         Color::srgb(0.6, 0.85, 1.0),
         item(
@@ -452,8 +534,9 @@ pub fn register(app: &mut App) {
             }),
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/potion.glb"),
         bottle,
         Color::srgb(1.0, 0.6, 0.1),
         ItemDef {
@@ -488,8 +571,9 @@ pub fn register(app: &mut App) {
     );
     // A temporary stat boost: enough Strength can switch on gear or abilities whose
     // requirements you don't meet yet (requirements are checked against effective stats).
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/potion.glb"),
         bottle,
         Color::srgb(0.7, 0.15, 0.4),
         ItemDef {
@@ -533,8 +617,9 @@ pub fn register(app: &mut App) {
     });
     // What a failed brew turns into (owned by crafting, task 8): a weak poison that can be
     // thrown, used to coat a weapon, or sold for a few coins.
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/potion.glb"),
         bottle,
         Color::srgb(0.35, 0.4, 0.15),
         item(
@@ -568,8 +653,9 @@ pub fn register(app: &mut App) {
     );
 
     // --- Tools and special items. Owned by: effects (task 17); the orb by Phase 2. ---
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/returning_feather.glb"),
         small,
         Color::WHITE,
         item(
@@ -583,8 +669,9 @@ pub fn register(app: &mut App) {
             },
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/cartographers_scroll.glb"),
         small,
         Color::srgb(0.9, 0.85, 0.7),
         item(
@@ -598,8 +685,9 @@ pub fn register(app: &mut App) {
             },
         ),
     );
-    add(
+    add_with_gltf(
         app,
+        Some("models/props/past_knowledge_orb.glb"),
         PlaceholderShape::Sphere { radius: 0.15 },
         Color::srgb(0.5, 0.8, 1.0),
         item(

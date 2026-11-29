@@ -2,7 +2,7 @@
 //!
 //! Food gives long, mild buffs, unlike potions (strong and instant). Eating goes through the
 //! effects module like any usable item (`ItemKind::Food { effects }`), so food only needs an
-//! `ItemDef` and a placeholder model. The recipes that make it are in `crafting/recipes.rs`.
+//! `ItemDef` and a model. The recipes that make it are in `crafting/recipes.rs`.
 
 use bevy::prelude::*;
 
@@ -98,13 +98,24 @@ fn food(
     }
 }
 
+/// The model file of a food item (named like the item).
+fn food_model(id: ItemId) -> Option<&'static str> {
+    match id {
+        SUNBERRY_TART => Some("models/props/sunberry_tart.glb"),
+        HEARTY_STEW => Some("models/props/hearty_stew.glb"),
+        // A new food shows its placeholder until it gets a model.
+        _ => None,
+    }
+}
+
 pub fn register(app: &mut App) {
     for (def, color, shape) in foods() {
         app.register_content(ModelDef {
             id: def.model,
             shape,
             color,
-            gltf: None,
+            // KayKit's bowls (task 35, `tools/blender/kaykit_props.py`).
+            gltf: food_model(def.id),
             rig: RigTemplate::Single,
         })
         .register_content(def);

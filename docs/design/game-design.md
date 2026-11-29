@@ -389,6 +389,18 @@ flickering light in the palette's light colour. **Doors** are terrain, not model
 Opening a door turns it into an `OpenDoor`, and floor memory brings it back as one, so an opened
 door still looks open when you return. The ore node and the tree are modelled as decoration
 (not gatherables) and not placed on floors yet.
+**Items, stations and stairs** are built by `tools/blender/kaykit_props.py` from KayKit pieces
+(copied into `assets/models/kaykit/props/`, see `assets/models/LICENSES.md`), with our own models
+where KayKit has nothing that fits (the feather, the Past Knowledge Orb, the rat's tail and
+crown). An item has one model, sized to be seen where it lies on the ground as loot; only weapons
+are held (origin at the grip). Items keep their own colours on every biome. All potions share
+one grey bottle, because potions are unidentified and their bottles shuffled every run: a model
+per potion would give them away. The stairs down are a stairwell standing on the floor (the
+terrain can't be dug into), with darker red stone and skull candles before a boss.
+**Decoration** (pillars, ruins, boulders, rocks, grass, rubble, bushes and trees) is KayKit too,
+baked into the terrain block set by `terrain_blocks.py` in greys the game paints with the
+biome's palette; a tree's bark keeps its brown. Trees stand on wall points (they block the way
+like boulders): leafy groves on Verdant floors, bare trees in the Frost Caverns.
 **Humanoids are skinned** (KayKit's `Rig_Medium` skeleton), always: the four playable characters
 (Wanderer, Avian Swordsman, Tiefling, Orc Raider), the NPCs, the
 skeleton, the golem, the Rat King and the Stone Warden. Everything else (rats, slimes, floating

@@ -81,13 +81,15 @@ The pieces (mesh names are what the game looks for)
     liquid_<shape>           liquid surface + falls, same 5 shapes as the ground blocks
     bridge_<shape>           bridge deck (planks at y = 1, railings along the open sides)
     prop_<name>              props in METERS, standing on y = 0 at the origin:
-        pillar, ruin, boulder   on `Terrain::Wall` points (chosen by WFC, "ruins cluster")
+        pillar, ruin, boulder,  on `Terrain::Wall` points (chosen by WFC, "ruins cluster")
+        tree, bare_tree         (KayKit models, see kaykit_prop)
         wall_segment            between neighbouring wall points: x from 0 to 1 (stretched)
         secret_wall             a ruin with a subtle crack (`Terrain::SecretWall`)
         door                    locked door, spanning x = -1..1 (`Terrain::LockedDoor`):
                                 KayKit's dungeon doorway cut down to its arch (see door_props)
         door_open               the same, the door swung open (`Terrain::OpenDoor`)
-        grass, rocks, rubble    decoration on flat ground (WFC, per terrain style)
+        grass, rocks, rubble,   decoration on flat ground (WFC, per terrain style)
+        bush
         torch, crystal          light sources (the biome picks which; the game adds a light)
         icicles                 hang from a cliff edge: x = -1..1, from y = 0 down, in front of
                                 the face (z >= 0), facing +z (ice caves)
@@ -516,42 +518,121 @@ def stone(p):
     return grey(NEUTRAL * (0.85 + 0.25 * jitter(*p, seed=11)))
 
 
-def prop_pillar():
+# Decoration from KayKit (task 35): Forest Nature Pack rocks, grass, bushes and trees, Dungeon
+# Pack pillar, broken wall and rubble (copied unchanged into assets/models/kaykit/props/, see
+# assets/models/LICENSES.md). Their texture colours are sampled per face and turned into greys,
+# so the game paints them with the biome's palette (`Prop::tint`); a tree's bark keeps its
+# brown (`Tint::Greys`: coloured vertices are kept).
+KAYKIT_PROPS = os.path.join(PROJECT, "assets", "models", "kaykit", "props")
+
+
+def luminance(c):
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def kaykit_prop(name, pack, filename, height=None, size=None, keep=None, darken=None,
+                shade=1.0, contrast=1.0):
+    """A prop from a KayKit model: scaled to `height` (or its largest side to `size`), standing
+    on y = 0, centred. Faces become greys (median brightness = NEUTRAL * `shade`, differences
+    from it scaled by `contrast`, so KayKit's soft swatches read as rock), except faces whose
+    colour `keep(colour)` accepts, which keep their colour; `darken(points)` can return a factor
+    to darken some faces (the secret wall's crack)."""
+    from mathutils import Matrix, Vector
+
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(KAYKIT_PROPS, pack, filename))
+    imported = [o for o in bpy.data.objects if o not in before]
+    bpy.context.view_layer.update()
+    meshes = [o for o in imported if o.type == "MESH"]
+    corners = [o.matrix_world @ v.co for o in meshes for v in o.data.vertices]
+    lo = Vector([min(c[i] for c in corners) for i in range(3)])
+    hi = Vector([max(c[i] for c in corners) for i in range(3)])
+    if height is not None:
+        scale = height / (hi.z - lo.z)
+    else:
+        scale = size / max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
+    centre = Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z))
+    matrix = Matrix.Scale(scale, 4) @ Matrix.Translation(-centre)
+    faces = [f for o in meshes for f in kaykit_faces(o, matrix)]
+    for obj in imported:
+        bpy.data.objects.remove(obj)
+
+    greys = [luminance(c) for _, c in faces if not (keep and keep(c))]
+    mid = sorted(greys)[len(greys) // 2] if greys else 1.0
     b = Builder()
-    b.prism(circle(0.62, 8, math.pi / 8), 0.0, 0.3, stone, (0, 0))
-    b.prism(circle(0.45, 8, math.pi / 8), 0.3, 2.5, stone, (0, 0))
-    b.prism(circle(0.6, 8, math.pi / 8), 2.5, 2.75, stone, (0, 0))
-    return b.build("prop_pillar")
+    for pts, colour in faces:
+        if keep and keep(colour):
+            r, g, bl = (x * k for x, k in zip(colour, BARK_SHADE))
+            if abs(r - g) < 0.01 and abs(g - bl) < 0.01:
+                r = r * 1.04 + 0.005  # never exactly grey, so the game keeps it
+            c = (r, g, bl, 1.0)
+        else:
+            relative = 1.0 + (luminance(colour) / max(mid, 1e-4) - 1.0) * contrast
+            c = grey(max(0.05, min(1.0, NEUTRAL * shade * relative)))
+        if darken:
+            k = darken(pts)
+            c = (c[0] * k, c[1] * k, c[2] * k, 1.0)
+        b.face(pts, c, newell(pts))
+    return b.build(name)
 
 
-def ruin_wall(b, width, depth, heights, crack=False):
-    """A wall slab along x with a jagged top: one column per entry in `heights`."""
-    n = len(heights)
-    for i, h in enumerate(heights):
-        x0 = -width / 2 + width * i / n
-        x1 = -width / 2 + width * (i + 1) / n
-        outline = [(x0, -depth / 2), (x1, -depth / 2), (x1, depth / 2), (x0, depth / 2)]
+# KayKit's bark is a bright orange; this turns it into a darker, less saturated bark brown.
+BARK_SHADE = (0.42, 0.75, 1.1)
 
-        def colour(p, i=i):
-            c = stone(p)
-            if crack and i == n // 2:
-                return grey(c[0] * 0.55)  # the subtle hint: one darker, cracked column
-            return c
 
-        b.prism(outline, 0.0, h, colour, ((x0 + x1) / 2, 0.0))
+def is_bark(c):
+    """KayKit's tree trunks: brown (red clearly above blue)."""
+    r, g, b = c
+    return r > b * 1.4 and r > g
+
+
+def prop_pillar():
+    return kaykit_prop("prop_pillar", "dungeon", "pillar.gltf", height=2.75)
 
 
 def prop_ruin():
-    b = Builder()
-    ruin_wall(b, 1.8, 0.6, [1.9, 1.4, 1.7, 0.9])
-    b.box((0.55, 0.15, 0.55), (0.4, 0.3, 0.35), grey(NEUTRAL * 0.9), 0.4)
-    return b.build("prop_ruin")
+    return kaykit_prop("prop_ruin", "dungeon", "wall_broken.gltf", size=1.9)
 
 
 def prop_secret_wall():
-    b = Builder()
-    ruin_wall(b, 1.8, 0.6, [1.8, 1.6, 1.7, 1.5], crack=True)
-    return b.build("prop_secret_wall")
+    """The same broken wall with a subtle hint: one darker, cracked strip in the middle."""
+    def crack(pts):
+        x = sum(p[0] for p in pts) / len(pts)
+        return 0.55 if abs(x) < 0.18 else 1.0
+
+    return kaykit_prop("prop_secret_wall", "dungeon", "wall_broken.gltf", size=1.9,
+                       darken=crack)
+
+
+def prop_boulder():
+    return kaykit_prop("prop_boulder", "forest", "Rock_3_A_Color1.gltf", size=1.9, shade=0.72,
+                       contrast=2.0)
+
+
+def prop_grass():
+    return kaykit_prop("prop_grass", "forest", "Grass_1_A_Color1.gltf", height=0.55)
+
+
+def prop_rocks():
+    return kaykit_prop("prop_rocks", "forest", "Rock_1_A_Color1.gltf", size=0.6, shade=0.72,
+                       contrast=2.0)
+
+
+def prop_rubble():
+    return kaykit_prop("prop_rubble", "dungeon", "rubble_half.gltf", size=1.0, shade=0.75,
+                       contrast=1.8)
+
+
+def prop_bush():
+    return kaykit_prop("prop_bush", "forest", "Bush_1_A_Color1.gltf", size=0.9)
+
+
+def prop_tree():
+    return kaykit_prop("prop_tree", "forest", "Tree_1_A_Color1.gltf", height=3.0, keep=is_bark)
+
+
+def prop_bare_tree():
+    return kaykit_prop("prop_bare_tree", "forest", "Tree_Bare_1_A_Color1.gltf", height=2.8)
 
 
 def prop_wall_segment():
@@ -563,13 +644,6 @@ def prop_wall_segment():
         outline = [(x0, -0.28), (x1, -0.28), (x1, 0.28), (x0, 0.28)]
         b.prism(outline, 0.0, h, stone, ((x0 + x1) / 2, 0.0))
     return b.build("prop_wall_segment")
-
-
-def prop_boulder():
-    b = Builder()
-    b.rock((0.0, 0.55, 0.0), 0.95, 0.8, grey(NEUTRAL), 1)
-    b.rock((0.6, 0.25, 0.4), 0.4, 0.8, grey(NEUTRAL), 2)
-    return b.build("prop_boulder")
 
 
 # The doors: KayKit's dungeon doorway (Dungeon Pack `wall_doorway.gltf`, copied unchanged into
@@ -688,42 +762,6 @@ def door_props():
     return [build("prop_door", closed_faces), build("prop_door_open", open_faces)]
 
 
-def prop_grass():
-    b = Builder()
-    for i in range(7):
-        a = 2 * math.pi * jitter(i, 0, 0, 21)
-        r = 0.55 * jitter(i, 1, 0, 22)
-        x, z = r * math.cos(a), r * math.sin(a)
-        h = 0.3 + 0.3 * jitter(i, 2, 0, 23)
-        base = circle(0.07, 3, a)
-        tip = (x + 0.05, h, z)
-        pts = [(x + bx, 0.0, z + bz) for bx, bz in base]
-        for j in range(3):
-            face = [pts[j], pts[(j + 1) % 3], tip]
-            mid = tuple(sum(p[k] for p in face) / 3 for k in range(3))
-            b.face(face, [grey(NEUTRAL * 0.8), grey(NEUTRAL * 0.8), grey(NEUTRAL * 1.15)],
-                   (mid[0] - x, 0.0, mid[2] - z))
-    return b.build("prop_grass")
-
-
-def prop_rocks():
-    b = Builder()
-    b.rock((0.0, 0.12, 0.0), 0.3, 0.7, grey(NEUTRAL), 31)
-    b.rock((0.38, 0.08, 0.2), 0.2, 0.7, grey(NEUTRAL), 32)
-    b.rock((-0.25, 0.06, 0.35), 0.15, 0.7, grey(NEUTRAL), 33)
-    return b.build("prop_rocks")
-
-
-def prop_rubble():
-    b = Builder()
-    b.box((-0.3, 0.2, 0.1), (0.6, 0.4, 0.45), grey(NEUTRAL * 0.95), 0.3)
-    b.box((0.35, 0.12, -0.25), (0.4, 0.24, 0.35), grey(NEUTRAL * 0.85), -0.5)
-    # A fallen column piece.
-    outline = circle(0.22, 8)
-    b.prism([(x + 0.1, z + 0.45) for x, z in outline], 0.0, 0.32, stone, (0.1, 0.45))
-    return b.build("prop_rubble")
-
-
 def prop_torch():
     b = Builder()
     b.prism(circle(0.07, 6), 0.0, 1.2, lambda p: WOOD, (0, 0))
@@ -816,7 +854,7 @@ def prop_ice_floe():
 
 PROPS = [prop_pillar, prop_ruin, prop_secret_wall, prop_wall_segment, prop_boulder,
          prop_grass, prop_rocks, prop_rubble, prop_torch, prop_crystal, prop_waterfall,
-         prop_icicles, prop_ice_floe]
+         prop_icicles, prop_ice_floe, prop_tree, prop_bare_tree, prop_bush]
 
 
 def main():

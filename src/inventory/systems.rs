@@ -488,7 +488,7 @@ mod tests {
     };
     use crate::core::CorePlugin;
     use crate::core::components::Player;
-    use crate::core::ids::RaceId;
+    use crate::core::ids::{ModelId, RaceId};
     use crate::core::stats::{Requirement, Stat, carry_capacity};
     use std::time::Duration;
 
@@ -624,7 +624,7 @@ mod tests {
         assert_eq!(item.item, IRON_MAIL);
         // Bug 6 of the first playtest: the refusal was only a log line. Now it is a fact the UI
         // shows ("Too heavy to carry: Iron Mail"), and the item on the ground has a name and
-        // looks like loot (a bag: Iron Mail's own model is only a placeholder box).
+        // looks like loot (its own model since task 35; a bag only for placeholder models).
         assert!(
             refusals.iter().any(|r| r.entity == player
                 && r.item == IRON_MAIL
@@ -638,7 +638,7 @@ mod tests {
         );
         assert_eq!(
             app.world().get::<Model>(drop_entity),
-            Some(&Model(crate::content::loot::LOOT_BAG_MODEL))
+            Some(&Model(ModelId(IRON_MAIL.0)))
         );
 
         // Lighten the load (8 kg): no longer encumbered.

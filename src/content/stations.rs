@@ -38,15 +38,16 @@ pub fn register(app: &mut App) {
         id: CAULDRON,
         shape: cauldron_shape,
         color: Color::srgb(0.25, 0.25, 0.28),
-        gltf: Some("models/cauldron.glb"),
+        // KayKit's witch cauldron (task 35, `tools/blender/kaykit_props.py`).
+        gltf: Some("models/props/cauldron.glb"),
         rig: RigTemplate::Single,
     })
-    // Same model for now; a weathered variant can replace it later.
+    // The same cauldron, dusty, with fallen stones beside it.
     .register_content(ModelDef {
         id: ABANDONED_CAULDRON,
         shape: cauldron_shape,
         color: Color::srgb(0.3, 0.28, 0.25),
-        gltf: Some("models/cauldron.glb"),
+        gltf: Some("models/props/abandoned_cauldron.glb"),
         rig: RigTemplate::Single,
     })
     .register_content(ModelDef {
@@ -67,7 +68,8 @@ pub fn register(app: &mut App) {
             size: Vec3::new(1.2, 0.9, 0.6),
         },
         color: Color::srgb(0.4, 0.3, 0.2),
-        gltf: None,
+        // KayKit's table with the lorekeeper's tome and a lit candle (a `Flame` part: it flickers).
+        gltf: Some("models/props/rune_desk.glb"),
         rig: RigTemplate::Single,
     })
     .register_content(ModelDef {
@@ -76,7 +78,8 @@ pub fn register(app: &mut App) {
             size: Vec3::new(0.7, 1.4, 0.4),
         },
         color: Color::srgb(0.45, 0.47, 0.5),
-        gltf: None,
+        // KayKit's stone shrine with a glowing glyph.
+        gltf: Some("models/props/rune_stone.glb"),
         rig: RigTemplate::Single,
     });
 }
