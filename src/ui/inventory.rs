@@ -10,7 +10,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
 use crate::core::abilities::{AbilityDef, AbilityKind, Inscription};
-use crate::core::components::{ModalWindow, Player, Race};
+use crate::core::components::{Dead, ModalWindow, Player, Race};
 use crate::core::equipment::{
     ActiveGear, CarryLoad, EquipSlot, LoadLevel, QUICK_SLOT_COUNT, QuickSlots,
 };
@@ -19,6 +19,8 @@ use crate::core::input::text_field_has_focus;
 use crate::core::items::{
     ArmorClass, Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind,
 };
+use crate::core::party::{ControlledBy, PlayerSlot, WindowOwner};
+use crate::core::states::GameMode;
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::skills::{SkillDef, Skills, xp_to_next_level};
@@ -62,42 +64,117 @@ pub struct BagList;
 /// doesn't rebuild the window every frame.
 const REBUILD_INTERVAL: f64 = 0.25;
 
-/// I opens the window (for the first player; co-op input routing is future work) and closes it.
-#[allow(clippy::too_many_arguments)]
+/// A controller asks to open or close its player's inventory (Select held, see `gamepad.rs`).
+/// The keyboard's I key does the same for the keyboard player.
+#[derive(Message, Debug, Clone, Copy)]
+pub struct ToggleInventory {
+    pub player: Entity,
+}
+
+/// I (the keyboard player) or a controller's [`ToggleInventory`] (that controller's player)
+/// opens that player's inventory, or closes it when it is already open.
+///
+/// Still one window at a time on screen: while any window is open, nobody else can open theirs
+/// (the other players keep playing, see `WindowOwner`).
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn toggle_inventory(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     settings: Res<Settings>,
     focus: Option<Res<InputFocus>>,
     os_windows: Query<(), With<Window>>,
-    open: Query<Entity, With<InventoryWindow>>,
+    open: Query<(Entity, &InventoryWindow)>,
     others: Query<(), (With<ModalWindow>, Without<InventoryWindow>)>,
     menu: Res<PauseMenuOpen>,
-    players: Query<Entity, With<Player>>,
+    players: Query<
+        (Entity, Option<&ControlledBy>, Option<&PlayerSlot>),
+        (With<Player>, Without<Dead>),
+    >,
+    mode: Option<Res<GameMode>>,
+    mut requests: MessageReader<ToggleInventory>,
 ) {
-    if text_field_has_focus(focus.as_deref(), &os_windows)
-        || !keys.just_pressed(settings.keys.inventory)
+    let mut wanted: Vec<Entity> = requests.read().map(|r| r.player).collect();
+    if !text_field_has_focus(focus.as_deref(), &os_windows)
+        && keys.just_pressed(settings.keys.inventory)
     {
-        return;
+        // The keyboard player's inventory (in single-player: the only player's).
+        let keyboard_player = players
+            .iter()
+            .filter(|(_, device, _)| device.is_none_or(|d| d.0.uses_keyboard()))
+            .map(|(entity, ..)| entity)
+            .min();
+        wanted.extend(keyboard_player);
     }
-    if !open.is_empty() {
-        for window in &open {
+    let coop = mode.is_some_and(|m| *m == GameMode::Coop);
+    for player in wanted {
+        let mine: Vec<Entity> = open
+            .iter()
+            .filter(|(_, window)| window.player == player || !coop)
+            .map(|(entity, _)| entity)
+            .collect();
+        if !mine.is_empty() {
+            for window in mine {
+                commands.entity(window).despawn();
+            }
+            continue;
+        }
+        // One window at a time, and not over the pause menu.
+        if menu.0 || !others.is_empty() || !open.is_empty() {
+            continue;
+        }
+        let Ok((_, _, slot)) = players.get(player) else {
+            continue;
+        };
+        let side = if coop { slot.copied() } else { None };
+        spawn_inventory_window(&mut commands, player, side);
+        break; // one window per frame
+    }
+}
+
+/// Closes the inventory of a player who went down (co-op: the others keep playing).
+pub fn close_inventory_of_downed_players(
+    mut commands: Commands,
+    windows: Query<(Entity, &InventoryWindow)>,
+    standing: Query<(), (With<Player>, Without<Dead>)>,
+) {
+    for (window, inventory) in &windows {
+        // Down, or gone (left the game).
+        if !standing.contains(inventory.player) {
             commands.entity(window).despawn();
         }
-        return;
-    }
-    // One window at a time, and not over the pause menu.
-    if menu.0 || !others.is_empty() {
-        return;
-    }
-    if let Some(player) = players.iter().min() {
-        spawn_inventory_window(&mut commands, player);
     }
 }
 
 /// An empty window; [`refresh_inventory_windows`] fills it on the next frame.
-pub fn spawn_inventory_window(commands: &mut Commands, player: Entity) -> Entity {
-    commands
+///
+/// `side`: in co-op, the owner's slot. The window then sits on that player's half of the
+/// screen (Player 1 and 3 left, 2 and 4 right) without dimming the rest, and clicks outside
+/// it go through to the game (`Pickable::IGNORE` on the full-screen root), so the others keep
+/// playing.
+pub fn spawn_inventory_window(
+    commands: &mut Commands,
+    player: Entity,
+    side: Option<PlayerSlot>,
+) -> Entity {
+    // Like `theme::screen_overlay(theme::DIM)`, or on one side for co-op.
+    let (justify_content, background, max_width) = match side {
+        None => (JustifyContent::Center, theme::DIM, percent(96)),
+        Some(slot) if slot.0 % 2 == 0 => (JustifyContent::FlexStart, Color::NONE, percent(58)),
+        Some(_) => (JustifyContent::FlexEnd, Color::NONE, percent(58)),
+    };
+    let overlay = (
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            justify_content,
+            align_items: AlignItems::Center,
+            padding: px(12).all(),
+            ..default()
+        },
+        BackgroundColor(background),
+    );
+    let window = commands
         .spawn((
             Name::new("Inventory window"),
             InventoryWindow {
@@ -106,19 +183,20 @@ pub fn spawn_inventory_window(commands: &mut Commands, player: Entity) -> Entity
                 dirty: true,
             },
             ModalWindow,
+            WindowOwner(player),
             UiWindow,
             NavRoot {
                 layer: LAYER_WINDOW,
             },
             theme::WINDOW_Z,
             DespawnOnExit(AppState::InRun),
-            theme::screen_overlay(theme::DIM),
+            overlay,
             children![(
                 InventoryContent,
                 // A fixed size, so the two columns inside scroll instead of growing.
                 Node {
                     width: px(1100),
-                    max_width: percent(96),
+                    max_width,
                     height: percent(88),
                     flex_direction: FlexDirection::Column,
                     row_gap: px(8),
@@ -131,7 +209,11 @@ pub fn spawn_inventory_window(commands: &mut Commands, player: Entity) -> Entity
                 BorderColor::all(theme::BORDER),
             )],
         ))
-        .id()
+        .id();
+    if side.is_some() {
+        commands.entity(window).insert(Pickable::IGNORE);
+    }
+    window
 }
 
 /// The player components the window shows. `Ref` gives change detection (`is_changed`).

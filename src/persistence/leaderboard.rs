@@ -20,6 +20,7 @@ pub(crate) fn sample_entry(victory: bool, depth: u32, elapsed_secs: f32) -> Lead
         depth,
         elapsed_secs,
         seed: 42,
+        party: Vec::new(),
         character: CharacterId("wanderer"),
         weapon: Some(ItemId("sword")),
         cause: (!victory).then(|| "Slain by a test".to_string()),

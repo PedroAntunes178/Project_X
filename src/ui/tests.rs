@@ -7,7 +7,7 @@ use bevy::state::app::StatesPlugin;
 use bevy::ui_widgets::Activate;
 
 use super::UiPlugin;
-use super::inventory::{InventoryContent, InventoryWindow};
+use super::inventory::{InventoryContent, InventoryWindow, ToggleInventory};
 use super::menu::LastRunResult;
 use super::pause::PauseMenu;
 use super::settings::{KeyAction, Rebinding};
@@ -18,9 +18,10 @@ use crate::content::characters::WANDERER;
 use crate::content::items::HEALING_POTION;
 use crate::content::skills::SWORD;
 use crate::core::CorePlugin;
-use crate::core::components::{Health, ModalWindow, Player};
+use crate::core::components::{Dead, Health, ModalWindow, Player};
 use crate::core::items::{Equipment, Inventory, InventorySlot};
 use crate::core::messages::RunEnded;
+use crate::core::party::{ControlledBy, Party, PartyMember, PlayerDevice, PlayerSlot, WindowOwner};
 use crate::core::settings::Settings;
 use crate::core::states::{AppState, PauseState, RunState};
 use crate::inventory::api::EquipIntent;
@@ -157,6 +158,62 @@ fn inventory_window_opens_freezes_and_closes() {
     settle(&mut app);
     assert_eq!(count::<InventoryWindow>(&mut app), 0);
     assert_eq!(pause_state(&app), PauseState::Running);
+}
+
+#[test]
+fn co_op_inventories_belong_to_their_player_and_keep_the_game_running() {
+    let mut app = app_in(AppState::InRun);
+    // Two players: Player 1 on the keyboard, Player 2 on a (made-up) controller.
+    let pad = app.world_mut().spawn_empty().id();
+    let first = spawn_player(&mut app);
+    let second = spawn_player(&mut app);
+    app.world_mut()
+        .entity_mut(first)
+        .insert((PlayerSlot(0), ControlledBy(PlayerDevice::KeyboardMouse)));
+    app.world_mut()
+        .entity_mut(second)
+        .insert((PlayerSlot(1), ControlledBy(PlayerDevice::Gamepad(pad))));
+    let member = |device| PartyMember {
+        character: WANDERER,
+        device,
+    };
+    app.insert_resource(Party {
+        members: vec![
+            member(PlayerDevice::KeyboardMouse),
+            member(PlayerDevice::Gamepad(pad)),
+        ],
+    });
+    settle(&mut app);
+
+    // I opens the keyboard player's inventory; the game keeps running in co-op.
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    let owners: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<&WindowOwner, With<InventoryWindow>>()
+        .iter(app.world())
+        .map(|owner| owner.0)
+        .collect();
+    assert_eq!(owners, vec![first]);
+    assert_eq!(pause_state(&app), PauseState::Running);
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 0);
+
+    // Player 2's controller opens Player 2's; it closes when Player 2 goes down.
+    app.world_mut()
+        .write_message(ToggleInventory { player: second });
+    settle(&mut app);
+    let windows: Vec<Entity> = app
+        .world_mut()
+        .query::<&InventoryWindow>()
+        .iter(app.world())
+        .map(|window| window.player)
+        .collect();
+    assert_eq!(windows, vec![second]);
+    app.world_mut().entity_mut(second).insert(Dead);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 0);
 }
 
 #[test]

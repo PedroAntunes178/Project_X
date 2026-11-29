@@ -74,6 +74,16 @@ pub const FIELD_STATION_XP_MULTIPLIER: f32 = 0.5;
 pub const DODGE_IMMUNE_SECS: f32 = 0.2;
 pub const DODGE_COOLDOWN_SECS: f32 = 1.2;
 
+/// Co-op (task 33): a player who falls stays down until the next floor, then gets back up at
+/// the stairs with this share of their maximum health. The run ends only when every player is
+/// down at once.
+pub const DOWNED_REVIVE_HEALTH_FRACTION: f32 = 0.5;
+
+/// The health a downed player gets back up with on the next floor (at least 1).
+pub fn revived_health(max: f32) -> f32 {
+    (max * DOWNED_REVIVE_HEALTH_FRACTION).max(1.0)
+}
+
 /// How much layout hazards (chasms, obstacles) grow with depth: ×1 on floor 1, up to ×2.
 /// Used by `LayoutRules::at_depth`.
 pub fn layout_hazard_scale(depth: u32) -> f32 {

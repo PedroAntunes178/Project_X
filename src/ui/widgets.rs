@@ -27,6 +27,7 @@ use crate::core::equipment::EquipSlot;
 use crate::core::ids::{CharacterId, ItemId, SoundId};
 use crate::core::components::ModalWindow;
 use crate::core::input::text_field_has_focus;
+use crate::core::party::{ControlledBy, PlayerDevice, WindowOwner};
 use crate::core::settings::PAD_CONFIRM;
 
 use super::settings::{KeyAction, PadAction, VolumeChannel};
@@ -69,6 +70,8 @@ pub enum UiAction {
     // Pause menu.
     Resume,
     SaveAndQuit,
+    /// Local co-op, in the hub: this player leaves the game.
+    LeaveGame(Entity),
     // Settings.
     ToggleMoveButton,
     Rebind(KeyAction),
@@ -356,7 +359,7 @@ const NAV_REPEAT_EVERY: f64 = 0.12;
 const NAV_STICK: f32 = 0.6;
 
 /// The direction a controller's D-pad or left stick holds, if any (the D-pad wins).
-fn pad_direction(gamepad: &Gamepad) -> Option<NavDirection> {
+pub(super) fn pad_direction(gamepad: &Gamepad) -> Option<NavDirection> {
     let dpad = [
         (GamepadButton::DPadUp, NavDirection::Up),
         (GamepadButton::DPadDown, NavDirection::Down),
@@ -407,6 +410,10 @@ type NavButton<'a> = (
 /// [`ButtonActivated`]; any other button gets Bevy's `Activate` event, exactly as if it had
 /// been clicked, so its module's observer handles it.
 ///
+/// Co-op: a window with a [`WindowOwner`] listens only to its owner's device (another
+/// player's controller keeps steering their character, see `player/gamepad.rs`). Windows
+/// without an owner, and every menu, listen to everyone.
+///
 /// A text field with focus (the profile name) keeps the keyboard's arrows and Enter for
 /// itself. The controller can't type, so using it to navigate takes the focus away from the
 /// text field (an empty profile name becomes "Adventurer N").
@@ -422,15 +429,29 @@ pub fn keyboard_navigation(
     buttons: Query<NavButton, Or<(With<UiButton>, With<Button>)>>,
     hovered: Query<(Entity, &Hovered), Changed<Hovered>>,
     parents: Query<&ChildOf>,
-    gamepads: Query<&Gamepad>,
+    gamepads: Query<(Entity, &Gamepad)>,
     mut scrollers: Query<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform, &Node)>,
     mut repeat: Local<PadNavRepeat>,
     mut memory: ResMut<NavMemory>,
     mut activated: MessageWriter<ButtonActivated>,
+    (owners, devices): (Query<&WindowOwner>, Query<&ControlledBy>),
 ) {
+    let root = top_root(&roots, &other_windows);
+    // Whose devices may drive the top window: its owner's (co-op), or everyone's.
+    let owner_device = root
+        .and_then(|root| owners.get(root).ok())
+        .map(|owner| devices.get(owner.0).map_or(PlayerDevice::Any, |d| d.0));
+    let keys_count = owner_device.is_none_or(|device| device.uses_keyboard());
+    let pads = || {
+        gamepads
+            .iter()
+            .filter(|(pad, _)| owner_device.is_none_or(|device| device.uses_pad(*pad)))
+            .map(|(_, gamepad)| gamepad)
+    };
+
     // The controller first: which direction it holds, and whether it should move now.
     let now = time.elapsed_secs_f64();
-    let held = gamepads.iter().find_map(pad_direction);
+    let held = pads().find_map(pad_direction);
     let pad_move = match held {
         Some(direction) if repeat.held != Some(direction) => {
             repeat.next_at = now + NAV_REPEAT_DELAY;
@@ -443,9 +464,9 @@ pub fn keyboard_navigation(
         _ => None,
     };
     repeat.held = held;
-    let pad_confirm = gamepads.iter().any(|pad| pad.just_pressed(PAD_CONFIRM));
+    let pad_confirm = pads().any(|pad| pad.just_pressed(PAD_CONFIRM));
 
-    let Some(root) = top_root(&roots, &other_windows) else {
+    let Some(root) = root else {
         return;
     };
     // The top menu's enabled buttons, in reading order. Rows are compared in 8 px steps so
@@ -483,7 +504,8 @@ pub fn keyboard_navigation(
     {
         focus.clear();
     }
-    let typing = text_field_has_focus(focus.as_deref(), &windows);
+    // Another player's keyboard doesn't steer a controller player's window.
+    let typing = text_field_has_focus(focus.as_deref(), &windows) || !keys_count;
     let len = list.len();
     let positions: Vec<Vec2> = list.iter().map(|b| b.2.translation).collect();
     let step = |direction: NavDirection| match current {

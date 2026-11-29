@@ -42,6 +42,7 @@ use crate::core::messages::{
     UseAbilityIntent,
 };
 use crate::core::motion::{MotionParams, SecondOrder};
+use crate::core::party::{ControlledBy, PlayerDevice};
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::states::AppState;
@@ -241,7 +242,7 @@ const MARKER_SHRINK_AT: f32 = 0.45;
 
 /// Clicks with the move button (from `Settings`): walk, attack, interact or throw. Clicks with
 /// the other button: select what was clicked (or clear the selection on the ground).
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn mouse_input(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -249,7 +250,15 @@ pub(super) fn mouse_input(
     hover_map: Option<Res<HoverMap>>,
     ui_nodes: Query<(), With<Node>>,
     mut picker: CursorPick,
-    players: Query<(Entity, &Transform, Option<&ThrowMode>), With<Player>>,
+    all_players: Query<
+        (
+            Entity,
+            &Transform,
+            Option<&ThrowMode>,
+            Option<&ControlledBy>,
+        ),
+        With<Player>,
+    >,
     old_markers: Query<Entity, With<ClickMarker>>,
     mut writers: (
         MessageWriter<MoveToIntent>,
@@ -267,6 +276,12 @@ pub(super) fn mouse_input(
         debug!("click ignored: the pointer is over the UI");
         return;
     }
+    // The mouse belongs to the keyboard player (in single-player: the only player).
+    let players: Vec<(Entity, &Transform, Option<&ThrowMode>)> = all_players
+        .iter()
+        .filter(|(.., device)| device_of(*device).uses_keyboard())
+        .map(|(entity, transform, throw, _)| (entity, transform, throw))
+        .collect();
     // If the ray hits nothing, aim at the height of the (first) player.
     let fallback_height = players
         .iter()
@@ -284,7 +299,7 @@ pub(super) fn mouse_input(
             ClickTarget::Creature(entity, _) | ClickTarget::Interactable(entity, _) => Some(entity),
             ClickTarget::Ground(_) => None,
         };
-        for (player, ..) in &players {
+        for &(player, ..) in &players {
             selects.write(SelectIntent {
                 player,
                 target: selected,
@@ -295,7 +310,7 @@ pub(super) fn mouse_input(
         return;
     }
 
-    for (player, _, throw_mode) in &players {
+    for &(player, _, throw_mode) in &players {
         if let Some(throw) = throw_mode {
             debug!("{player} throws {} at {}", throw.item, target.point());
             throws.write(ThrowItemIntent {
@@ -400,6 +415,7 @@ pub(super) fn keyboard_input(
         ),
         With<Player>,
     >,
+    devices: Query<&ControlledBy>,
     targets: Query<(&GlobalTransform, Option<&Faction>)>,
     mut writers: (
         MessageWriter<UseAbilityIntent>,
@@ -426,6 +442,9 @@ pub(super) fn keyboard_input(
             continue;
         }
         for (player, transform, .., selection) in &players {
+            if !keyboard_drives(&devices, player) {
+                continue;
+            }
             // Aim at the selected monster; else at the cursor; without one, two meters ahead
             // of where the character faces.
             let target = selected_monster(selection, &targets)
@@ -451,6 +470,9 @@ pub(super) fn keyboard_input(
             continue;
         }
         for (player, _, quick_slots, _, throw_mode, _) in &players {
+            if !keyboard_drives(&devices, player) {
+                continue;
+            }
             let Some(item) = quick_slots.and_then(|slots| slots.get(index)) else {
                 info!("quick slot {} is empty", index + 1);
                 continue;
@@ -473,6 +495,9 @@ pub(super) fn keyboard_input(
     // 1-4 then choose another one. With a monster selected, F throws at it right away.
     if keys.just_pressed(bindings.throw) {
         for (player, _, quick_slots, inventory, throw_mode, selection) in &players {
+            if !keyboard_drives(&devices, player) {
+                continue;
+            }
             if throw_mode.is_some() {
                 info!("throw mode off");
                 commands.entity(player).remove::<ThrowMode>();
@@ -515,7 +540,7 @@ pub(super) fn selection_keys(
     focus: Option<Res<InputFocus>>,
     windows: Query<(), With<Window>>,
     open_windows: Query<(), With<ModalWindow>>,
-    players: Query<(Entity, Has<Selection>), With<Player>>,
+    all_players: Query<(Entity, Has<Selection>, Option<&ControlledBy>), With<Player>>,
     mut writers: (
         MessageWriter<QuickInteractIntent>,
         MessageWriter<SelectIntent>,
@@ -526,8 +551,14 @@ pub(super) fn selection_keys(
         return;
     }
     let (interacts, selects) = &mut writers;
+    // Only the keyboard player (in single-player: the only player).
+    let players: Vec<(Entity, bool)> = all_players
+        .iter()
+        .filter(|(.., device)| device_of(*device).uses_keyboard())
+        .map(|(entity, selected, _)| (entity, selected))
+        .collect();
     if keys.just_pressed(settings.keys.interact) {
-        for (player, _) in &players {
+        for &(player, _) in &players {
             interacts.write(QuickInteractIntent {
                 player,
                 attack_nearest: false,
@@ -535,9 +566,9 @@ pub(super) fn selection_keys(
         }
     }
     let pause = settings.keys.pause;
-    let anything_selected = players.iter().any(|(_, selected)| selected);
+    let anything_selected = players.iter().any(|(_, selected)| *selected);
     if keys.just_pressed(pause) && anything_selected && open_windows.is_empty() {
-        for (player, _) in &players {
+        for &(player, _) in &players {
             selects.write(SelectIntent {
                 player,
                 target: None,
@@ -545,6 +576,16 @@ pub(super) fn selection_keys(
         }
         keys.clear_just_pressed(pause);
     }
+}
+
+/// The device driving a player; a player without [`ControlledBy`] (tests, demos) takes any.
+pub(crate) fn device_of(controlled: Option<&ControlledBy>) -> PlayerDevice {
+    controlled.map_or(PlayerDevice::Any, |c| c.0)
+}
+
+/// Does the keyboard (and mouse) drive `player`?
+pub(crate) fn keyboard_drives(devices: &Query<&ControlledBy>, player: Entity) -> bool {
+    device_of(devices.get(player).ok()).uses_keyboard()
 }
 
 /// Every potion can be thrown (each has a drink and a thrown effect).

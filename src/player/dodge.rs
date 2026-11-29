@@ -31,6 +31,7 @@ use crate::core::components::{Dead, FloorPos, Player, Race, Station, Velocity};
 use crate::core::grid::{FloorGrid, POINT_SPACING, PointId};
 use crate::core::input::text_field_has_focus;
 use crate::core::messages::FloorGenerated;
+use crate::core::party::ControlledBy;
 use crate::core::races::{DodgeDef, dodge_of};
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
@@ -121,7 +122,7 @@ pub fn dodge_path(
 // Input (Update)
 // ---------------------------------------------------------------------------------------------
 
-/// The dodge key (Shift) → a [`DodgeIntent`] for every player, towards the mouse cursor (or the
+/// The dodge key (Shift) → a [`DodgeIntent`] for the keyboard player, towards the mouse cursor (or the
 /// way the character faces when the cursor points nowhere useful).
 #[allow(clippy::type_complexity)]
 pub(super) fn dodge_keys(
@@ -130,7 +131,7 @@ pub(super) fn dodge_keys(
     focus: Option<Res<InputFocus>>,
     windows: Query<(), With<Window>>,
     mut picker: CursorPick,
-    players: Query<(Entity, &Transform), (With<Player>, Without<Dead>)>,
+    players: Query<(Entity, &Transform, Option<&ControlledBy>), (With<Player>, Without<Dead>)>,
     mut dodges: MessageWriter<DodgeIntent>,
 ) {
     // Typing in a text field (a capital letter needs Shift!) must not dodge.
@@ -140,7 +141,11 @@ pub(super) fn dodge_keys(
     if !keys.get_just_pressed().any(|key| settings.keys.is_dodge(*key)) {
         return;
     }
-    for (player, transform) in &players {
+    // Only the keyboard player (in single-player: the only player).
+    for (player, transform, device) in &players {
+        if !super::input::device_of(device).uses_keyboard() {
+            continue;
+        }
         let at = transform.translation;
         let towards_cursor = picker
             .pick(at.y)

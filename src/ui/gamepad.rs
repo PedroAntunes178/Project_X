@@ -19,8 +19,12 @@ use bevy::prelude::*;
 use crate::core::components::{ModalWindow, Player};
 use crate::core::input::{InputDevice, LastInput, text_field_has_focus};
 use crate::core::messages::PauseRequested;
+use crate::core::party::{ControlledBy, WindowOwner, has_window_open};
 use crate::core::settings::{PAD_BACK, PAD_PAUSE, Settings};
 use crate::core::states::{AppState, GameMode, PauseState};
+
+use super::inventory::ToggleInventory;
+use super::lobby::Lobby;
 
 /// Hold the map button this long (seconds) and it opens the inventory instead of the map.
 pub const LONG_PRESS_SECS: f64 = 0.5;
@@ -42,9 +46,13 @@ fn tap(keys: &mut ButtonInput<KeyCode>, key: KeyCode) {
 ///   or close the top window.
 /// - **B** taps it only where "back" makes sense: in menus, the pause menu or an open window.
 ///   During play B clears the selection instead (the `player` module), and never pauses.
-/// - **Select** taps the map key when released quickly, and the inventory key once held for
-///   [`LONG_PRESS_SECS`] (only in a run, and not while typing).
-#[allow(clippy::too_many_arguments)]
+/// - **Select** taps the map key when released quickly, and opens that controller's player's
+///   inventory once held for [`LONG_PRESS_SECS`] (only in a run, and not while typing).
+///
+/// Co-op: each controller belongs to one player. Its B and Start act on a window only when
+/// its own player has one open (`WindowOwner`); otherwise that player is playing, and Start
+/// pauses. A controller nobody plays on does nothing during a run.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn gamepad_menu_keys(
     keys: Option<ResMut<ButtonInput<KeyCode>>>,
     settings: Res<Settings>,
@@ -53,24 +61,51 @@ pub fn gamepad_menu_keys(
     windows: Query<(), With<Window>>,
     app_state: Option<Res<State<AppState>>>,
     pause_state: Option<Res<State<PauseState>>>,
-    open_windows: Query<(), With<ModalWindow>>,
+    open_windows: Query<Option<&WindowOwner>, With<ModalWindow>>,
     gamepads: Query<(Entity, &Gamepad)>,
+    players: Query<(Entity, Option<&ControlledBy>), With<Player>>,
     mut held: ResMut<MapButtonHeld>,
+    lobby: Option<Res<Lobby>>,
     mut pause: MessageWriter<PauseRequested>,
+    mut inventory: MessageWriter<ToggleInventory>,
 ) {
     let Some(mut keys) = keys else {
         return;
     };
-    let in_run = app_state.is_some_and(|s| *s.get() == AppState::InRun);
-    let playing = in_run
-        && pause_state.is_none_or(|s| *s.get() == PauseState::Running)
-        && open_windows.is_empty();
+    let in_run = app_state
+        .as_ref()
+        .is_some_and(|s| *s.get() == AppState::InRun);
+    // Character select: Start joins (see `lobby.rs`), and in co-op every controller has its
+    // own B there; only a lone player's B means "back".
+    let selecting = app_state.is_some_and(|s| *s.get() == AppState::CharacterSelect);
+    let lobby_coop = lobby.as_ref().is_some_and(|lobby| lobby.is_coop());
+    let running = in_run && pause_state.is_none_or(|s| *s.get() == PauseState::Running);
+    // The player a controller drives (`None` outside a run, or a controller nobody plays on).
+    let player_of = |pad: Entity| {
+        players
+            .iter()
+            .filter(|(_, device)| device.is_none_or(|d| d.0.uses_pad(pad)))
+            .map(|(entity, _)| entity)
+            .min()
+    };
     let pause_key = settings.keys.pause;
 
-    for (_, gamepad) in &gamepads {
+    for (pad, gamepad) in &gamepads {
+        let player = player_of(pad);
+        if in_run && player.is_none() {
+            continue; // nobody plays on this controller (it can claim a player, see `player`)
+        }
+        let playing =
+            running && player.is_none_or(|player| !has_window_open(player, open_windows.iter()));
         // During play Start pauses straight away (Esc would first clear the selection).
         if gamepad.just_pressed(PAD_PAUSE) && playing {
             pause.write(PauseRequested { paused: true });
+            continue;
+        }
+        if selecting {
+            if gamepad.just_pressed(PAD_BACK) && !lobby_coop {
+                tap(&mut keys, KeyCode::Escape);
+            }
             continue;
         }
         let back = gamepad.just_pressed(PAD_BACK) && !playing;
@@ -97,8 +132,8 @@ pub fn gamepad_menu_keys(
         let (_, since, fired) = held.0[index];
         let usable = in_run && !typing;
         if !fired && now - since >= LONG_PRESS_SECS && gamepad.pressed(map_button) {
-            if usable {
-                tap(&mut keys, settings.keys.inventory);
+            if usable && let Some(player) = player_of(entity) {
+                inventory.write(ToggleInventory { player });
             }
             held.0[index].2 = true;
         }

@@ -82,7 +82,7 @@ pub struct ProfileStats {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunSave {
     pub run: RunState,
-    /// One entry per player (only one until co-op exists).
+    /// One entry per player, in slot order (Player 1 first).
     pub players: Vec<PlayerSnapshot>,
 }
 
@@ -92,6 +92,10 @@ pub struct RunSave {
 /// reason), we save and restore what exists instead of failing.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PlayerSnapshot {
+    /// The character this player plays (local co-op: each player has their own). `None` in
+    /// saves from before co-op: then it is `RunState::character`.
+    #[serde(default)]
+    pub character: Option<CharacterId>,
     pub health: Option<Health>,
     pub stats: Option<Stats>,
     pub skills: Option<Skills>,
@@ -298,6 +302,10 @@ pub struct LeaderboardEntry {
     /// Replay the same tower with `SEED=<seed> cargo run`.
     pub seed: u64,
     pub character: CharacterId,
+    /// Local co-op: every player's character, Player 1 first (empty in single-player and in
+    /// entries from before co-op).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub party: Vec<CharacterId>,
     pub weapon: Option<ItemId>,
     /// e.g. "Slain by Stone Warden". `None` on victory.
     pub cause: Option<String>,

@@ -216,6 +216,7 @@ pub(crate) mod tests {
         let mut stats = Stats::new([10, 11, 12, 13, 14]);
         stats.gear[0] = 3.0;
         PlayerSnapshot {
+            character: None,
             health: Some(Health {
                 current: 42.0,
                 max: 80.0,
