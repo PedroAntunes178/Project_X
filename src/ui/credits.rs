@@ -6,11 +6,8 @@
 //! credits, edit [`CREDITS`], run `cargo test credits`, and copy the text the failing test
 //! prints into `CREDITS.md`.
 //!
-//! ## The font
-//! Bevy's built-in font is a small subset of Fira Mono that only covers basic ASCII: names like
-//! "Elīna Kalniņa" would show boxes for ī and ņ. The credits use the full Fira Mono Medium
-//! (`assets/fonts/FiraMono-Medium.ttf`, SIL Open Font License), so they look like the rest of
-//! the UI but have every Latin letter.
+//! Names like "Elīna Kalniņa" need letters Bevy's built-in font lacks; the UI's own font
+//! (`theme::UI_FONT_DATA`) has them.
 //!
 //! ## Scrolling
 //! The list scrolls slowly by itself ([`AUTO_SCROLL_SPEED`]). The mouse wheel, the arrow keys,
@@ -26,9 +23,6 @@ use crate::core::input::text_field_has_focus;
 use crate::core::settings::Settings;
 
 use super::theme;
-
-/// The full font, with the letters Bevy's built-in subset lacks (ī, ņ, ...).
-pub const CREDITS_FONT: &str = "fonts/FiraMono-Medium.ttf";
 
 /// One line of the credits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,24 +182,16 @@ impl Default for CreditsScroll {
     }
 }
 
-/// A text node in the credits font.
-fn credit_text(content: &str, size: f32, color: Color, font: &Option<Handle<Font>>) -> impl Bundle {
+/// A centred text node.
+fn credit_text(content: &str, size: f32, color: Color) -> impl Bundle {
     (
-        Text::new(content),
-        TextFont {
-            // Without an asset server (headless tests) the default font is fine.
-            font: font.clone().map(FontSource::from).unwrap_or_default(),
-            font_size: FontSize::Px(size),
-            ..default()
-        },
-        TextColor(color),
+        theme::text(content, size, color),
         TextLayout::justify(Justify::Center),
     )
 }
 
 /// Spawns the credits panel: a heading, the scrolling list and a Back button.
-/// `font` is the credits font, if there is an asset server to load it.
-pub fn spawn_credits_screen(menu: &mut ChildSpawnerCommands, font: Option<Handle<Font>>) {
+pub fn spawn_credits_screen(menu: &mut ChildSpawnerCommands) {
     use super::widgets::{UiAction, button};
 
     // `insert` replaces the panel's `Node`: one entity can't have two.
@@ -247,7 +233,7 @@ pub fn spawn_credits_screen(menu: &mut ChildSpawnerCommands, font: Option<Handle
                 .with_children(|list| {
                     for section in CREDITS {
                         list.spawn((
-                            credit_text(section.heading, 22.0, theme::GOLD, &font),
+                            credit_text(section.heading, 22.0, theme::GOLD),
                             Node {
                                 margin: UiRect::new(px(0), px(0), px(28), px(8)),
                                 ..default()
@@ -255,15 +241,11 @@ pub fn spawn_credits_screen(menu: &mut ChildSpawnerCommands, font: Option<Handle
                         ));
                         for line in section.lines {
                             let (bundle, margin) = match line {
-                                Credit::Name(name) => {
-                                    (credit_text(name, 26.0, theme::TEXT, &font), 6.0)
-                                }
+                                Credit::Name(name) => (credit_text(name, 26.0, theme::TEXT), 6.0),
                                 Credit::Text(text) => {
-                                    (credit_text(text, 15.0, theme::TEXT_DIM, &font), 6.0)
+                                    (credit_text(text, 15.0, theme::TEXT_DIM), 6.0)
                                 }
-                                Credit::Item(item) => {
-                                    (credit_text(item, 15.0, theme::TEXT, &font), 1.0)
-                                }
+                                Credit::Item(item) => (credit_text(item, 15.0, theme::TEXT), 1.0),
                             };
                             list.spawn((
                                 bundle,
@@ -435,12 +417,5 @@ mod tests {
                 "KayKit {pack} (from assets/models/LICENSES.md) is missing from the credits"
             );
         }
-    }
-
-    /// The credits font is in the assets folder.
-    #[test]
-    fn credits_font_exists() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/");
-        assert!(std::path::Path::new(&format!("{path}{CREDITS_FONT}")).exists());
     }
 }

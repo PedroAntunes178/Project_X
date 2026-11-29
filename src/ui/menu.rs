@@ -30,7 +30,7 @@ use crate::persistence::api::{
     ContinueRunRequested, CreateProfileRequested, DeleteProfileRequested, SelectProfileRequested,
 };
 
-use super::credits::{CREDITS_FONT, spawn_credits_screen};
+use super::credits::spawn_credits_screen;
 use super::leaderboard::{LeaderboardNames, spawn_leaderboard_table};
 use super::names::format_time;
 use super::settings::SettingsPanel;
@@ -107,8 +107,6 @@ pub fn rebuild_main_menu(
     items: Res<Registry<ItemDef>>,
     roots: Query<Entity, With<MenuRoot>>,
     focus: Option<ResMut<InputFocus>>,
-    // Missing in headless tests: the credits then use the default font.
-    asset_server: Option<Res<AssetServer>>,
 ) {
     let data_changed = profiles.as_ref().is_some_and(|p| p.is_changed())
         || leaderboard.as_ref().is_some_and(|l| l.is_changed())
@@ -181,10 +179,7 @@ pub fn rebuild_main_menu(
                     panel.spawn(button("Back", UiAction::Back));
                 });
             }
-            MenuScreen::Credits => {
-                let font = asset_server.as_ref().map(|server| server.load(CREDITS_FONT));
-                spawn_credits_screen(menu, font);
-            }
+            MenuScreen::Credits => spawn_credits_screen(menu),
         }
     });
 }

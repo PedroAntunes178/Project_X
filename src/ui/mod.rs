@@ -15,7 +15,7 @@
 //! | `widgets.rs` | buttons, keyboard and controller navigation, scrolling, UI sounds |
 //! | `gamepad.rs` | controller B / Start / Select as Esc, map and inventory key taps; pause when the controller is unplugged |
 //! | `names.rs` | pure helpers: item names (potion identification), status labels, times |
-//! | `theme.rs` | colors and small builders |
+//! | `theme.rs` | colors, the UI font and small builders |
 //!
 //! ## Rules this module follows
 //! - It reads game state and *sends messages*; it never changes gameplay data directly
@@ -85,7 +85,9 @@ impl Plugin for UiPlugin {
             .init_resource::<settings::ControlsNotice>()
             .init_resource::<menu::MenuScreen>()
             .init_resource::<pause::WindowStack>()
-            .add_observer(widgets::on_activate);
+            .add_observer(widgets::on_activate)
+            // The full UI font (ī, ņ, ×...) instead of Bevy's ASCII-only built-in one.
+            .add_systems(Startup, theme::use_full_font);
 
         // Shared plumbing: buttons, navigation, settings, sounds. Any state.
         app.add_systems(
