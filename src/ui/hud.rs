@@ -507,13 +507,16 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
 /// right (under the mini-map).
 ///
 /// While the screen is split (task 34, [`ScreenLayout`]), each panel moves to a bottom corner of
-/// its player's part of the screen (the top left one, under the floor name, for the top half).
+/// its player's part of the screen (the top left one, under the floor name, for the top half;
+/// the bottom outer corner of each quarter with three or four players).
+#[allow(clippy::type_complexity)]
 pub fn place_player_huds(
     mode: Res<GameMode>,
     layout: Option<Res<ScreenLayout>>,
     slots: Query<&PlayerSlot>,
-    mut huds: Query<(&PlayerHud, &mut Node), Without<HudSlotsRow>>,
-    mut slot_rows: Query<&mut Node, With<HudSlotsRow>>,
+    mut huds: Query<(&PlayerHud, &mut Node), (Without<HudSlotsRow>, Without<HudPlayerRow>)>,
+    mut slot_rows: Query<&mut Node, (With<HudSlotsRow>, Without<HudPlayerRow>)>,
+    mut player_rows: Query<&mut Node, With<HudPlayerRow>>,
     added: Query<(), Added<PlayerHud>>,
 ) {
     let layout_changed = layout.as_ref().is_some_and(|l| l.is_changed());
@@ -523,6 +526,15 @@ pub fn place_player_huds(
     let coop = *mode == GameMode::Coop;
     for mut node in &mut slot_rows {
         *node = slots_row_node(coop);
+    }
+    // Co-op: the panels are placed in the corners (absolutely), so their row covers the whole
+    // screen; as a bottom strip (single-player) a panel placed at the top ended up off-screen.
+    for mut node in &mut player_rows {
+        (node.top, node.bottom) = if coop {
+            (px(0), px(0))
+        } else {
+            (Val::Auto, px(10))
+        };
     }
     for (hud, mut node) in &mut huds {
         let slot = slots.get(hud.player).map_or(0, |s| s.0);
@@ -536,19 +548,27 @@ pub fn place_player_huds(
             (true, ScreenArea::Whole, 2) => Some(HudCorner::TopLeft),
             (true, ScreenArea::Whole, _) => Some(HudCorner::TopRight),
             (true, ScreenArea::Top, _) => Some(HudCorner::TopLeft),
-            (true, area, _) if area.touches_bottom() && area.touches_left() => {
-                Some(HudCorner::BottomLeft)
-            }
-            (true, area, _) if area.touches_bottom() => Some(HudCorner::BottomRight),
-            (true, area, _) if area.touches_left() => Some(HudCorner::TopLeft),
-            (true, ..) => Some(HudCorner::TopRight),
+            // Quarters: the bottom outer corner of the player's quarter (for the top quarters,
+            // just above the split), so the panel never covers the player in the middle.
+            (true, ScreenArea::TopLeft, _) => Some(HudCorner::MiddleLeft),
+            (true, ScreenArea::TopRight, _) => Some(HudCorner::MiddleRight),
+            (true, area, _) if area.touches_left() => Some(HudCorner::BottomLeft),
+            (true, ..) => Some(HudCorner::BottomRight),
         };
         let (top, bottom, left, right) = match corner {
             None => (Val::Auto, Val::Auto, Val::Auto, Val::Auto),
             Some(HudCorner::BottomLeft) => (Val::Auto, px(10), px(12), Val::Auto),
             Some(HudCorner::BottomRight) => (Val::Auto, px(10), Val::Auto, px(12)),
             Some(HudCorner::TopLeft) => (px(80), Val::Auto, px(12), Val::Auto),
+            // Under the shared mini-map.
             Some(HudCorner::TopRight) => (px(250), Val::Auto, Val::Auto, px(12)),
+            Some(HudCorner::MiddleLeft) => (Val::Auto, percent(50), px(12), Val::Auto),
+            Some(HudCorner::MiddleRight) => (Val::Auto, percent(50), Val::Auto, px(12)),
+        };
+        // A little gap above the split line.
+        node.margin.bottom = match corner {
+            Some(HudCorner::MiddleLeft | HudCorner::MiddleRight) => px(10),
+            _ => Val::ZERO,
         };
         node.position_type = if coop {
             PositionType::Absolute
@@ -561,7 +581,9 @@ pub fn place_player_huds(
         node.right = right;
         // Left-corner panels line up on their left edge, right-corner ones on their right.
         node.align_items = match corner {
-            Some(HudCorner::BottomLeft | HudCorner::TopLeft) => AlignItems::FlexStart,
+            Some(HudCorner::BottomLeft | HudCorner::TopLeft | HudCorner::MiddleLeft) => {
+                AlignItems::FlexStart
+            }
             Some(_) => AlignItems::FlexEnd,
             None => AlignItems::Center,
         };
@@ -573,6 +595,9 @@ pub fn place_player_huds(
 enum HudCorner {
     BottomLeft,
     BottomRight,
+    /// Just above the middle of the screen (the bottom of a top quarter).
+    MiddleLeft,
+    MiddleRight,
     TopLeft,
     TopRight,
 }

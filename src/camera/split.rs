@@ -134,6 +134,36 @@ pub fn side_by_side(normal: Vec2, was_side_by_side: bool) -> bool {
     }
 }
 
+/// Three or four players: the screen's quarters, Player 1 top left, 2 top right, 3 bottom left,
+/// 4 bottom right. Quarter `i` of a screen `size` pixels big: (top-left corner, size).
+pub fn quadrant(i: usize, size: UVec2) -> (UVec2, UVec2) {
+    let half = size / 2;
+    let (column, row) = ((i % 2) as u32, (i / 2 % 2) as u32);
+    let position = UVec2::new(column * half.x, row * half.y);
+    // The right and bottom quarters take the odd pixel, if any.
+    let far = size - half;
+    let quarter_size = UVec2::new(
+        if column == 0 { half.x } else { far.x },
+        if row == 0 { half.y } else { far.y },
+    );
+    (position, quarter_size.max(UVec2::ONE))
+}
+
+/// Which part of its full view a quarter camera shows, `t` of the way (0..1) through the split.
+///
+/// The quarters split without a jump: at `t = 0` every quarter camera stands where the shared
+/// camera stands and shows *its* quarter of the shared picture (a "sub view" of the full one), so
+/// together they are the shared picture. As `t` grows, each camera glides to its own player while
+/// its sub view slides to the middle of its full view, so at `t = 1` its player is in the middle
+/// of the quarter. The scale never changes.
+///
+/// Returns the sub view's top-left corner within a full view of `size` (y down).
+pub fn quarter_offset(i: usize, size: UVec2, t: f32) -> Vec2 {
+    let (position, quarter) = quadrant(i, size);
+    let centred = (size.as_vec2() - quarter.as_vec2()) * 0.5;
+    position.as_vec2().lerp(centred, t.clamp(0.0, 1.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -222,5 +252,21 @@ mod tests {
         let diagonal = Vec2::new(1.0, 1.1).normalize();
         assert!(side_by_side(diagonal, true));
         assert!(!side_by_side(diagonal, false));
+    }
+
+    #[test]
+    fn quarters_tile_the_screen_and_slide_to_the_middle() {
+        let size = UVec2::new(1601, 901);
+        let mut area = 0;
+        for i in 0..4 {
+            let (position, quarter) = quadrant(i, size);
+            assert!(position.x + quarter.x <= size.x && position.y + quarter.y <= size.y);
+            area += quarter.x * quarter.y;
+            // At the start each sub view is its own quarter; at the end the middle.
+            assert_eq!(quarter_offset(i, size, 0.0), position.as_vec2());
+            let end = quarter_offset(i, size, 1.0) + quarter.as_vec2() * 0.5;
+            assert!((end - size.as_vec2() * 0.5).length() < 1e-3);
+        }
+        assert_eq!(area, size.x * size.y);
     }
 }

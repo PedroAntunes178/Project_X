@@ -9,6 +9,7 @@
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
+use crate::camera::api::{ScreenArea, ScreenLayout};
 use crate::core::abilities::{AbilityDef, AbilityKind, Inscription};
 use crate::core::components::{Dead, ModalWindow, Player, Race};
 use crate::core::equipment::{
@@ -20,10 +21,10 @@ use crate::core::items::{
     ArmorClass, Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind,
 };
 use crate::core::party::{ControlledBy, PlayerSlot, WindowOwner};
-use crate::core::states::GameMode;
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::skills::{SkillDef, Skills, xp_to_next_level};
+use crate::core::states::GameMode;
 use crate::core::states::{AppState, PauseMenuOpen, RunState};
 use crate::core::stats::{Requirement, Stat, Stats, grade, requirements_met_for};
 use crate::effects::api::CoatWeaponIntent;
@@ -131,6 +132,39 @@ pub fn toggle_inventory(
     }
 }
 
+/// A co-op window that sits on its owner's side of the screen (see [`spawn_inventory_window`]).
+#[derive(Component, Debug)]
+pub struct SideWindow;
+
+/// Which side of the screen a co-op window goes to: the side of its owner's part of the split
+/// screen (task 34), or, while the screen is shared or the owner has a full-width half, by slot
+/// (Player 1 and 3 left, 2 and 4 right).
+pub fn window_side(area: ScreenArea, slot: Option<PlayerSlot>) -> JustifyContent {
+    match (area.touches_left(), area.touches_right()) {
+        (true, false) => JustifyContent::FlexStart,
+        (false, true) => JustifyContent::FlexEnd,
+        _ if slot.is_none_or(|s| s.0 % 2 == 0) => JustifyContent::FlexStart,
+        _ => JustifyContent::FlexEnd,
+    }
+}
+
+/// Keeps every co-op inventory window on its owner's side as the screen splits and merges.
+pub fn place_side_windows(
+    layout: Option<Res<ScreenLayout>>,
+    slots: Query<&PlayerSlot>,
+    mut windows: Query<(&InventoryWindow, &mut Node), With<SideWindow>>,
+) {
+    for (window, mut node) in &mut windows {
+        let area = layout
+            .as_deref()
+            .map_or(ScreenArea::Whole, |l| l.area_of(window.player));
+        let side = window_side(area, slots.get(window.player).ok().copied());
+        if node.justify_content != side {
+            node.justify_content = side;
+        }
+    }
+}
+
 /// Closes the inventory of a player who went down (co-op: the others keep playing).
 pub fn close_inventory_of_downed_players(
     mut commands: Commands,
@@ -211,7 +245,9 @@ pub fn spawn_inventory_window(
         ))
         .id();
     if side.is_some() {
-        commands.entity(window).insert(Pickable::IGNORE);
+        commands
+            .entity(window)
+            .insert((Pickable::IGNORE, SideWindow));
     }
     window
 }
@@ -958,5 +994,27 @@ pub fn handle_inventory_actions(
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn co_op_windows_go_to_their_players_side() {
+        let left = JustifyContent::FlexStart;
+        let right = JustifyContent::FlexEnd;
+        // Shared screen: by slot.
+        assert_eq!(window_side(ScreenArea::Whole, Some(PlayerSlot(0))), left);
+        assert_eq!(window_side(ScreenArea::Whole, Some(PlayerSlot(1))), right);
+        // Split: the side of the player's part, whatever the slot.
+        assert_eq!(window_side(ScreenArea::Right, Some(PlayerSlot(0))), right);
+        assert_eq!(
+            window_side(ScreenArea::BottomLeft, Some(PlayerSlot(3))),
+            left
+        );
+        // A full-width half (top or bottom): by slot again.
+        assert_eq!(window_side(ScreenArea::Top, Some(PlayerSlot(1))), right);
     }
 }

@@ -70,6 +70,7 @@ impl Plugin for UiPlugin {
         crate::chests::api::register(app);
         crate::effects::api::register(app);
         crate::inventory::api::register(app);
+        crate::camera::api::register(app);
         crate::persistence::api::register(app);
         crate::player::api::register(app);
         crate::progression::api::register(app);
@@ -218,7 +219,10 @@ impl Plugin for UiPlugin {
                     inventory::toggle_inventory,
                 )
                     .chain(),
-                inventory::refresh_inventory_windows,
+                (
+                    inventory::refresh_inventory_windows,
+                    inventory::place_side_windows,
+                ),
                 inventory::handle_inventory_actions,
                 pause::handle_pause_actions,
             )

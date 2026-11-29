@@ -1,6 +1,9 @@
 //! The map on screen: the map image (kept in sync with `FloorMemory`), the mini-map in the top
 //! right corner and the full map window (the map key, M by default).
 //!
+//! While the co-op screen is split (task 34, `camera::api::ScreenLayout`), every player gets a
+//! mini-map of their own, centred on them, in a corner of their part of the screen.
+//!
 //! ## How the views are built
 //! Both views show the same `Image` asset (`MapTexture`), drawn by `raster::MapCanvas`.
 //! Each view is a small tree of UI nodes:
@@ -21,6 +24,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
+use crate::camera::api::{ScreenArea, ScreenLayout};
 use crate::core::components::{Dead, ModalWindow, Player};
 use crate::core::grid::FloorGrid;
 use crate::core::input::text_field_has_focus;
@@ -33,6 +37,12 @@ use super::raster::{IconKind, MapCanvas, MapIcon, floor_icons};
 
 /// Side of the (square) mini-map, in logical pixels.
 const MINI_MAP_SIZE: f32 = 200.0;
+/// Side of a mini-map in a quarter of the screen (three or four players, split).
+const QUARTER_MINI_MAP_SIZE: f32 = 160.0;
+/// Gap between a mini-map and the screen's edge (or the split).
+const MINI_MAP_MARGIN: f32 = 12.0;
+/// A mini-map in the top left corner sits under the floor name.
+const UNDER_FLOOR_NAME: f32 = 80.0;
 /// Mini-map zoom: screen pixels per map-image pixel. The image has 4 pixels per meter, so the
 /// mini-map shows about 200 / (4 × 1.25) = 40 m across.
 const MINI_MAP_ZOOM: f32 = 1.25;
@@ -107,9 +117,12 @@ pub(super) struct MapImage {
 #[derive(Component, Debug)]
 pub(super) struct MapPivot;
 
-/// Root of the mini-map.
-#[derive(Component, Debug)]
-pub(super) struct MiniMap;
+/// Root of a mini-map. `player`: the player it is centred on, or `None` for the shared one
+/// (centred on everyone).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MiniMap {
+    player: Option<Entity>,
+}
 
 /// Root of the full map window (has `ModalWindow`).
 #[derive(Component, Debug)]
@@ -206,17 +219,22 @@ fn view_content(texture: &MapTexture, view: MapView) -> impl Bundle {
     )
 }
 
-/// `OnEnter(AppState::InRun)`: the mini-map in the top right corner. It isn't a window (no
-/// `ModalWindow`): it never freezes the game.
+/// `OnEnter(AppState::InRun)`: the shared mini-map in the top right corner.
 pub(super) fn spawn_mini_map(mut commands: Commands, texture: Res<MapTexture>) {
+    spawn_one_mini_map(&mut commands, &texture, None);
+}
+
+/// A mini-map centred on `player` (or on everyone). It isn't a window (no `ModalWindow`): it
+/// never freezes the game. [`place_mini_maps`] puts it in its corner.
+fn spawn_one_mini_map(commands: &mut Commands, texture: &MapTexture, player: Option<Entity>) {
     commands.spawn((
         Name::new("Mini-map"),
-        MiniMap,
+        MiniMap { player },
         DespawnOnExit(AppState::InRun),
         Node {
             position_type: PositionType::Absolute,
-            top: px(12),
-            right: px(12),
+            top: px(MINI_MAP_MARGIN),
+            right: px(MINI_MAP_MARGIN),
             width: px(MINI_MAP_SIZE),
             height: px(MINI_MAP_SIZE),
             border: px(2).all(),
@@ -227,8 +245,99 @@ pub(super) fn spawn_mini_map(mut commands: Commands, texture: Res<MapTexture>) {
         },
         BackgroundColor(MINI_PANEL_COLOR),
         BorderColor::all(BORDER_COLOR),
-        children![view_content(&texture, MapView::Mini)],
+        children![view_content(texture, MapView::Mini)],
     ));
+}
+
+/// The mini-maps the screen layout wants: one per player while split, else one shared.
+fn wanted_mini_maps(layout: &ScreenLayout) -> Vec<MiniMap> {
+    if layout.is_split() {
+        layout
+            .areas
+            .iter()
+            .map(|(player, _)| MiniMap {
+                player: Some(*player),
+            })
+            .collect()
+    } else {
+        vec![MiniMap { player: None }]
+    }
+}
+
+/// Spawns and despawns mini-maps when the screen splits or merges.
+pub(super) fn sync_mini_maps(
+    mut commands: Commands,
+    layout: Option<Res<ScreenLayout>>,
+    texture: Res<MapTexture>,
+    minis: Query<(Entity, &MiniMap)>,
+) {
+    let Some(layout) = layout else {
+        return;
+    };
+    if !layout.is_changed() {
+        return;
+    }
+    let wanted = wanted_mini_maps(&layout);
+    for (entity, mini) in &minis {
+        if !wanted.contains(mini) {
+            commands.entity(entity).despawn();
+        }
+    }
+    for mini in wanted {
+        if !minis.iter().any(|(_, m)| *m == mini) {
+            spawn_one_mini_map(&mut commands, &texture, mini.player);
+        }
+    }
+}
+
+/// Where a mini-map goes for a player in `area` of a screen `screen` logical pixels big:
+/// (left, top, side). Halves: the top corner on the outer side (left half: under the floor name;
+/// bottom half: the bottom right corner). Quarters: the top corner next to the split, so the
+/// player's panel keeps the bottom outer corner.
+fn mini_map_spot(area: ScreenArea, screen: Vec2) -> (f32, f32, f32) {
+    let m = MINI_MAP_MARGIN;
+    let full = MINI_MAP_SIZE;
+    let quarter = QUARTER_MINI_MAP_SIZE;
+    let right = |side: f32| screen.x - m - side;
+    let bottom = |side: f32| screen.y - m - side;
+    let middle = screen * 0.5;
+    match area {
+        ScreenArea::Whole | ScreenArea::Right | ScreenArea::Top => (right(full), m, full),
+        ScreenArea::Left => (m, UNDER_FLOOR_NAME, full),
+        ScreenArea::Bottom => (right(full), bottom(full), full),
+        ScreenArea::TopLeft => (middle.x - m - quarter, m, quarter),
+        ScreenArea::TopRight => (middle.x + m, m, quarter),
+        ScreenArea::BottomLeft => (middle.x - m - quarter, middle.y + m, quarter),
+        ScreenArea::BottomRight => (middle.x + m, middle.y + m, quarter),
+    }
+}
+
+/// Puts every mini-map in its corner (again when the layout or the window changes).
+pub(super) fn place_mini_maps(
+    layout: Option<Res<ScreenLayout>>,
+    windows: Query<&Window>,
+    mut minis: Query<(&MiniMap, &mut Node)>,
+) {
+    let screen = windows
+        .iter()
+        .next()
+        .map_or(Vec2::new(1280.0, 720.0), Window::size);
+    for (mini, mut node) in &mut minis {
+        let area = match (mini.player, layout.as_deref()) {
+            (Some(player), Some(layout)) => layout.area_of(player),
+            _ => ScreenArea::Whole,
+        };
+        let (left, top, side) = mini_map_spot(area, screen);
+        // Only write when something changed, so the UI isn't laid out again every frame.
+        let (left, top, side) = (px(left), px(top), px(side));
+        if node.left != left || node.top != top || node.width != side || node.right != Val::Auto {
+            node.left = left;
+            node.top = top;
+            node.right = Val::Auto;
+            node.width = side;
+            node.height = side;
+        }
+    }
 }
 
 /// `close_hint`: the keys that close the map, as the player has bound them ("M or Esc").
@@ -378,6 +487,7 @@ pub(super) fn update_views(
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
     players: Query<(Entity, &GlobalTransform), (With<Player>, Without<Dead>)>,
     frames: Query<&ComputedNode>,
+    minis: Query<&MiniMap>,
     mut pivots: Query<(&mut UiTransform, &ChildOf), With<MapPivot>>,
     mut images: Query<(
         Entity,
@@ -420,7 +530,16 @@ pub(super) fn update_views(
         pivot_transform.rotation = rotation;
 
         let (zoom, focus) = match image.view {
-            MapView::Mini => (MINI_MAP_ZOOM, centre),
+            // A player's own mini-map follows them (while they're up); the shared one everyone.
+            MapView::Mini => {
+                let own = minis
+                    .get(frame_link.parent())
+                    .ok()
+                    .and_then(|mini| mini.player)
+                    .and_then(|player| player_pixels.iter().find(|(e, _)| *e == player))
+                    .map(|(_, pixel)| *pixel);
+                (MINI_MAP_ZOOM, own.unwrap_or(centre))
+            }
             MapView::Full => {
                 // Fit the whole image in the frame, whatever the rotation: its diagonal must fit.
                 // `ComputedNode::size` is in physical pixels; Node sizes are logical.
@@ -585,5 +704,43 @@ mod tests {
             Transform::from_xyz(0.0, 10.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::Z),
         );
         assert!(camera_rotation(Some(&camera)).as_radians().is_finite());
+    }
+
+    #[test]
+    fn mini_maps_stay_inside_their_players_part_of_the_screen() {
+        let screen = Vec2::new(1400.0, 900.0);
+        for area in [
+            ScreenArea::Whole,
+            ScreenArea::Left,
+            ScreenArea::Right,
+            ScreenArea::Top,
+            ScreenArea::Bottom,
+            ScreenArea::TopLeft,
+            ScreenArea::TopRight,
+            ScreenArea::BottomLeft,
+            ScreenArea::BottomRight,
+        ] {
+            let (left, top, side) = mini_map_spot(area, screen);
+            let rect = area.rect(screen);
+            assert!(rect.contains(Vec2::new(left, top)), "{area:?}");
+            assert!(
+                rect.contains(Vec2::new(left + side, top + side)),
+                "{area:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_split_screen_has_a_mini_map_per_player() {
+        let mut world = World::new();
+        let (a, b) = (world.spawn_empty().id(), world.spawn_empty().id());
+        assert_eq!(
+            wanted_mini_maps(&ScreenLayout::default()),
+            vec![MiniMap { player: None }]
+        );
+        let split = ScreenLayout {
+            areas: vec![(a, ScreenArea::Left), (b, ScreenArea::Right)],
+        };
+        assert_eq!(wanted_mini_maps(&split).len(), 2);
     }
 }

@@ -30,6 +30,7 @@ mod split;
 
 use std::f32::consts::{FRAC_PI_4, PI};
 
+use bevy::camera::{SubCameraView, Viewport};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
@@ -184,6 +185,11 @@ struct CameraFollow {
     split: bool,
     /// Two players: whether the halves are left/right (else top/bottom).
     side_by_side: bool,
+    /// Three or four players: whether the screen is (going) into quarters.
+    quarters: bool,
+    /// How far into quarters the screen is: 0 shared, 1 fully split (see
+    /// `split::quarter_offset`), smoothed so the quarters slide in and out.
+    quarter_amount: SecondOrder<f32>,
 }
 
 /// A target that moves farther than this in one frame is a teleport, even if nobody sent
@@ -197,6 +203,12 @@ const SPLIT_EXCESS: f32 = 0.15;
 const MERGE_EXCESS: f32 = 0.03;
 /// The dividing line is fully visible at this excess.
 const DIVIDER_FULL_EXCESS: f32 = 0.25;
+/// Three or four players: the screen goes into quarters once someone would need this much more
+/// zoom-out than the shared view allows, and back to one view below `QUARTERS_MERGE`.
+const QUARTERS_SPLIT: f32 = 1.05;
+const QUARTERS_MERGE: f32 = 0.85;
+/// How the quarters slide in and out (about half a second).
+const QUARTER_MOTION: MotionParams = MotionParams::new(1.6, 1.0, 0.0);
 
 impl CameraFollow {
     fn new(tuning: &CameraTuning) -> Self {
@@ -206,6 +218,8 @@ impl CameraFollow {
             target_distance: tuning.default_distance,
             split: false,
             side_by_side: true,
+            quarters: false,
+            quarter_amount: SecondOrder::new(QUARTER_MOTION, 0.0),
         }
     }
 
@@ -283,11 +297,15 @@ fn sync_cameras(
     mut cameras: Query<(Entity, &ViewIndex, &mut ViewOf)>,
 ) {
     let order = players_in_order(players.iter());
-    let wanted: Vec<Option<Entity>> = if order.is_empty() {
+    let mut wanted: Vec<Option<Entity>> = if order.is_empty() {
         vec![None]
     } else {
         order.into_iter().map(Some).collect()
     };
+    // Three players split into quarters too: the fourth quarter shows the whole group.
+    if wanted.len() == 3 {
+        wanted.push(None);
+    }
     let mut have = vec![false; wanted.len()];
     for (entity, index, mut view_of) in &mut cameras {
         match wanted.get(index.0) {
@@ -367,15 +385,38 @@ pub fn look_ahead(velocity: Vec3, distance: f32) -> Vec3 {
     ground / speed * distance * (speed / 4.0).min(1.0)
 }
 
-/// The shared view: the centre of `living`, and the distance that keeps them all on screen.
+/// How the screen is shown this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ViewMode {
+    /// One picture, from the first camera.
+    Shared,
+    /// Two players, cut along a turning line.
+    Two(split::TwoViews),
+    /// Three or four players in quarters, this far (0..1) through sliding in.
+    Quarters(f32),
+}
+
+impl ViewMode {
+    /// How many cameras render.
+    fn views(self) -> usize {
+        match self {
+            ViewMode::Shared => 1,
+            ViewMode::Two(_) => 2,
+            ViewMode::Quarters(_) => 4,
+        }
+    }
+}
+
+/// The shared view: the centre of `living`, the distance that keeps them all on screen (within
+/// the zoom-out limit), and the distance that would really be needed (`fit`, no limit).
 fn shared_framing(
     tuning: &CameraTuning,
     living: &[Vec3],
     scrolled: f32,
     aspect: f32,
-) -> (Vec3, f32) {
+) -> (Vec3, f32, f32) {
     if living.is_empty() {
-        return (Vec3::ZERO, tuning.clamp_distance(scrolled));
+        return (Vec3::ZERO, tuning.clamp_distance(scrolled), 0.0);
     }
     let centre = living.iter().sum::<Vec3>() / living.len() as f32;
     let fit = living
@@ -388,7 +429,7 @@ fn shared_framing(
             )
         })
         .fold(0.0, f32::max);
-    (centre, tuning.shared_distance(scrolled, fit))
+    (centre, tuning.shared_distance(scrolled, fit), fit)
 }
 
 /// Moves the cameras after the players, smoothly, splits and merges the screen, and tells the UI
@@ -461,13 +502,12 @@ fn follow_players(
                 .push((player, CameraFollow::track(&tuning, target))),
         }
     }
-    let point = |player: Entity| {
-        follow
-            .tracks
-            .iter()
-            .find(|(e, _)| *e == player)
-            .map(|(_, track)| track.value())
-    };
+    let points: Vec<(Entity, Vec3)> = follow
+        .tracks
+        .iter()
+        .map(|(entity, track)| (*entity, track.value()))
+        .collect();
+    let point = |player: Entity| points.iter().find(|(e, _)| *e == player).map(|(_, p)| *p);
     // The players still standing (everyone, if nobody is).
     let standing: Vec<Entity> = order
         .iter()
@@ -491,7 +531,7 @@ fn follow_players(
             16.0 / 9.0
         }
     });
-    let (centre, wanted) = shared_framing(&tuning, &living, follow.target_distance, aspect);
+    let (centre, wanted, fit) = shared_framing(&tuning, &living, follow.target_distance, aspect);
     let snap = order.iter().any(|p| teleported.contains(p));
     let distance = if snap {
         follow.distance.reset(wanted);
@@ -505,8 +545,10 @@ fn follow_players(
         wanted
     };
 
-    // 3. Where each camera looks: two players standing get the split-screen, anyone else shares.
-    let cut = (order.len() == 2 && living.len() == 2).then(|| {
+    // 3. Where each camera looks. Two players standing: the turning split (`split::two_views`).
+    // Three or four players: quarters that slide in once the group no longer fits.
+    let two = order.len() == 2 && living.len() == 2;
+    let cut = two.then(|| {
         split::two_views(
             living[0],
             living[1],
@@ -517,7 +559,34 @@ fn follow_players(
         )
     });
     let excess = cut.map_or(0.0, |c| c.excess);
-    let views = if excess > 0.0 { 2 } else { 1 };
+    // The farthest the shared view may zoom out (see `CameraTuning::shared_distance`).
+    let limit = tuning.clamp_distance(follow.target_distance) * tuning.shared_zoom_out.max(1.0);
+    follow.quarters = order.len() >= 3
+        && if follow.quarters {
+            fit > limit * QUARTERS_MERGE
+        } else {
+            fit > limit * QUARTERS_SPLIT
+        };
+    let quarter_target = if follow.quarters { 1.0 } else { 0.0 };
+    let quarter_amount = if snap || order.len() < 3 {
+        follow.quarter_amount.reset(quarter_target);
+        quarter_target
+    } else {
+        follow.quarter_amount.update(dt, quarter_target)
+    };
+    // Settle exactly on 0 or 1, so the shared view really is one picture again.
+    let quarter_amount = match quarter_amount.clamp(0.0, 1.0) {
+        t if (t - quarter_target).abs() < 0.002 => quarter_target,
+        t if t.is_finite() => t,
+        _ => quarter_target,
+    };
+    let mode = if quarter_amount > 0.0 {
+        ViewMode::Quarters(quarter_amount)
+    } else if let Some(cut) = cut.filter(|c| c.excess > 0.0) {
+        ViewMode::Two(cut)
+    } else {
+        ViewMode::Shared
+    };
 
     // 4. Split or shared, for the UI: with hysteresis, so it doesn't flicker at the border.
     follow.split = if follow.split {
@@ -525,30 +594,71 @@ fn follow_players(
     } else {
         excess > SPLIT_EXCESS
     };
-    let new_layout = match cut {
-        Some(cut) if follow.split => {
-            follow.side_by_side = split::side_by_side(cut.normal, follow.side_by_side);
-            let (first, second) = match (follow.side_by_side, cut.normal) {
-                (true, n) if n.x > 0.0 => (ScreenArea::Left, ScreenArea::Right),
-                (true, _) => (ScreenArea::Right, ScreenArea::Left),
-                (false, n) if n.y > 0.0 => (ScreenArea::Top, ScreenArea::Bottom),
-                (false, _) => (ScreenArea::Bottom, ScreenArea::Top),
-            };
-            ScreenLayout {
-                areas: vec![(order[0], first), (order[1], second)],
-            }
+    let new_layout = if follow.quarters {
+        let areas = [
+            ScreenArea::TopLeft,
+            ScreenArea::TopRight,
+            ScreenArea::BottomLeft,
+            ScreenArea::BottomRight,
+        ];
+        ScreenLayout {
+            areas: order.iter().copied().zip(areas).collect(),
         }
-        _ => ScreenLayout::default(),
+    } else {
+        match cut {
+            Some(cut) if follow.split => {
+                follow.side_by_side = split::side_by_side(cut.normal, follow.side_by_side);
+                let (first, second) = match (follow.side_by_side, cut.normal) {
+                    (true, n) if n.x > 0.0 => (ScreenArea::Left, ScreenArea::Right),
+                    (true, _) => (ScreenArea::Right, ScreenArea::Left),
+                    (false, n) if n.y > 0.0 => (ScreenArea::Top, ScreenArea::Bottom),
+                    (false, _) => (ScreenArea::Bottom, ScreenArea::Top),
+                };
+                ScreenLayout {
+                    areas: vec![(order[0], first), (order[1], second)],
+                }
+            }
+            _ => ScreenLayout::default(),
+        }
     };
     layout.set_if_neq(new_layout);
 
     // 5. Place the cameras.
+    let (image_size, _) = window_size(window);
+    let cursor = window.and_then(Window::cursor_position);
+    let cursor_view = match (mode, cursor, window) {
+        (ViewMode::Two(cut), Some(cursor), Some(window)) => {
+            usize::from((cursor - window.size() * 0.5).dot(cut.normal) > 0.0)
+        }
+        (ViewMode::Quarters(_), Some(cursor), Some(window)) => {
+            let half = window.size() * 0.5;
+            usize::from(cursor.x >= half.x) + 2 * usize::from(cursor.y >= half.y)
+        }
+        _ => 0,
+    };
     let mut images: Vec<Option<Handle<Image>>> = Vec::new();
     let mut cursor_camera = None;
     for (entity, index, mut transform, mut camera, mut projection, image, _) in &mut cameras {
-        let focus = match cut {
-            Some(cut) if views == 2 && index.0 < 2 => cut.focus[index.0],
-            _ => centre,
+        let i = index.0;
+        let (focus, viewport, sub_view) = match mode {
+            ViewMode::Shared => (centre, None, None),
+            ViewMode::Two(cut) => (cut.focus.get(i).copied().unwrap_or(centre), None, None),
+            ViewMode::Quarters(t) => {
+                // The fourth quarter of three players (no player) shows the whole group.
+                let own = order.get(i).and_then(|p| point(*p)).unwrap_or(centre);
+                let (position, size) = split::quadrant(i, image_size);
+                let viewport = Viewport {
+                    physical_position: position,
+                    physical_size: size,
+                    ..default()
+                };
+                let sub_view = SubCameraView {
+                    full_size: image_size,
+                    offset: split::quarter_offset(i, image_size, t),
+                    size,
+                };
+                (centre.lerp(own, t), Some(viewport), Some(sub_view))
+            }
         };
         transform.rotation = tuning.rotation();
         transform.translation = tuning.eye(focus, distance);
@@ -557,23 +667,29 @@ fn follow_players(
         {
             perspective.fov = tuning.fov;
         }
-        let active = index.0 < views;
+        let active = i < mode.views();
         if camera.is_active != active {
             camera.is_active = active;
         }
-        if images.len() <= index.0 {
-            images.resize(index.0 + 1, None);
-        }
-        images[index.0] = image.map(|i| i.0.clone());
-        // The mouse: the camera whose picture is under the cursor.
-        let cursor_side = match (cut, window.and_then(Window::cursor_position), window) {
-            (Some(cut), Some(cursor), Some(window)) if views == 2 => {
-                let from_centre = cursor - window.size() * 0.5;
-                usize::from(from_centre.dot(cut.normal) > 0.0)
+        let same_viewport = match (&camera.viewport, &viewport) {
+            (None, None) => true,
+            (Some(a), Some(b)) => {
+                a.physical_position == b.physical_position && a.physical_size == b.physical_size
             }
-            _ => 0,
+            _ => false,
         };
-        if index.0 == cursor_side {
+        if !same_viewport {
+            camera.viewport = viewport;
+        }
+        if camera.sub_camera_view != sub_view {
+            camera.sub_camera_view = sub_view;
+        }
+        if images.len() <= i {
+            images.resize(i + 1, None);
+        }
+        images[i] = image.map(|i| i.0.clone());
+        // The mouse: the camera whose picture is under the cursor.
+        if i == cursor_view {
             cursor_camera = Some(entity);
         }
     }
@@ -593,10 +709,22 @@ fn follow_players(
     let Some(first) = images.first().cloned().flatten() else {
         return;
     };
-    let settings = composite::SplitSettings {
-        normal: cut.map_or(Vec2::X, |c| c.normal),
-        divider: (excess / DIVIDER_FULL_EXCESS).clamp(0.0, 1.0),
-        views: views as u32,
+    let settings = match mode {
+        ViewMode::Shared => composite::SplitSettings {
+            normal: Vec2::X,
+            divider: 0.0,
+            views: 1,
+        },
+        ViewMode::Two(cut) => composite::SplitSettings {
+            normal: cut.normal,
+            divider: (cut.excess / DIVIDER_FULL_EXCESS).clamp(0.0, 1.0),
+            views: 2,
+        },
+        ViewMode::Quarters(t) => composite::SplitSettings {
+            normal: Vec2::X,
+            divider: t,
+            views: 4,
+        },
     };
     // Only touch the material when something changed: changing it re-sends it to the GPU.
     let Some(material) = materials.get(&node.0) else {
@@ -673,16 +801,16 @@ mod tests {
         let tuning = CameraTuning::default();
         let aspect = 1.6;
         let close = [Vec3::ZERO, Vec3::new(2.0, 0.0, 0.0)];
-        let (centre, distance) = shared_framing(&tuning, &close, 34.0, aspect);
+        let (centre, distance, _) = shared_framing(&tuning, &close, 34.0, aspect);
         assert_eq!(centre, Vec3::new(1.0, 0.0, 0.0));
         assert_eq!(distance, 34.0, "close players keep the scrolled zoom");
         let apart = [Vec3::ZERO, Vec3::new(30.0, 0.0, -30.0)];
-        let (_, distance) = shared_framing(&tuning, &apart, 34.0, aspect);
+        let (_, distance, _) = shared_framing(&tuning, &apart, 34.0, aspect);
         assert!(distance > 34.0);
         let far = [Vec3::ZERO, Vec3::new(300.0, 0.0, 0.0)];
-        let (_, distance) = shared_framing(&tuning, &far, 34.0, aspect);
+        let (_, distance, _) = shared_framing(&tuning, &far, 34.0, aspect);
         assert!((distance - 34.0 * tuning.shared_zoom_out).abs() < 1e-3);
-        let (_, alone) = shared_framing(&tuning, &[Vec3::ONE], 34.0, aspect);
+        let (_, alone, _) = shared_framing(&tuning, &[Vec3::ONE], 34.0, aspect);
         assert_eq!(alone, 34.0);
     }
 

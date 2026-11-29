@@ -272,8 +272,22 @@ potion appearances.
   their name, key or button labels and selection hint. Rumble goes only to the player who was
   hit. An unplugged controller pauses the run; the next free device that presses a button takes
   that player over (also how a continued co-op run hands out devices).
-- **One shared camera** follows the middle of the players still standing (split-screen is a
-  later task). Floors are not bigger or harder for more players yet.
+- **Camera: shared while close, split when apart.** One view follows the middle of the
+  players still standing and zooms out a little (up to 35% further than the scroll-wheel zoom)
+  to keep everyone on screen. Past that, the screen splits:
+  - *Two players:* along a line through the screen's centre, perpendicular to the line between
+    them, so each sees in the direction of the other; the line turns as they move around each
+    other. It starts with both halves showing the same picture, so nothing jumps, and the dark
+    divider fades in as they part. Coming back together merges the halves the same way.
+  - *Three or four players:* quarters (Player 1 top left, 2 top right, 3 bottom left, 4 bottom
+    right). They slide in from the shared picture (each quarter starts as its part of it) and
+    out again once the group fits on one screen. With three players, the fourth quarter shows
+    the whole group.
+  - Each player's panel moves to a corner of their part of the screen and each gets a mini-map
+    centred on them; windows open on their side. A downed player's view stays on where they
+    lie. The mouse clicks through whichever part of the screen it is over. Teleports and new
+    floors snap the cameras.
+- Floors are not bigger or harder for more players yet.
 - **Windows** belong to the player who opened them and sit on their half of the screen; the
   others keep playing, and only the owner's device drives the window. Still one window on screen
   at a time.
