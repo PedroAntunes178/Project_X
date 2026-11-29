@@ -12,9 +12,8 @@
 //! - two players: the cut is a line through the centre, perpendicular to the line between them,
 //!   turning as they move around each other; each sees in the direction of the other;
 //! - three players in a triangle: three wedges meeting in the middle; in a row: three strips;
-//! - players standing together: their cameras end up (almost) in the same place, so they are
-//!   **merged** into one picture with no line between them. The screen is only cut between
-//!   groups that don't fit together.
+//! - players standing together (a few meters apart) are **merged** into one picture with no line
+//!   between them. The screen is only cut between groups that don't fit together.
 //!
 //! Nothing ever pops: at the moment of splitting the sites are where the players really are, so
 //! every camera still shows the shared picture; as the players move apart the pictures slide
@@ -31,12 +30,16 @@ use bevy::prelude::*;
 /// How far (as a fraction of the way from the screen's centre to its edge) a player may get
 /// before the shared camera zooms out, and where each player is kept once the screen splits.
 /// Both use the same number, so the split starts exactly when the zoom-out reaches its limit.
-pub const KEEP_FRACTION: f32 = 0.55;
+pub const KEEP_FRACTION: f32 = 0.45;
 
-/// Two cameras closer than this (in half screen heights) show one merged picture; farther than
-/// `MERGE_NONE` apart they are fully separate, with a dividing line. In between they blend.
-const MERGE_FULL: f32 = 0.2;
-const MERGE_NONE: f32 = 0.6;
+/// Players standing closer than this (in half screen heights, as the camera sees them) share one
+/// picture; farther than `TOGETHER_NONE` apart they each get their own. In between, their
+/// cameras blend towards each other.
+const TOGETHER_FULL: f32 = 0.35;
+const TOGETHER_NONE: f32 = 0.7;
+/// The line between two pictures is fully drawn once they are this far apart (half screen
+/// heights): it fades in as they part, from the moment the screen splits.
+const DIVIDER_FULL: f32 = 0.15;
 
 /// The world offset `delta` as seen on the camera's image plane: (right, up) in meters.
 pub fn screen_offset(rotation: Quat, delta: Vec3) -> Vec2 {
@@ -160,13 +163,13 @@ pub fn voronoi_views(
         .map(|o| Vec2::new(o.x, -o.y) * scale / half)
         .collect();
 
-    // How much each pair of cameras should merge: by how far apart their pictures are.
+    // How much each pair of cameras should merge: by how close their players stand.
     let mut merge = vec![vec![1.0f32; n]; n];
     for i in 0..n {
         for j in 0..n {
             if i != j {
-                let apart = screen_offset(rotation, raw[i] - raw[j]).length() / half;
-                merge[i][j] = 1.0 - smoothstep(MERGE_FULL, MERGE_NONE, apart);
+                let apart = (offsets[i] - offsets[j]).length() / half;
+                merge[i][j] = 1.0 - smoothstep(TOGETHER_FULL, TOGETHER_NONE, apart);
             }
         }
     }
@@ -205,6 +208,8 @@ pub fn voronoi_views(
             focus[i] = shared;
         }
     }
+    // A line only where the pictures really differ: none at the moment of splitting (they are
+    // still the same picture), fading in as the cameras part.
     let divider = (0..n)
         .map(|i| {
             (0..n)
@@ -212,7 +217,8 @@ pub fn voronoi_views(
                     if group[i] == group[j] {
                         0.0
                     } else {
-                        1.0 - merge[i][j]
+                        let parted = screen_offset(rotation, focus[i] - focus[j]).length() / half;
+                        (1.0 - merge[i][j]) * smoothstep(0.0, DIVIDER_FULL, parted)
                     }
                 })
                 .collect()

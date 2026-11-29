@@ -274,7 +274,7 @@ potion appearances.
   hit. An unplugged controller pauses the run; the next free device that presses a button takes
   that player over (also how a continued co-op run hands out devices).
 - **Camera: shared while close, split when apart.** One view follows the middle of the
-  players still standing and zooms out a little (up to 35% further than the scroll-wheel zoom)
+  players still standing and zooms out a little (up to 20% further than the scroll-wheel zoom)
   to keep everyone on screen. Past that, the screen splits, but only between the players (or
   groups of players) that no longer fit together: every player is shown at a scaled-down copy
   of where they stand around the centre, and each part of the screen shows the camera of the

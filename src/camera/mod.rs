@@ -30,9 +30,11 @@ mod split;
 
 use std::f32::consts::{FRAC_PI_4, PI};
 
-use bevy::camera::{SubCameraView, Viewport};
+use bevy::camera::visibility::VisibilitySystems;
+use bevy::camera::{CameraUpdateSystems, SubCameraView, Viewport};
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::CascadeShadowConfigBuilder;
+use bevy::light::SimulationLightSystems;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -70,6 +72,15 @@ impl Plugin for CameraPlugin {
                 )
                     .chain()
                     .run_if(in_state(AppState::InRun)),
+            )
+            // After Bevy sizes the projections to the viewports, before it works out what each
+            // camera sees and where the sun's shadows go.
+            .add_systems(
+                PostUpdate,
+                keep_full_view_aspect
+                    .after(CameraUpdateSystems)
+                    .before(VisibilitySystems::UpdateFrusta)
+                    .before(SimulationLightSystems::UpdateDirectionalLightCascades),
             );
     }
 }
@@ -112,7 +123,7 @@ pub struct CameraTuning {
     /// points where you go, so it gets no look-ahead.
     pub look_ahead: f32,
     /// Co-op: how much farther than the scrolled zoom the shared view may zoom out to keep
-    /// everyone on screen (1.35 = 35% farther) before the screen splits.
+    /// everyone on screen (1.2 = 20% farther) before the screen splits.
     pub shared_zoom_out: f32,
 }
 
@@ -130,7 +141,7 @@ impl Default for CameraTuning {
             zoom_per_notch: 0.12,
             look_height: 1.0,
             look_ahead: 2.0,
-            shared_zoom_out: 1.35,
+            shared_zoom_out: 1.2,
         }
     }
 }
@@ -318,6 +329,33 @@ fn sync_cameras(
         if let (Some(_), Some(images)) = (available.as_ref(), images.as_mut()) {
             let image = images.add(target_image(size));
             camera.insert((image_target(&image, scale_factor), ViewImage(image)));
+        }
+    }
+}
+
+/// A camera that draws only part of the screen (`viewport`) shows that part of its full view
+/// (`sub_camera_view`). Bevy sizes the projection to the viewport, though: its aspect ratio
+/// becomes the part's, and the frustum it culls with (and the shadow cascades) then cover a
+/// *centred* view of that shape, not the off-centre part actually shown, so things near that
+/// part's edge vanish (only their shadows were left). Keeping the projection at the full
+/// screen's aspect makes Bevy's frustum the whole view, which contains the part shown.
+/// (What is drawn doesn't change: the sub view uses the full size either way.)
+fn keep_full_view_aspect(mut cameras: Query<(&Camera, &mut Projection), With<PlayerCamera>>) {
+    for (camera, mut projection) in &mut cameras {
+        let Some(sub_view) = camera.sub_camera_view else {
+            continue;
+        };
+        let full = sub_view.full_size.as_vec2();
+        if full.y <= 0.0 {
+            continue;
+        }
+        let aspect = full.x / full.y;
+        // Read first, write only on a change (writing marks the projection changed).
+        if let Projection::Perspective(perspective) = projection.as_ref()
+            && (perspective.aspect_ratio - aspect).abs() > 1e-4
+            && let Projection::Perspective(perspective) = projection.as_mut()
+        {
+            perspective.aspect_ratio = aspect;
         }
     }
 }

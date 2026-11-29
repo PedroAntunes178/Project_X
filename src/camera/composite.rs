@@ -160,6 +160,9 @@ pub fn target_image(size: UVec2) -> Image {
     );
     // Drawn by the GPU, never uploaded from the CPU: no need to keep a buffer of zeroes.
     image.data = None;
+    // Nothing to keep when the window is resized: the next frame draws it again. (Bevy would
+    // otherwise try to copy the old picture over, and warn that there is none.)
+    image.copy_on_resize = false;
     image
 }
 
