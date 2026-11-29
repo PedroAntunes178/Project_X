@@ -12,6 +12,7 @@
 
 use bevy::prelude::*;
 
+use crate::camera::api::{ScreenArea, ScreenLayout};
 use crate::combat::api::{SlotAvailability, slot_availability};
 use crate::core::abilities::{AbilityCooldowns, AbilityDef};
 use crate::core::biomes::BiomeDef;
@@ -503,15 +504,20 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
 
 /// Where each player's panel goes: single-player, bottom centre (in the row); co-op, the
 /// corners: Player 1 bottom left, 2 bottom right, 3 top left (under the floor name), 4 top
-/// right (under the mini-map). Task 34 (split-screen) may move them again.
+/// right (under the mini-map).
+///
+/// While the screen is split (task 34, [`ScreenLayout`]), each panel moves to a bottom corner of
+/// its player's part of the screen (the top left one, under the floor name, for the top half).
 pub fn place_player_huds(
     mode: Res<GameMode>,
+    layout: Option<Res<ScreenLayout>>,
     slots: Query<&PlayerSlot>,
     mut huds: Query<(&PlayerHud, &mut Node), Without<HudSlotsRow>>,
     mut slot_rows: Query<&mut Node, With<HudSlotsRow>>,
     added: Query<(), Added<PlayerHud>>,
 ) {
-    if !mode.is_changed() && added.is_empty() {
+    let layout_changed = layout.as_ref().is_some_and(|l| l.is_changed());
+    if !mode.is_changed() && added.is_empty() && !layout_changed {
         return;
     }
     let coop = *mode == GameMode::Coop;
@@ -520,12 +526,29 @@ pub fn place_player_huds(
     }
     for (hud, mut node) in &mut huds {
         let slot = slots.get(hud.player).map_or(0, |s| s.0);
-        let (top, bottom, left, right) = match (coop, slot) {
-            (false, _) => (Val::Auto, Val::Auto, Val::Auto, Val::Auto),
-            (true, 0) => (Val::Auto, px(10), px(12), Val::Auto),
-            (true, 1) => (Val::Auto, px(10), Val::Auto, px(12)),
-            (true, 2) => (px(80), Val::Auto, px(12), Val::Auto),
-            (true, _) => (px(250), Val::Auto, Val::Auto, px(12)),
+        let area = layout
+            .as_ref()
+            .map_or(ScreenArea::Whole, |l| l.area_of(hud.player));
+        let corner = match (coop, area, slot) {
+            (false, ..) => None,
+            (true, ScreenArea::Whole, 0) => Some(HudCorner::BottomLeft),
+            (true, ScreenArea::Whole, 1) => Some(HudCorner::BottomRight),
+            (true, ScreenArea::Whole, 2) => Some(HudCorner::TopLeft),
+            (true, ScreenArea::Whole, _) => Some(HudCorner::TopRight),
+            (true, ScreenArea::Top, _) => Some(HudCorner::TopLeft),
+            (true, area, _) if area.touches_bottom() && area.touches_left() => {
+                Some(HudCorner::BottomLeft)
+            }
+            (true, area, _) if area.touches_bottom() => Some(HudCorner::BottomRight),
+            (true, area, _) if area.touches_left() => Some(HudCorner::TopLeft),
+            (true, ..) => Some(HudCorner::TopRight),
+        };
+        let (top, bottom, left, right) = match corner {
+            None => (Val::Auto, Val::Auto, Val::Auto, Val::Auto),
+            Some(HudCorner::BottomLeft) => (Val::Auto, px(10), px(12), Val::Auto),
+            Some(HudCorner::BottomRight) => (Val::Auto, px(10), Val::Auto, px(12)),
+            Some(HudCorner::TopLeft) => (px(80), Val::Auto, px(12), Val::Auto),
+            Some(HudCorner::TopRight) => (px(250), Val::Auto, Val::Auto, px(12)),
         };
         node.position_type = if coop {
             PositionType::Absolute
@@ -536,13 +559,22 @@ pub fn place_player_huds(
         node.bottom = bottom;
         node.left = left;
         node.right = right;
-        // Top-corner panels read top-down: hint and name above, as at the bottom.
-        node.align_items = match (coop, slot) {
-            (true, 0 | 2) => AlignItems::FlexStart,
-            (true, _) => AlignItems::FlexEnd,
-            _ => AlignItems::Center,
+        // Left-corner panels line up on their left edge, right-corner ones on their right.
+        node.align_items = match corner {
+            Some(HudCorner::BottomLeft | HudCorner::TopLeft) => AlignItems::FlexStart,
+            Some(_) => AlignItems::FlexEnd,
+            None => AlignItems::Center,
         };
     }
+}
+
+/// The screen corner a co-op panel sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum HudCorner {
+    BottomLeft,
+    BottomRight,
+    TopLeft,
+    TopRight,
 }
 
 /// The layout of [`HudSlotsRow`]: action and quick slots side by side, or (co-op) stacked.

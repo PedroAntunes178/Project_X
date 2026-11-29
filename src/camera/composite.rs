@@ -1,0 +1,237 @@
+//! Putting the players' pictures together on the screen.
+//!
+//! ## Render to texture, then combine
+//! A Bevy camera with a `viewport` can only draw into a rectangle, but the two-player split runs
+//! along a turning diagonal line. So each game camera draws into its own *image* (a texture the
+//! size of the window: `RenderTarget::Image`) instead of the window, and a 2D camera draws one
+//! full-window UI node whose material ([`SplitScreenMaterial`], shader `split_screen.wesl`) picks,
+//! for every pixel, which player's image to show and draws the dividing line.
+//!
+//! The rest of the UI (HUD, windows) is drawn by that same 2D camera on top. The 2D camera is the
+//! "default UI camera" ([`IsDefaultUiCamera`]), so every UI node lands on it.
+//!
+//! Without a renderer (headless tests, `MinimalPlugins`) none of this exists: the game cameras
+//! then keep their default target, which is never drawn anyway.
+
+use bevy::asset::embedded_asset;
+use bevy::camera::{ImageRenderTarget, RenderTarget};
+use bevy::prelude::*;
+use bevy::render::render_resource::{AsBindGroup, Extent3d, ShaderType, TextureFormat};
+use bevy::shader::ShaderRef;
+use bevy::window::PrimaryWindow;
+
+use crate::core::states::AppState;
+
+/// Where `embedded_asset!` puts the shader: compiled into the game binary.
+const SHADER_PATH: &str = "embedded://project_x/camera/split_screen.wesl";
+
+/// The most game cameras (= players) the material combines.
+pub const MAX_VIEWS: usize = 4;
+
+/// Adds the material and its shader when the app renders.
+pub fn add_composite(app: &mut App) {
+    // `UiMaterialPlugin` needs the render app; `ImagePlugin` gives us `Assets<Image>`.
+    if app.get_sub_app(bevy::render::RenderApp).is_none() {
+        return;
+    }
+    embedded_asset!(app, "split_screen.wesl");
+    app.add_plugins(UiMaterialPlugin::<SplitScreenMaterial>::default())
+        .insert_resource(CompositeAvailable);
+}
+
+/// Present when the game renders (so the cameras draw into images and get combined).
+#[derive(Resource, Debug)]
+pub struct CompositeAvailable;
+
+/// The settings the shader reads. Must match `Settings` in `split_screen.wesl`, field for field
+/// (`ShaderType` lays them out the way the GPU expects).
+#[derive(ShaderType, Debug, Clone, Copy, Default)]
+pub struct SplitSettings {
+    /// The cutting line's normal (pixel directions, y down); see `split::TwoViews::normal`.
+    pub normal: Vec2,
+    /// How visible the dividing line is, 0..1.
+    pub divider: f32,
+    /// How many pictures to combine: 1 (shared view) or 2 (split by the line).
+    pub views: u32,
+}
+
+/// The full-window material that combines the players' pictures.
+///
+/// `AsBindGroup` turns the fields into GPU bindings: the uniform at binding 0, then a texture and
+/// its sampler for each view. Views that don't exist get the first view's image.
+#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+pub struct SplitScreenMaterial {
+    #[uniform(0)]
+    pub settings: SplitSettings,
+    #[texture(1)]
+    #[sampler(2)]
+    pub view0: Handle<Image>,
+    #[texture(3)]
+    #[sampler(4)]
+    pub view1: Handle<Image>,
+    #[texture(5)]
+    #[sampler(6)]
+    pub view2: Handle<Image>,
+    #[texture(7)]
+    #[sampler(8)]
+    pub view3: Handle<Image>,
+}
+
+impl UiMaterial for SplitScreenMaterial {
+    fn fragment_shader() -> ShaderRef {
+        SHADER_PATH.into()
+    }
+}
+
+impl SplitScreenMaterial {
+    /// The image of view `i`.
+    pub fn view_mut(&mut self, i: usize) -> Option<&mut Handle<Image>> {
+        match i {
+            0 => Some(&mut self.view0),
+            1 => Some(&mut self.view1),
+            2 => Some(&mut self.view2),
+            3 => Some(&mut self.view3),
+            _ => None,
+        }
+    }
+}
+
+/// The 2D camera that shows the combined picture and all the UI.
+#[derive(Component, Debug)]
+pub struct CompositeCamera;
+
+/// The full-window node with the [`SplitScreenMaterial`].
+#[derive(Component, Debug)]
+pub struct CompositeNode;
+
+/// The image a game camera draws into.
+#[derive(Component, Debug, Clone)]
+pub struct ViewImage(pub Handle<Image>);
+
+/// A blank render-target image `size` physical pixels big.
+pub fn target_image(size: UVec2) -> Image {
+    let mut image = Image::new_target_texture(
+        size.x.max(1),
+        size.y.max(1),
+        // sRGB, like the window: the camera writes encoded colours, the material reads them back
+        // as linear ones, and the window encodes them again, so nothing changes on the way.
+        TextureFormat::Rgba8UnormSrgb,
+        None,
+    );
+    // Drawn by the GPU, never uploaded from the CPU: no need to keep a buffer of zeroes.
+    image.data = None;
+    image
+}
+
+/// The window's size in physical pixels and its scale factor (1 when there is no window).
+pub fn window_size(window: Option<&Window>) -> (UVec2, f32) {
+    window.map_or((UVec2::new(1280, 720), 1.0), |window| {
+        (
+            window.physical_size().max(UVec2::ONE),
+            window.scale_factor(),
+        )
+    })
+}
+
+/// The render target for an image: drawing at the window's scale factor means the camera's
+/// "logical" viewport matches the window's, so the mouse cursor (in logical window pixels) can be
+/// passed to `Camera::viewport_to_world` as it is.
+pub fn image_target(image: &Handle<Image>, scale_factor: f32) -> RenderTarget {
+    RenderTarget::Image(ImageRenderTarget {
+        handle: image.clone(),
+        scale_factor,
+    })
+}
+
+/// The 2D camera and the full-window node, for the duration of a run.
+pub fn spawn_composite(
+    mut commands: Commands,
+    available: Option<Res<CompositeAvailable>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut images: Option<ResMut<Assets<Image>>>,
+    mut materials: Option<ResMut<Assets<SplitScreenMaterial>>>,
+) {
+    let (Some(_), Some(images), Some(materials)) = (available, images.as_mut(), materials.as_mut())
+    else {
+        return;
+    };
+    let (size, _) = window_size(windows.single().ok());
+    // A placeholder until the first game camera brings its image.
+    let blank = images.add(target_image(size));
+    let material = materials.add(SplitScreenMaterial {
+        settings: SplitSettings {
+            views: 1,
+            normal: Vec2::X,
+            divider: 0.0,
+        },
+        view0: blank.clone(),
+        view1: blank.clone(),
+        view2: blank.clone(),
+        view3: blank,
+    });
+    commands.spawn((
+        Name::new("Split-screen camera"),
+        CompositeCamera,
+        Camera2d,
+        // After the game cameras (which draw into their images first).
+        Camera {
+            order: 10,
+            ..default()
+        },
+        IsDefaultUiCamera,
+        DespawnOnExit(AppState::InRun),
+    ));
+    commands.spawn((
+        Name::new("Split-screen picture"),
+        CompositeNode,
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        MaterialNode(material),
+        // Behind every other UI node, and invisible to the mouse (clicks go to the world).
+        GlobalZIndex(-1_000_000),
+        Pickable::IGNORE,
+        DespawnOnExit(AppState::InRun),
+    ));
+}
+
+/// Keeps every game camera's image the size of the window (and its scale factor in step), so the
+/// pictures stay sharp when the window is resized or moved to another screen.
+pub fn resize_view_images(
+    windows: Query<&Window, (With<PrimaryWindow>, Changed<Window>)>,
+    mut images: Option<ResMut<Assets<Image>>>,
+    mut cameras: Query<(&ViewImage, &mut RenderTarget)>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let Some(images) = images.as_mut() else {
+        return;
+    };
+    let (size, scale_factor) = window_size(Some(window));
+    for (view, mut target) in &mut cameras {
+        if let Some(mut image) = images.get_mut(&view.0) {
+            let current = image.texture_descriptor.size;
+            if current.width != size.x || current.height != size.y {
+                // A render target holds no CPU data, so changing its size is enough: the GPU
+                // texture is re-created at the new size.
+                image.texture_descriptor.size = Extent3d {
+                    width: size.x,
+                    height: size.y,
+                    depth_or_array_layers: 1,
+                };
+            }
+        }
+        let up_to_date = matches!(
+            &*target,
+            RenderTarget::Image(current)
+                if current.handle == view.0 && current.scale_factor == scale_factor
+        );
+        if !up_to_date {
+            *target = image_target(&view.0, scale_factor);
+        }
+    }
+}
