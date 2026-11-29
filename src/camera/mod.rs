@@ -1,6 +1,7 @@
 //! Isometric camera that follows the player.
 //!
-//! The camera looks down at a fixed angle (no rotation) and follows the first player smoothly.
+//! The camera looks down at a fixed angle (no rotation) and follows the player smoothly (in
+//! local co-op: the centre of the living players).
 //! The scroll wheel zooms in and out within limits. With a controller, the camera looks a
 //! little ahead of where the player walks ([`CameraTuning::look_ahead`]).
 //!
@@ -20,7 +21,7 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::light::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 
-use crate::core::components::{Player, Velocity};
+use crate::core::components::{Dead, Player, Velocity};
 use crate::core::input::{InputDevice, LastInput};
 use crate::core::messages::Teleported;
 use crate::core::motion::{MotionParams, SecondOrder};
@@ -223,14 +224,19 @@ pub fn look_ahead(velocity: Vec3, distance: f32) -> Vec3 {
     ground / speed * distance * (speed / 4.0).min(1.0)
 }
 
-/// Moves the camera after the (first) player, smoothly.
+/// Moves the camera after the players, smoothly: the first player in single-player, the
+/// centre of the living players in local co-op (task 33; task 34 splits the screen when they
+/// are far apart).
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn follow_player(
     time: Res<Time>,
     tuning: Res<CameraTuning>,
     last_input: Option<Res<LastInput>>,
     mut teleports: MessageReader<Teleported>,
-    players: Query<(Entity, &Transform, Option<&Velocity>), (With<Player>, Without<CameraRig>)>,
+    players: Query<
+        (Entity, &Transform, Option<&Velocity>, Has<Dead>),
+        (With<Player>, Without<CameraRig>),
+    >,
     mut cameras: Query<(&mut Transform, &mut CameraRig, &mut Projection)>,
 ) {
     // `Time` in `Update` is virtual time: it stops while the game is paused or frozen, and so
@@ -240,19 +246,38 @@ fn follow_player(
     // "First" player = lowest entity id, so it doesn't change from frame to frame.
     let followed = players.iter().min_by_key(|(entity, ..)| *entity);
     let pad = last_input.is_some_and(|last| last.device == InputDevice::Gamepad);
+    // Co-op: the centre of the living players (of everyone, if nobody is alive).
+    let living: Vec<Vec3> = players
+        .iter()
+        .filter(|(.., dead)| !dead)
+        .map(|(_, transform, ..)| transform.translation)
+        .collect();
+    let coop = players.iter().count() > 1;
+    let centre = if living.is_empty() {
+        players.iter().map(|(_, t, ..)| t.translation).sum::<Vec3>()
+            / players.iter().count().max(1) as f32
+    } else {
+        living.iter().sum::<Vec3>() / living.len() as f32
+    };
+    let any_teleported = players.iter().any(|(e, ..)| teleported.contains(&e));
 
     for (mut transform, mut rig, mut projection) in &mut cameras {
         // Someone tweaked the tuning (e.g. in an inspector): apply the new f, ζ, r.
         if tuning.is_changed() && !tuning.is_added() {
             rig.retune(&tuning);
         }
-        if let Some((player, player_transform, velocity)) = followed {
+        if let Some((player, player_transform, velocity, _)) = followed {
             let ahead = match velocity {
-                Some(velocity) if pad => look_ahead(velocity.0, tuning.look_ahead),
+                Some(velocity) if pad && !coop => look_ahead(velocity.0, tuning.look_ahead),
                 _ => Vec3::ZERO,
             };
-            let target = player_transform.translation + Vec3::Y * tuning.look_height + ahead;
-            if rig.following != Some(player) || teleported.contains(&player) {
+            let at = if coop {
+                centre
+            } else {
+                player_transform.translation
+            };
+            let target = at + Vec3::Y * tuning.look_height + ahead;
+            if rig.following != Some(player) || any_teleported {
                 rig.focus.reset(target);
                 rig.following = Some(player);
             } else {

@@ -20,6 +20,7 @@ use crate::core::components::{Health, Model, Motion};
 use crate::core::items::ItemDef;
 use crate::core::messages::RunEnded;
 use crate::core::monsters::CharacterDef;
+use crate::core::party::Party;
 use crate::core::profiles::{Leaderboard, PROFILE_SLOTS, Profile, Profiles, SaveProblems};
 use crate::core::races::RaceDef;
 use crate::core::registry::Registry;
@@ -32,6 +33,7 @@ use crate::persistence::api::{
 
 use super::credits::spawn_credits_screen;
 use super::leaderboard::{LeaderboardNames, spawn_leaderboard_table};
+use super::lobby::{CardMarks, CharacterCard, CharacterSelectRoot, PartyBar};
 use super::names::format_time;
 use super::settings::SettingsPanel;
 use super::theme;
@@ -579,6 +581,7 @@ pub fn spawn_character_select(
         .spawn((
             Name::new("Character select"),
             NavRoot { layer: LAYER_MENU },
+            CharacterSelectRoot,
             DespawnOnExit(AppState::CharacterSelect),
             Node {
                 width: percent(100),
@@ -594,10 +597,11 @@ pub fn spawn_character_select(
         .with_children(|screen| {
             screen.spawn(theme::text("Choose your adventurer", 40.0, theme::GOLD));
             screen.spawn(theme::row(16.0)).with_children(|cards| {
-                for (character, portrait) in characters.iter().zip(portraits) {
+                for (index, (character, portrait)) in characters.iter().zip(portraits).enumerate() {
                     let race = races.get(character.race);
                     cards
                         .spawn(theme::panel_node())
+                        .insert(CharacterCard(index))
                         .insert(Node {
                             width: px(280),
                             align_self: AlignSelf::Stretch,
@@ -609,6 +613,15 @@ pub fn spawn_character_select(
                             ..default()
                         })
                         .with_children(|card| {
+                            // Co-op: which players' cursors are on this card ("P1 P2").
+                            card.spawn((
+                                CardMarks(index),
+                                Node {
+                                    min_height: px(20),
+                                    column_gap: px(4),
+                                    ..default()
+                                },
+                            ));
                             // Smaller than a panel title, so every name fits on one line.
                             card.spawn(theme::text(character.name, 24.0, theme::GOLD));
                             card.spawn(theme::text(
@@ -660,6 +673,16 @@ pub fn spawn_character_select(
                         });
                 }
             });
+            // Who has joined, and how to join (local co-op, see `lobby.rs`).
+            screen.spawn((
+                PartyBar,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: px(4),
+                    ..default()
+                },
+            ));
             screen.spawn(button("Back", UiAction::ToMainMenu));
         });
 }
@@ -693,31 +716,6 @@ pub fn turn_portraits(time: Res<Time>, mut models: Query<&mut Transform, With<Tu
     }
 }
 
-/// Picking a character starts the run; Back (or Esc) returns to the main menu.
-pub fn handle_character_select(
-    mut activated: MessageReader<ButtonActivated>,
-    keys: Res<ButtonInput<KeyCode>>,
-    run: Option<ResMut<RunState>>,
-    mut next_state: ResMut<NextState<AppState>>,
-) {
-    let mut run = run;
-    for ButtonActivated { action, .. } in activated.read() {
-        match action {
-            UiAction::PickCharacter(character) => {
-                if let Some(run) = run.as_mut() {
-                    run.character = *character;
-                }
-                next_state.set(AppState::InRun);
-            }
-            UiAction::ToMainMenu => next_state.set(AppState::MainMenu),
-            _ => {}
-        }
-    }
-    if keys.just_pressed(KeyCode::Escape) {
-        next_state.set(AppState::MainMenu);
-    }
-}
-
 // ------------------------------------------------------------------------------ run over
 
 /// Keeps a copy of the last `RunEnded` for the run-over screen.
@@ -734,6 +732,7 @@ pub fn spawn_run_over(
     run: Option<Res<RunState>>,
     characters: Res<Registry<CharacterDef>>,
     items: Res<Registry<ItemDef>>,
+    party: Res<Party>,
 ) {
     // Without a `RunEnded` (shouldn't happen), fall back to the run's own numbers.
     let result = result.map(|r| r.0.clone()).unwrap_or_else(|| RunEnded {
@@ -747,10 +746,26 @@ pub fn spawn_run_over(
     } else {
         ("YOU DIED", theme::BAD)
     };
-    let character = run
-        .as_ref()
-        .and_then(|r| characters.get(r.character))
-        .map(|c| c.name);
+    // Co-op: every player's character ("Wanderer, Orc Raider and Avian Scout").
+    let character = if party.is_coop() {
+        let names: Vec<&str> = party
+            .members
+            .iter()
+            .filter_map(|m| characters.get(m.character))
+            .map(|c| c.name)
+            .collect();
+        match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                Some(format!("{} and {last}", rest.join(", ")))
+            }
+            Some((last, _)) => Some(last.to_string()),
+            None => None,
+        }
+    } else {
+        run.as_ref()
+            .and_then(|r| characters.get(r.character))
+            .map(|c| c.name.to_string())
+    };
     let weapon = run
         .as_ref()
         .and_then(|r| r.weapon)

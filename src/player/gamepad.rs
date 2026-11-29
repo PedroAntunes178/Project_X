@@ -29,8 +29,10 @@
 //! ("aim assist"), and without that, straight ahead.
 //!
 //! ## Which controller drives which player
-//! For now every controller drives every player, like the keyboard does. Local co-op (task 33)
-//! gives each player their own controller: only [`pads_for`] has to change.
+//! In single-player every controller drives the player, like the keyboard does. In local co-op
+//! (task 33) each player has their own device (`core::party::ControlledBy`): [`pads_for`] picks
+//! that player's controller, and a player with a window open (`WindowOwner`) is left alone, since
+//! their controller drives the window.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -39,21 +41,20 @@ use bevy::input::gamepad::{GamepadRumbleIntensity, GamepadRumbleRequest};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
-use crate::core::components::{
-    Dead, Faction, FloorPos, Health, Interactable, ModalWindow, Player,
-};
+use crate::core::components::{Dead, Faction, FloorPos, Health, Interactable, ModalWindow, Player};
 use crate::core::equipment::{QUICK_SLOT_COUNT, QuickSlots};
 use crate::core::grid::{FloorGrid, POINT_SPACING, PointId};
 use crate::core::ids::ItemId;
 use crate::core::input::text_field_has_focus;
 use crate::core::items::{Inventory, ItemDef};
 use crate::core::messages::{AbilitySlot, DamageDealt, MoveToIntent, UseAbilityIntent};
+use crate::core::party::{ControlledBy, WindowOwner, has_window_open};
 use crate::core::registry::Registry;
 use crate::core::settings::{PAD_BACK, PAD_CLEAR_SELECTION, Settings};
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
 use super::api::{DodgeIntent, QuickInteractIntent, SelectIntent, Selection};
-use super::input::{PendingInteraction, is_creature, is_throwable};
+use super::input::{PendingInteraction, device_of, is_creature, is_throwable};
 use super::movement::facing_direction;
 
 // ---------------------------------------------------------------------------------------------
@@ -232,9 +233,18 @@ pub fn assist_target(from: Vec3, facing: Vec2, candidates: &[Candidate]) -> Opti
 // Shared lookups
 // ---------------------------------------------------------------------------------------------
 
-/// The controllers that drive `player`. For now: all of them (see the module docs).
-fn pads_for<'a>(_player: Entity, gamepads: &'a Query<(Entity, &Gamepad)>) -> Vec<&'a Gamepad> {
-    gamepads.iter().map(|(_, gamepad)| gamepad).collect()
+/// The controllers that drive a player with this device: every controller in single-player
+/// (`PlayerDevice::Any`), their own one in co-op, none for the keyboard player.
+fn pads_for<'a>(
+    device: Option<&ControlledBy>,
+    gamepads: &'a Query<(Entity, &Gamepad)>,
+) -> Vec<&'a Gamepad> {
+    let device = device_of(device);
+    gamepads
+        .iter()
+        .filter(|(pad, _)| device.uses_pad(*pad))
+        .map(|(_, gamepad)| gamepad)
+        .collect()
 }
 
 /// Everything a controller could select near `from`: living monsters and interactable things
@@ -308,19 +318,28 @@ pub(super) fn stick_movement(
     grid: Option<Res<FloorGrid>>,
     gamepads: Query<(Entity, &Gamepad)>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera3d>>,
-    open_windows: Query<(), With<ModalWindow>>,
-    players: Query<(Entity, &Transform, Option<&FloorPos>, Has<StickWalking>), (With<Player>, Without<Dead>)>,
+    open_windows: Query<Option<&WindowOwner>, With<ModalWindow>>,
+    players: Query<
+        (
+            Entity,
+            &Transform,
+            Option<&FloorPos>,
+            Has<StickWalking>,
+            Option<&ControlledBy>,
+        ),
+        (With<Player>, Without<Dead>),
+    >,
     mut moves: MessageWriter<MoveToIntent>,
 ) {
     let rotation = camera_rotation(&cameras);
-    for (player, transform, floor_pos, stick_walking) in &players {
+    for (player, transform, floor_pos, stick_walking, device) in &players {
         // The most pushed stick of this player's controllers.
-        let stick = pads_for(player, &gamepads)
+        let stick = pads_for(device, &gamepads)
             .into_iter()
             .map(|pad| settings.gamepad.apply_dead_zone(pad.left_stick()))
             .max_by(|a, b| a.length().total_cmp(&b.length()))
             .unwrap_or(Vec2::ZERO);
-        let direction = if open_windows.is_empty() {
+        let direction = if !has_window_open(player, open_windows.iter()) {
             stick_to_world(stick, rotation)
         } else {
             None
@@ -375,7 +394,7 @@ pub(super) fn gamepad_buttons(
     settings: Res<Settings>,
     focus: Option<Res<InputFocus>>,
     windows: Query<(), With<Window>>,
-    open_windows: Query<(), With<ModalWindow>>,
+    open_windows: Query<Option<&WindowOwner>, With<ModalWindow>>,
     mut closed_windows: RemovedComponents<ModalWindow>,
     grid: Option<Res<FloorGrid>>,
     items: Res<Registry<ItemDef>>,
@@ -388,6 +407,7 @@ pub(super) fn gamepad_buttons(
             Option<&QuickSlots>,
             Option<&Inventory>,
             Option<&Selection>,
+            Option<&ControlledBy>,
         ),
         (With<Player>, Without<Dead>),
     >,
@@ -407,28 +427,36 @@ pub(super) fn gamepad_buttons(
     for (entity, gamepad) in &gamepads {
         let length = gamepad.right_stick().length();
         let was = memory.flicked.get(&entity).copied().unwrap_or(false);
-        let now = if was { length > FLICK_OFF } else { length > FLICK_ON };
+        let now = if was {
+            length > FLICK_OFF
+        } else {
+            length > FLICK_ON
+        };
         memory.flicked.insert(entity, now);
         if now && !was {
             flicks.push(gamepad.right_stick());
         }
     }
-    memory.flicked.retain(|entity, _| gamepads.contains(*entity));
+    memory
+        .flicked
+        .retain(|entity, _| gamepads.contains(*entity));
 
-    // Typing in a text field, or a window open (its buttons get the controller): no gameplay.
-    // Nor on the frame a window closed: the A that pressed its Close button must not also
-    // talk to the NPC again.
+    // Typing in a text field: no gameplay. Nor on the frame a window closed: the A that
+    // pressed its Close button must not also talk to the NPC again.
     let window_closed = closed_windows.read().count() > 0;
-    if text_field_has_focus(focus.as_deref(), &windows) || !open_windows.is_empty() || window_closed
-    {
+    if text_field_has_focus(focus.as_deref(), &windows) || window_closed {
         return;
     }
     let pad = &settings.gamepad.buttons;
     let rotation = camera_rotation(&cameras);
     let (interacts, selects, abilities, uses, throws, dodges) = &mut writers;
 
-    for (player, transform, quick_slots, inventory, selection) in &players {
-        let pads = pads_for(player, &gamepads);
+    for (player, transform, quick_slots, inventory, selection, device) in &players {
+        // A player with a window open drives the window with their controller, not the game.
+        if has_window_open(player, open_windows.iter()) {
+            continue;
+        }
+        let pads = pads_for(device, &gamepads);
         let pressed = |button: GamepadButton| pads.iter().any(|p| p.just_pressed(button));
         let from = transform.translation;
         let facing = facing(transform);
@@ -491,8 +519,7 @@ pub(super) fn gamepad_buttons(
         }
         for flick in &flicks {
             let direction = stick_to_world(*flick, rotation);
-            if let Some(target) =
-                direction.and_then(|d| target_in_direction(from, d, &candidates))
+            if let Some(target) = direction.and_then(|d| target_in_direction(from, d, &candidates))
             {
                 selects.write(SelectIntent {
                     player,
@@ -557,12 +584,12 @@ pub(super) fn gamepad_buttons(
 pub(super) fn rumble_on_hits(
     settings: Res<Settings>,
     mut hits: MessageReader<DamageDealt>,
-    players: Query<&Health, With<Player>>,
+    players: Query<(&Health, Option<&ControlledBy>), With<Player>>,
     gamepads: Query<(Entity, &Gamepad)>,
     mut rumble: MessageWriter<GamepadRumbleRequest>,
 ) {
     for hit in hits.read() {
-        let Ok(health) = players.get(hit.target) else {
+        let Ok((health, device)) = players.get(hit.target) else {
             continue;
         };
         if !settings.gamepad.vibration || hit.amount <= 0.0 {
@@ -570,7 +597,11 @@ pub(super) fn rumble_on_hits(
         }
         // A hit for a quarter of your health or more rumbles at full strength.
         let strength = (hit.amount / (health.max * 0.25).max(1.0)).clamp(0.2, 1.0);
-        for (gamepad, _) in &gamepads {
+        // Only the controller of the player who was hit.
+        for (gamepad, _) in gamepads
+            .iter()
+            .filter(|(pad, _)| device_of(device).uses_pad(*pad))
+        {
             rumble.write(GamepadRumbleRequest::Add {
                 gamepad,
                 duration: Duration::from_secs_f32(RUMBLE_SECS),
@@ -690,7 +721,10 @@ mod tests {
             monster: false,
         };
         let all = [left, front, chest_close];
-        assert_eq!(target_in_direction(Vec3::ZERO, Vec2::NEG_X, &all), Some(e(1)));
+        assert_eq!(
+            target_in_direction(Vec3::ZERO, Vec2::NEG_X, &all),
+            Some(e(1))
+        );
         assert_eq!(target_in_direction(Vec3::ZERO, Vec2::Y, &all), Some(e(2)));
         assert_eq!(target_in_direction(Vec3::ZERO, Vec2::NEG_Y, &all), None);
         // Aim assist: monsters only, in front (the chest and the monster to the side don't count).
@@ -701,7 +735,10 @@ mod tests {
             position: Vec3::new(0.0, 0.0, -2.0),
             monster: true,
         };
-        assert_eq!(assist_target(Vec3::ZERO, Vec2::Y, &[front, close]), Some(e(4)));
+        assert_eq!(
+            assist_target(Vec3::ZERO, Vec2::Y, &[front, close]),
+            Some(e(4))
+        );
         assert_eq!(assist_target(Vec3::ZERO, Vec2::Y, &[left]), None);
     }
 }

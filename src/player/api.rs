@@ -62,6 +62,14 @@ pub struct InteractionOutOfReach {
     pub target: Entity,
 }
 
+/// `player` leaves the game (local co-op, task 33). Only in the hub, and never the last player:
+/// the character is removed, and with one player left the game is single-player again.
+/// Sent by the pause menu.
+#[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LeaveRequested {
+    pub player: Entity,
+}
+
 // ---------------------------------------------------------------------------------------------
 // Dodging: a dash or a roll (task 36)
 // ---------------------------------------------------------------------------------------------
@@ -164,6 +172,7 @@ pub fn register(app: &mut App) {
     app.add_message::<InteractionOutOfReach>()
         .add_message::<SelectIntent>()
         .add_message::<QuickInteractIntent>()
+        .add_message::<LeaveRequested>()
         .add_message::<DodgeIntent>()
         .add_message::<DodgeStarted>()
         .add_message::<DodgeRefused>();

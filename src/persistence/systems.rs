@@ -12,6 +12,7 @@ use crate::core::components::{Health, Player};
 use crate::core::items::{Equipment, Gold, Inventory};
 use crate::core::messages::{FloorGenerated, RunEnded};
 use crate::core::monsters::CharacterDef;
+use crate::core::party::{Party, PartyMember, PlayerDevice, PlayerSlot, PlaysCharacter};
 use crate::core::races::{RaceDef, starting_stats};
 use crate::core::registry::Registry;
 use crate::core::rng::RunRng;
@@ -46,6 +47,8 @@ pub(crate) type PlayerData = (
     Option<&'static Equipment>,
     Option<&'static Gold>,
     Option<&'static StatusEffects>,
+    Option<&'static PlayerSlot>,
+    Option<&'static PlaysCharacter>,
 );
 
 /// Players waiting to get their saved components back after "Continue".
@@ -256,6 +259,7 @@ pub(crate) fn continue_run(
     mut requests: MessageReader<ContinueRunRequested>,
     mut commands: Commands,
     profiles: Res<Profiles>,
+    mut party: ResMut<Party>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     // Several clicks in one frame still mean one "Continue".
@@ -267,6 +271,25 @@ pub(crate) fn continue_run(
         return;
     };
     let run = save.run.clone();
+    // The same players again. Alone: every device, as always. Co-op: the controllers may have
+    // changed since, so each player takes the next device that presses a button
+    // (`PlayerDevice::Unclaimed`, see `player::devices`).
+    let device = if save.players.len() > 1 {
+        PlayerDevice::Unclaimed
+    } else {
+        PlayerDevice::Any
+    };
+    party.members = save
+        .players
+        .iter()
+        .map(|player| PartyMember {
+            character: player.character.unwrap_or(run.character),
+            device,
+        })
+        .collect();
+    if party.members.is_empty() {
+        *party = Party::solo(run.character);
+    }
     info!(
         "continuing run (seed {}, floor {}, {:.0}s)",
         run.seed, run.depth, run.elapsed_secs
@@ -288,15 +311,19 @@ pub(crate) fn continue_run(
 pub(crate) fn restore_players(
     mut commands: Commands,
     pending: Res<PendingRestore>,
-    players: Query<Entity, With<Player>>,
+    players: Query<(Entity, Option<&PlayerSlot>), With<Player>>,
     mut travel: MessageWriter<TravelRequested>,
 ) {
-    let mut entities: Vec<Entity> = players.iter().collect();
-    if entities.is_empty() {
+    let mut found: Vec<(Option<PlayerSlot>, Entity)> = players
+        .iter()
+        .map(|(entity, slot)| (slot.copied(), entity))
+        .collect();
+    if found.is_empty() {
         return; // not spawned yet: try again next frame
     }
-    // Same order as `snapshot_players`. Until co-op exists there is a single player.
-    entities.sort();
+    // Same order as `snapshot_players`: by slot (Player 1 first).
+    found.sort();
+    let entities: Vec<Entity> = found.into_iter().map(|(_, entity)| entity).collect();
     if entities.len() != pending.players.len() {
         warn!(
             "restoring {} saved player(s) onto {} player entities",
@@ -340,18 +367,22 @@ pub(crate) fn snapshot_players(
     players: &Query<(Entity, PlayerData), With<Player>>,
 ) -> Vec<PlayerSnapshot> {
     let mut found: Vec<_> = players.iter().collect();
-    found.sort_by_key(|(entity, _)| *entity);
+    // Slot order (Player 1 first), the order `restore_players` gives them back in.
+    found.sort_by_key(|(entity, data)| (data.7.copied(), *entity));
     found
         .into_iter()
         .map(
-            |(_, (health, stats, skills, inventory, equipment, gold, statuses))| PlayerSnapshot {
-                health: health.copied(),
-                stats: stats.cloned(),
-                skills: skills.cloned(),
-                inventory: inventory.cloned(),
-                equipment: equipment.cloned(),
-                gold: gold.copied(),
-                statuses: statuses.cloned(),
+            |(_, (health, stats, skills, inventory, equipment, gold, statuses, _, character))| {
+                PlayerSnapshot {
+                    character: character.map(|c| c.0),
+                    health: health.copied(),
+                    stats: stats.cloned(),
+                    skills: skills.cloned(),
+                    inventory: inventory.cloned(),
+                    equipment: equipment.cloned(),
+                    gold: gold.copied(),
+                    statuses: statuses.cloned(),
+                }
             },
         )
         .collect()
@@ -473,6 +504,23 @@ pub(crate) fn record_run_end(
         return;
     };
     let dir = save_dir.path();
+    // Live players if they still exist, else the last floor save.
+    let live = snapshot_players(&players);
+    let saved = profiles
+        .active_profile()
+        .and_then(|p| p.run.as_ref())
+        .map(|s| s.players.clone());
+    let players = if live.is_empty() {
+        saved.unwrap_or_default()
+    } else {
+        live
+    };
+    let character_of = |player: &PlayerSnapshot| player.character.unwrap_or(run.character);
+    let party: Vec<_> = if players.len() > 1 {
+        players.iter().map(character_of).collect()
+    } else {
+        Vec::new()
+    };
 
     // Leaderboard (all profiles, even with no profile selected).
     let entry = LeaderboardEntry {
@@ -482,6 +530,7 @@ pub(crate) fn record_run_end(
         elapsed_secs: end.elapsed_secs,
         seed: run.seed,
         character: run.character,
+        party,
         weapon: run.weapon,
         cause: end.cause.clone(),
         ended_at: SystemTime::now()
@@ -513,18 +562,8 @@ pub(crate) fn record_run_end(
     active.stats.play_secs += end.elapsed_secs;
 
     // The past life is one joint pool: every player's skills and stats added together (in
-    // co-op any player's orb draws from it). Live players if they still exist, else the last
-    // floor save.
-    let live = snapshot_players(&players);
-    let saved = active.run.as_ref().map(|s| s.players.clone());
-    let players = if live.is_empty() {
-        saved.unwrap_or_default()
-    } else {
-        live
-    };
-    // Co-op (task 33): each player should use the starting stats of their own character; for
-    // now there is one character per run.
-    let starting_stats = starting_stats(&characters, &races, run.character).unwrap_or([0; 5]);
+    // co-op any player's orb draws from it), each measured from their own character's
+    // starting stats. It is remembered as Player 1's character.
     // Victory also ends this character's life, so it is remembered the same way as a death.
     let mut life = PastLife {
         character: run.character,
@@ -535,8 +574,10 @@ pub(crate) fn record_run_end(
         stat_remaining: default(),
     };
     for player in players {
+        let character = character_of(&player);
+        let starting_stats = starting_stats(&characters, &races, character).unwrap_or([0; 5]);
         life.merge(&PastLife::from_character(
-            run.character,
+            character,
             end.depth,
             &player.skills.unwrap_or_default(),
             &player.stats.unwrap_or_default(),

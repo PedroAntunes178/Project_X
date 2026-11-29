@@ -69,6 +69,8 @@ pub enum UiAction {
     // Pause menu.
     Resume,
     SaveAndQuit,
+    /// Local co-op, in the hub: this player leaves the game.
+    LeaveGame(Entity),
     // Settings.
     ToggleMoveButton,
     Rebind(KeyAction),
@@ -356,7 +358,7 @@ const NAV_REPEAT_EVERY: f64 = 0.12;
 const NAV_STICK: f32 = 0.6;
 
 /// The direction a controller's D-pad or left stick holds, if any (the D-pad wins).
-fn pad_direction(gamepad: &Gamepad) -> Option<NavDirection> {
+pub(super) fn pad_direction(gamepad: &Gamepad) -> Option<NavDirection> {
     let dpad = [
         (GamepadButton::DPadUp, NavDirection::Up),
         (GamepadButton::DPadDown, NavDirection::Down),

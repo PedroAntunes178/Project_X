@@ -10,6 +10,8 @@
 //!   `QuickInteractIntent`), plus the click marker and each player's `Selection`.
 //! - [`movement`]: `MoveToIntent` → A* path → walking at `MoveSpeed`. Used by monsters too.
 //! - [`dodge`]: Shift (or B) → a dash or a roll along the floor's points (task 36).
+//! - [`devices`]: local co-op: which device drives which player (claiming, an unplugged
+//!   controller, leaving in the hub).
 //! - [`health`]: max health follows effective Toughness.
 //! - [`training`]: moving near enemies trains Agility.
 //!
@@ -23,6 +25,7 @@
 //! written in `Update` is always seen by the `FixedUpdate` systems.
 
 pub mod api;
+pub mod devices;
 pub mod dodge;
 pub mod gamepad;
 pub mod health;
@@ -75,6 +78,18 @@ impl Plugin for PlayerPlugin {
                         .run_if(in_state(PauseState::Running)),
                     // Selection is bookkeeping (no time involved): applied right after input,
                     // and dropped when its target is gone or the floor changes.
+                    // Devices: after input, so the press that claims a player only claims it
+                    // (that player's input counts from the next frame on).
+                    (
+                        // Needs Bevy's gamepad messages (not in headless tests).
+                        devices::release_unplugged_pads.run_if(resource_exists::<
+                            Messages<bevy::input::gamepad::GamepadConnectionEvent>,
+                        >),
+                        devices::claim_devices,
+                    )
+                        .chain()
+                        .after(PlayerInputSystems),
+                    devices::leave_party,
                     (input::apply_selections, input::clear_lost_selections)
                         .chain()
                         .after(PlayerInputSystems),

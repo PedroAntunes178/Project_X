@@ -32,6 +32,7 @@ pub mod messages;
 pub mod models;
 pub mod monsters;
 pub mod motion;
+pub mod party;
 pub mod profiles;
 pub mod races;
 pub mod registry;
@@ -82,6 +83,10 @@ impl Plugin for CorePlugin {
             .add_sub_state::<PauseState>()
             .init_resource::<Settings>()
             .init_resource::<GameMode>()
+            .init_resource::<party::Party>()
+            .register_type::<party::Party>()
+            .register_type::<party::PlayerSlot>()
+            .register_type::<party::ControlledBy>()
             .init_resource::<PauseMenuOpen>()
             // Registries exist even when empty, so systems can always read them.
             .init_resource::<Registry<ItemDef>>()
@@ -136,6 +141,12 @@ impl Plugin for CorePlugin {
             .add_systems(
                 Update,
                 end_run_on_run_ended.run_if(in_state(AppState::InRun)),
+            )
+            // Co-op as soon as a second player joins (character select), single-player again
+            // when they leave (in the hub).
+            .add_systems(
+                Update,
+                party::sync_game_mode.run_if(resource_changed::<party::Party>),
             )
             .add_systems(Last, sanity::repair_broken_transforms)
             // Leaving a run (e.g. "save & quit" from the pause menu) must not leave time paused.

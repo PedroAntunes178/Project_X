@@ -163,6 +163,7 @@ fn sample_leaderboard() -> Leaderboard {
             elapsed_secs: secs,
             seed,
             character: WANDERER,
+            party: Vec::new(),
             weapon: Some(weapon),
             cause: cause.map(Into::into),
             ended_at: 0,

@@ -17,15 +17,17 @@ use bevy::prelude::*;
 
 use crate::audio::api::PlaySound;
 use crate::content::sounds::{UI_WINDOW_CLOSE, UI_WINDOW_OPEN};
-use crate::core::components::ModalWindow;
+use crate::core::components::{ModalWindow, Player};
 use crate::core::input::text_field_has_focus;
 use crate::core::items::ItemDef;
 use crate::core::messages::PauseRequested;
 use crate::core::monsters::CharacterDef;
+use crate::core::party::PlayerSlot;
 use crate::core::profiles::Leaderboard;
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
-use crate::core::states::{AppState, PauseMenuOpen, PauseState};
+use crate::core::states::{AppState, PauseMenuOpen, PauseState, RunState};
+use crate::player::api::LeaveRequested;
 
 use super::blur::BlurAvailable;
 use super::leaderboard::{LeaderboardNames, spawn_leaderboard_table};
@@ -106,35 +108,72 @@ pub fn window_sounds(
 // ------------------------------------------------------------------------------ pause menu
 
 /// The pause menu, shown while `PauseState::Paused`. `DespawnOnExit` removes it on resume.
-pub fn spawn_pause_menu(mut commands: Commands, blur: Option<Res<BlurAvailable>>) {
+pub fn spawn_pause_menu(
+    mut commands: Commands,
+    blur: Option<Res<BlurAvailable>>,
+    run: Option<Res<RunState>>,
+    players: Query<(Entity, &PlayerSlot), With<Player>>,
+) {
     // With the blur shader, a light tint is enough; without it, dim the game more.
     let overlay = if blur.is_some() { 0.25 } else { 0.65 };
     let wide = ButtonOptions::default().width(240.0);
-    commands.spawn((
-        Name::new("Pause menu"),
-        PauseMenu,
-        UiWindow,
-        NavRoot { layer: LAYER_PAUSE },
-        theme::PAUSE_Z,
-        DespawnOnExit(PauseState::Paused),
-        theme::screen_overlay(Color::srgba(0.0, 0.0, 0.0, overlay)),
-        children![(
-            theme::panel_node(),
-            children![
-                theme::text("Paused", 40.0, theme::GOLD),
-                button_with("Resume", UiAction::Resume, wide),
-                button_with("Settings", UiAction::OpenSettings, wide),
-                button_with("Leaderboard", UiAction::OpenLeaderboard, wide),
-                button_with(
-                    "Save & Quit",
-                    UiAction::SaveAndQuit,
-                    wide.look(ButtonLook::Danger)
-                ),
-                theme::small("Runs are saved when you enter a floor;"),
-                theme::small("Continue starts you there again."),
-            ],
-        )],
-    ));
+    // Local co-op: in the hub, players other than Player 1 can leave.
+    let in_hub = run.is_some_and(|run| run.depth == 0);
+    let mut leavers: Vec<(PlayerSlot, Entity)> = players
+        .iter()
+        .filter(|(_, slot)| in_hub && slot.0 > 0)
+        .map(|(entity, slot)| (*slot, entity))
+        .collect();
+    leavers.sort();
+    let menu = commands
+        .spawn((
+            Name::new("Pause menu"),
+            PauseMenu,
+            UiWindow,
+            NavRoot { layer: LAYER_PAUSE },
+            theme::PAUSE_Z,
+            DespawnOnExit(PauseState::Paused),
+            theme::screen_overlay(Color::srgba(0.0, 0.0, 0.0, overlay)),
+            children![(
+                theme::panel_node(),
+                children![
+                    theme::text("Paused", 40.0, theme::GOLD),
+                    button_with("Resume", UiAction::Resume, wide),
+                    button_with("Settings", UiAction::OpenSettings, wide),
+                    button_with("Leaderboard", UiAction::OpenLeaderboard, wide),
+                    button_with(
+                        "Save & Quit",
+                        UiAction::SaveAndQuit,
+                        wide.look(ButtonLook::Danger)
+                    ),
+                    theme::small("Runs are saved when you enter a floor;"),
+                    theme::small("Continue starts you there again."),
+                ],
+            )],
+        ))
+        .id();
+    if leavers.is_empty() {
+        return;
+    }
+    // Added to the panel (the menu's only child) after the fixed buttons.
+    commands.queue(move |world: &mut World| {
+        let Some(panel) = world
+            .get::<Children>(menu)
+            .and_then(|children| children.first().copied())
+        else {
+            return;
+        };
+        for (slot, player) in leavers {
+            let leave = world
+                .spawn(button_with(
+                    format!("{} leaves", slot.label()),
+                    UiAction::LeaveGame(player),
+                    ButtonOptions::default().width(240.0),
+                ))
+                .id();
+            world.entity_mut(panel).add_child(leave);
+        }
+    });
 }
 
 /// A window on top of the game (or the pause menu): dims what's behind, has a Close button,
@@ -181,6 +220,7 @@ pub fn handle_pause_actions(
     items: Res<Registry<ItemDef>>,
     parents: Query<&ChildOf>,
     windows: Query<(), With<ModalWindow>>,
+    mut leave: MessageWriter<LeaveRequested>,
 ) {
     for ButtonActivated { button, action } in activated.read() {
         match action {
@@ -212,6 +252,11 @@ pub fn handle_pause_actions(
                 );
             }
             UiAction::SaveAndQuit => next_state.set(AppState::MainMenu),
+            UiAction::LeaveGame(player) => {
+                leave.write(LeaveRequested { player: *player });
+                // Their button goes with them.
+                commands.entity(*button).try_despawn();
+            }
             UiAction::CloseWindow => {
                 // Close the window this button is in: its nearest ancestor with `ModalWindow`.
                 if let Some(window) = parents

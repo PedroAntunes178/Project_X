@@ -3,12 +3,13 @@
 //! | File | What |
 //! |---|---|
 //! | `menu.rs` | main menu (profiles, continue, new run, leaderboard, settings, credits, quit), character select, run over |
+//! | `lobby.rs` | local co-op joining at character select: seats, one cursor per player, the party |
 //! | `credits.rs` | the credits text (also `CREDITS.md`) and the scrolling credits screen |
 //! | `hud.rs` | floor and timer, per-player health, gold, statuses, channel bar, Q/W/E/D, quick slots, boss bar |
 //! | `toasts.rs` | short messages: level-ups, items gained, potions identified, "you can't use that" |
 //! | `pause.rs` | Esc, the pause menu and its settings / leaderboard windows |
 //! | `blur.rs` + `pause_blur.wgsl` | the blur behind the pause menu (a post-process shader) |
-//! | `selection.rs` | the ring under what each player selected, and the "Space: attack" hint |
+//! | `selection.rs` | the ring under what each player selected (the "Space: attack" hint is in each player's HUD panel) |
 //! | `inventory.rs` | the inventory / character window (I) |
 //! | `settings.rs` | settings content: move button, key rebinding, volume sliders |
 //! | `leaderboard.rs` | the leaderboard table |
@@ -36,6 +37,7 @@ mod hover;
 mod hud;
 mod inventory;
 mod leaderboard;
+mod lobby;
 mod menu;
 mod names;
 mod pause;
@@ -139,7 +141,7 @@ impl Plugin for UiPlugin {
         app.add_systems(OnEnter(AppState::MainMenu), menu::reset_menu_screen)
             .add_systems(
                 OnEnter(AppState::CharacterSelect),
-                menu::spawn_character_select,
+                (lobby::reset_lobby, menu::spawn_character_select),
             )
             .add_systems(OnEnter(AppState::RunOver), menu::spawn_run_over)
             .add_systems(
@@ -153,7 +155,13 @@ impl Plugin for UiPlugin {
                     )
                         .chain()
                         .run_if(in_state(AppState::MainMenu)),
-                    (menu::handle_character_select, menu::turn_portraits)
+                    (
+                        lobby::join_lobby,
+                        lobby::drive_lobby,
+                        lobby::show_lobby,
+                        menu::turn_portraits,
+                    )
+                        .chain()
                         .run_if(in_state(AppState::CharacterSelect)),
                     menu::handle_run_over.run_if(in_state(AppState::RunOver)),
                 )
@@ -168,7 +176,6 @@ impl Plugin for UiPlugin {
                 hud::spawn_hud,
                 toasts::spawn_toast_column,
                 hover::spawn_hover_label,
-                selection::spawn_selection_hint,
             ),
         )
         .add_systems(OnEnter(PauseState::Paused), pause::spawn_pause_menu)
@@ -199,7 +206,12 @@ impl Plugin for UiPlugin {
                 // Gizmos exist only with `DefaultPlugins` (not in headless tests).
                 selection::draw_selection_markers
                     .run_if(resource_exists::<selection::SelectionGizmosReady>),
-                selection::update_selection_hint,
+                (
+                    hud::place_player_huds,
+                    hud::update_player_names,
+                    hud::update_selection_hints,
+                )
+                    .after(hud::sync_player_huds),
                 inventory::toggle_inventory,
                 inventory::refresh_inventory_windows,
                 inventory::handle_inventory_actions,

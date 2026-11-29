@@ -19,6 +19,7 @@ use crate::core::input::text_field_has_focus;
 use crate::core::items::{
     ArmorClass, Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind,
 };
+use crate::core::party::ControlledBy;
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::skills::{SkillDef, Skills, xp_to_next_level};
@@ -73,7 +74,7 @@ pub fn toggle_inventory(
     open: Query<Entity, With<InventoryWindow>>,
     others: Query<(), (With<ModalWindow>, Without<InventoryWindow>)>,
     menu: Res<PauseMenuOpen>,
-    players: Query<Entity, With<Player>>,
+    players: Query<(Entity, Option<&ControlledBy>), With<Player>>,
 ) {
     if text_field_has_focus(focus.as_deref(), &os_windows)
         || !keys.just_pressed(settings.keys.inventory)
@@ -90,7 +91,13 @@ pub fn toggle_inventory(
     if menu.0 || !others.is_empty() {
         return;
     }
-    if let Some(player) = players.iter().min() {
+    // The keyboard player's inventory (in single-player: the only player's).
+    let keyboard_player = players
+        .iter()
+        .filter(|(_, device)| device.is_none_or(|d| d.0.uses_keyboard()))
+        .map(|(entity, _)| entity)
+        .min();
+    if let Some(player) = keyboard_player {
         spawn_inventory_window(&mut commands, player);
     }
 }

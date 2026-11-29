@@ -15,26 +15,31 @@ use bevy::prelude::*;
 use crate::combat::api::{SlotAvailability, slot_availability};
 use crate::core::abilities::{AbilityCooldowns, AbilityDef};
 use crate::core::biomes::BiomeDef;
-use crate::core::components::{Dead, Health, Player, Race};
+use crate::core::components::{Dead, Faction, Health, Player, Race};
 use crate::core::equipment::{ActiveGear, QUICK_SLOT_COUNT, QuickSlots};
+use crate::core::input::LastInput;
 use crate::core::items::{Equipment, Gold, Inventory, ItemDef};
 use crate::core::messages::AbilitySlot;
+use crate::core::monsters::CharacterDef;
+use crate::core::party::{ControlledBy, PlayerDevice, PlayerSlot, PlaysCharacter};
 use crate::core::registry::Registry;
-use crate::core::input::LastInput;
 use crate::core::settings::Settings;
 use crate::core::skills::Skills;
+use crate::core::states::GameMode;
 use crate::core::states::{AppState, PauseState, RunState};
 use crate::core::stats::Stats;
 use crate::core::status::{StatusDef, StatusEffects};
 use crate::effects::api::Channeling;
 use crate::enemies::api::BossPhase;
 use crate::inventory::api::Encumbered;
+use crate::player::api::Selection;
 use crate::player::api::{DodgeCooldown, DodgeKind, DodgeRefusal, DodgeRefused, Dodger};
 
+use super::gamepad::pad_hints;
 use super::names::{
     floor_label, format_time, item_display_color, item_display_name, key_name, status_label,
 };
-use super::gamepad::pad_hints;
+use super::selection::{hint_text, is_monster};
 use super::settings::{ControlsNotice, KeyAction, prompt};
 use super::theme;
 
@@ -58,6 +63,21 @@ pub struct HudPlayerRow;
 #[derive(Component, Debug)]
 pub struct PlayerHud {
     pub player: Entity,
+}
+
+/// Co-op: "P2 · Orc Raider" above a player's panel (hidden in single-player), or "Press any
+/// button" while the player waits for a device.
+#[derive(Component, Debug)]
+pub struct HudPlayerName {
+    pub player: Entity,
+}
+
+/// What this player's selection is and what their interact button does with it
+/// ("Goblin - Space: attack - Esc: clear"); hidden without a selection.
+#[derive(Component, Debug)]
+pub struct HudSelectionHint {
+    pub player: Entity,
+    label: Entity,
 }
 
 #[derive(Component, Debug)]
@@ -239,7 +259,7 @@ pub fn spawn_hud(mut commands: Commands) {
 pub fn sync_player_huds(
     mut commands: Commands,
     rows: Query<Entity, With<HudPlayerRow>>,
-    players: Query<Entity, With<Player>>,
+    players: Query<(Entity, Option<&PlayerSlot>), With<Player>>,
     huds: Query<(Entity, &PlayerHud)>,
     settings: Res<Settings>,
 ) {
@@ -251,10 +271,13 @@ pub fn sync_player_huds(
             commands.entity(hud).despawn();
         }
     }
-    // Sorted, so players keep their place from left to right.
-    let mut players: Vec<Entity> = players.iter().collect();
+    // Sorted by slot, so players keep their place from left to right.
+    let mut players: Vec<(Option<PlayerSlot>, Entity)> = players
+        .iter()
+        .map(|(entity, slot)| (slot.copied(), entity))
+        .collect();
     players.sort();
-    for player in players {
+    for (_, player) in players {
         if !huds.iter().any(|(_, hud)| hud.player == player) {
             let panel = spawn_player_hud(&mut commands, player, &settings);
             commands.entity(row).add_child(panel);
@@ -434,10 +457,167 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
         .add_children(&[health_row, slots_row])
         .id();
 
+    // Co-op: whose panel this is.
+    let name = commands
+        .spawn((
+            HudPlayerName { player },
+            theme::text("", 15.0, theme::TEXT),
+            Node {
+                display: Display::None,
+                padding: UiRect::axes(px(8), px(2)),
+                border_radius: BorderRadius::all(px(4)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.05, 0.05, 0.07, 0.75)),
+        ))
+        .id();
+
+    // What the interact button does with the selection (hidden without one).
+    let hint_label = commands
+        .spawn((theme::text("", 14.0, theme::TEXT), Pickable::IGNORE))
+        .id();
+    let hint = commands
+        .spawn((
+            HudSelectionHint {
+                player,
+                label: hint_label,
+            },
+            Node {
+                padding: UiRect::axes(px(10), px(4)),
+                border_radius: BorderRadius::all(px(4)),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(theme::PANEL.with_alpha(0.8)),
+            Pickable::IGNORE,
+        ))
+        .add_child(hint_label)
+        .id();
+
     commands
         .entity(panel)
-        .add_children(&[channel, statuses, plate]);
+        .add_children(&[hint, channel, statuses, name, plate]);
     panel
+}
+
+/// Where each player's panel goes: single-player, bottom centre (in the row); co-op, the
+/// corners: Player 1 bottom left, 2 bottom right, 3 top left (under the floor name), 4 top
+/// right (under the mini-map). Task 34 (split-screen) may move them again.
+pub fn place_player_huds(
+    mode: Res<GameMode>,
+    slots: Query<&PlayerSlot>,
+    mut huds: Query<(&PlayerHud, &mut Node)>,
+    added: Query<(), Added<PlayerHud>>,
+) {
+    if !mode.is_changed() && added.is_empty() {
+        return;
+    }
+    let coop = *mode == GameMode::Coop;
+    for (hud, mut node) in &mut huds {
+        let slot = slots.get(hud.player).map_or(0, |s| s.0);
+        let (top, bottom, left, right) = match (coop, slot) {
+            (false, _) => (Val::Auto, Val::Auto, Val::Auto, Val::Auto),
+            (true, 0) => (Val::Auto, px(10), px(12), Val::Auto),
+            (true, 1) => (Val::Auto, px(10), Val::Auto, px(12)),
+            (true, 2) => (px(80), Val::Auto, px(12), Val::Auto),
+            (true, _) => (px(250), Val::Auto, Val::Auto, px(12)),
+        };
+        node.position_type = if coop {
+            PositionType::Absolute
+        } else {
+            PositionType::Relative
+        };
+        node.top = top;
+        node.bottom = bottom;
+        node.left = left;
+        node.right = right;
+        // Top-corner panels read top-down: hint and name above, as at the bottom.
+        node.align_items = match (coop, slot) {
+            (true, 0 | 2) => AlignItems::FlexStart,
+            (true, _) => AlignItems::FlexEnd,
+            _ => AlignItems::Center,
+        };
+    }
+}
+
+/// The player name above each panel in co-op ("P2 · Orc Raider" in the player's colour), or
+/// "Press any button" while the player waits for a device.
+pub fn update_player_names(
+    mode: Res<GameMode>,
+    characters: Res<Registry<CharacterDef>>,
+    players: Query<(&PlayerSlot, Option<&PlaysCharacter>, Option<&ControlledBy>)>,
+    mut names: Query<(&HudPlayerName, &mut Node, &mut Text, &mut TextColor)>,
+) {
+    let coop = *mode == GameMode::Coop;
+    for (name, mut node, mut text, mut color) in &mut names {
+        let Ok((slot, character, device)) = players.get(name.player) else {
+            continue;
+        };
+        let display = if coop { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+        let character = character
+            .and_then(|c| characters.get(c.0))
+            .map_or("", |c| c.name);
+        let waiting = device.is_some_and(|d| d.0 == PlayerDevice::Unclaimed);
+        let label = if waiting {
+            format!("P{} · {character} · press any button to play", slot.0 + 1)
+        } else {
+            format!("P{} · {character}", slot.0 + 1)
+        };
+        set_text(&mut text, label);
+        color.set_if_neq(TextColor(slot.color()));
+    }
+}
+
+/// Does this player see controller buttons in hints? Their own device decides; in
+/// single-player (any device) the device used last.
+pub fn hints_for(device: Option<&ControlledBy>, last: &LastInput) -> bool {
+    match device.map_or(PlayerDevice::Any, |d| d.0) {
+        PlayerDevice::Gamepad(_) => true,
+        PlayerDevice::KeyboardMouse => false,
+        PlayerDevice::Any | PlayerDevice::Unclaimed => pad_hints(last),
+    }
+}
+
+/// Each player's selection hint: what's selected and what their interact button does with it.
+pub fn update_selection_hints(
+    settings: Res<Settings>,
+    last_input: Res<LastInput>,
+    players: Query<(Option<&Selection>, Option<&ControlledBy>), With<Player>>,
+    targets: Query<(Option<&Name>, Option<&Faction>)>,
+    mut hints: Query<(&HudSelectionHint, &mut Node)>,
+    mut texts: Query<&mut Text>,
+) {
+    for (hint, mut node) in &mut hints {
+        let text = players
+            .get(hint.player)
+            .ok()
+            .and_then(|(selection, device)| {
+                let (name, faction) = targets.get(selection?.target).ok()?;
+                let pad = hints_for(device, &last_input);
+                Some(hint_text(
+                    name.map_or("Selected", Name::as_str),
+                    is_monster(faction),
+                    &prompt(KeyAction::Interact, &settings, pad),
+                    &prompt(KeyAction::Pause, &settings, pad),
+                ))
+            });
+        let display = if text.is_some() {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        if let Some(text) = text
+            && let Ok(mut label) = texts.get_mut(hint.label)
+        {
+            set_text(&mut label, text);
+        }
+    }
 }
 
 /// A square slot with a key label in the corner; returns (slot, name text, count/timer text).
@@ -922,7 +1102,8 @@ pub fn update_dodge_slots(
     mut texts: Query<(&mut Text, &mut TextColor)>,
 ) {
     for (slot, mut background, mut border) in &mut slots {
-        let (dodger, cooldown, encumbered) = players.get(slot.player).unwrap_or((None, None, false));
+        let (dodger, cooldown, encumbered) =
+            players.get(slot.player).unwrap_or((None, None, false));
         let name = match dodger.map(|d| d.0.kind) {
             Some(DodgeKind::Dash) => "Dash",
             Some(DodgeKind::Roll) => "Roll",
@@ -1022,18 +1203,33 @@ pub fn update_quick_slots(
     }
 }
 
-/// Key labels follow rebinding, and show controller buttons when the controller was used last.
+/// Key labels follow rebinding, and show controller buttons for a player on a controller (in
+/// single-player: when the controller was used last).
+#[allow(clippy::too_many_arguments)]
 pub fn update_key_labels(
     settings: Res<Settings>,
     last_input: Res<LastInput>,
-    mut labels: Query<(&HudKeyLabel, &mut Text)>,
+    mut labels: Query<(Entity, &HudKeyLabel, &mut Text)>,
     added: Query<(), Added<HudKeyLabel>>,
+    changed_devices: Query<(), Changed<ControlledBy>>,
+    parents: Query<&ChildOf>,
+    huds: Query<&PlayerHud>,
+    devices: Query<&ControlledBy>,
 ) {
-    if !(settings.is_changed() || last_input.is_changed() || !added.is_empty()) {
+    if !(settings.is_changed()
+        || last_input.is_changed()
+        || !added.is_empty()
+        || !changed_devices.is_empty())
+    {
         return;
     }
-    let pad = pad_hints(&last_input);
-    for (label, mut text) in &mut labels {
+    for (entity, label, mut text) in &mut labels {
+        // The panel this label is in tells whose device counts.
+        let device = parents
+            .iter_ancestors(entity)
+            .find_map(|ancestor| huds.get(ancestor).ok())
+            .and_then(|hud| devices.get(hud.player).ok());
+        let pad = hints_for(device, &last_input);
         set_text(&mut text, prompt(label.0, &settings, pad));
     }
 }

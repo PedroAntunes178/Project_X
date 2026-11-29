@@ -22,6 +22,8 @@ use crate::core::messages::PauseRequested;
 use crate::core::settings::{PAD_BACK, PAD_PAUSE, Settings};
 use crate::core::states::{AppState, GameMode, PauseState};
 
+use super::lobby::Lobby;
+
 /// Hold the map button this long (seconds) and it opens the inventory instead of the map.
 pub const LONG_PRESS_SECS: f64 = 0.5;
 
@@ -56,12 +58,19 @@ pub fn gamepad_menu_keys(
     open_windows: Query<(), With<ModalWindow>>,
     gamepads: Query<(Entity, &Gamepad)>,
     mut held: ResMut<MapButtonHeld>,
+    lobby: Option<Res<Lobby>>,
     mut pause: MessageWriter<PauseRequested>,
 ) {
     let Some(mut keys) = keys else {
         return;
     };
-    let in_run = app_state.is_some_and(|s| *s.get() == AppState::InRun);
+    let in_run = app_state
+        .as_ref()
+        .is_some_and(|s| *s.get() == AppState::InRun);
+    // Character select: Start joins (see `lobby.rs`), and in co-op every controller has its
+    // own B there; only a lone player's B means "back".
+    let selecting = app_state.is_some_and(|s| *s.get() == AppState::CharacterSelect);
+    let lobby_coop = lobby.as_ref().is_some_and(|lobby| lobby.is_coop());
     let playing = in_run
         && pause_state.is_none_or(|s| *s.get() == PauseState::Running)
         && open_windows.is_empty();
@@ -71,6 +80,12 @@ pub fn gamepad_menu_keys(
         // During play Start pauses straight away (Esc would first clear the selection).
         if gamepad.just_pressed(PAD_PAUSE) && playing {
             pause.write(PauseRequested { paused: true });
+            continue;
+        }
+        if selecting {
+            if gamepad.just_pressed(PAD_BACK) && !lobby_coop {
+                tap(&mut keys, KeyCode::Escape);
+            }
             continue;
         }
         let back = gamepad.just_pressed(PAD_BACK) && !playing;

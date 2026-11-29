@@ -1,6 +1,7 @@
 //! The selection marker: a ring on the ground under what each player has selected (with the
-//! mouse button that doesn't move), plus a small hint saying what the interact key will do
-//! ("Goblin - Space: attack - Esc: clear").
+//! mouse button that doesn't move). The hint saying what the interact key will do ("Goblin -
+//! Space: attack - Esc: clear") is in each player's HUD panel (`hud.rs`), with that player's
+//! own keys or buttons; [`hint_text`] writes it.
 //!
 //! The player module owns the selection itself (`player::api::Selection` on the player); this
 //! file only draws it.
@@ -20,15 +21,7 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use bevy::prelude::*;
 
 use crate::core::components::{Faction, Player};
-use crate::core::settings::Settings;
-use crate::core::states::AppState;
 use crate::player::api::Selection;
-
-use crate::core::input::LastInput;
-
-use super::gamepad::pad_hints;
-use super::settings::{KeyAction, prompt};
-use super::theme;
 
 /// Gizmo group for the wide dark outline under the ring.
 #[derive(Default, Reflect, GizmoConfigGroup)]
@@ -79,7 +72,7 @@ pub fn add_selection_gizmos(app: &mut App) {
 }
 
 /// Is this a monster (attacked by the interact key) rather than a thing you use?
-fn is_monster(faction: Option<&Faction>) -> bool {
+pub(super) fn is_monster(faction: Option<&Faction>) -> bool {
     matches!(faction, Some(Faction::Hostile | Faction::Passive))
 }
 
@@ -131,89 +124,11 @@ pub fn draw_selection_markers(
     }
 }
 
-/// The hint box (bottom centre) with what the interact key does with the selection.
-#[derive(Component, Debug)]
-pub struct SelectionHint;
-
-/// Spawns the (hidden) hint when a run starts.
-pub fn spawn_selection_hint(mut commands: Commands) {
-    commands.spawn((
-        Name::new("Selection hint"),
-        SelectionHint,
-        theme::HUD_Z,
-        DespawnOnExit(AppState::InRun),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            bottom: px(118),
-            justify_content: JustifyContent::Center,
-            ..default()
-        },
-        Visibility::Hidden,
-        Pickable::IGNORE,
-        children![(
-            Node {
-                padding: UiRect::axes(px(10), px(4)),
-                border_radius: BorderRadius::all(px(4)),
-                ..default()
-            },
-            BackgroundColor(theme::PANEL.with_alpha(0.8)),
-            Pickable::IGNORE,
-            children![(theme::text("", 14.0, theme::TEXT), Pickable::IGNORE)],
-        )],
-    ));
-}
-
 /// What the hint says: "Goblin - Space: attack - Esc: clear".
 /// `interact` and `clear` are the key or button names (see `settings::prompt`).
 pub fn hint_text(name: &str, monster: bool, interact: &str, clear: &str) -> String {
     let verb = if monster { "attack" } else { "use" };
     format!("{name} - {interact}: {verb} - {clear}: clear")
-}
-
-/// Shows the first player's selection in the hint, or hides it.
-pub fn update_selection_hint(
-    settings: Res<Settings>,
-    last_input: Res<LastInput>,
-    selections: Query<(Entity, &Selection), With<Player>>,
-    targets: Query<(Option<&Name>, Option<&Faction>)>,
-    mut hints: Query<(&mut Visibility, &Children), With<SelectionHint>>,
-    children: Query<&Children>,
-    mut texts: Query<&mut Text>,
-) {
-    let Ok((mut visibility, hint_children)) = hints.single_mut() else {
-        return;
-    };
-    // Co-op later: one hint per player. For now, the lowest player entity's selection.
-    let text = selections
-        .iter()
-        .min_by_key(|(player, _)| *player)
-        .and_then(|(_, selection)| targets.get(selection.target).ok())
-        .map(|(name, faction)| {
-            let name = name.map_or("Selected", Name::as_str);
-            let pad = pad_hints(&last_input);
-            hint_text(
-                name,
-                is_monster(faction),
-                &prompt(KeyAction::Interact, &settings, pad),
-                &prompt(KeyAction::Pause, &settings, pad),
-            )
-        });
-    let Some(text) = text else {
-        visibility.set_if_neq(Visibility::Hidden);
-        return;
-    };
-    visibility.set_if_neq(Visibility::Inherited);
-    // hint → box → text
-    let label = hint_children
-        .first()
-        .and_then(|bx| children.get(*bx).ok())
-        .and_then(|c| c.first().copied());
-    if let Some(mut label) = label.and_then(|e| texts.get_mut(e).ok())
-        && label.0 != text
-    {
-        label.0 = text;
-    }
 }
 
 #[cfg(test)]
