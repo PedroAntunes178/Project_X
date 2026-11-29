@@ -149,14 +149,14 @@ pub fn register(app: &mut App) {
             height: 0.1,
         },
         color: Color::srgb(1.0, 0.82, 0.2),
-        gltf: None,
+        gltf: Some("models/props/gold_pile.glb"),
         rig: RigTemplate::Single,
     });
     app.register_content(ModelDef {
         id: LOOT_BAG_MODEL,
         shape: PlaceholderShape::Sphere { radius: 0.22 },
         color: Color::srgb(0.6, 0.42, 0.22),
-        gltf: None,
+        gltf: Some("models/props/loot_bag.glb"),
         rig: RigTemplate::Single,
     });
     app.register_content(ModelDef {

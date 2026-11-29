@@ -2,7 +2,8 @@
 //!
 //! Each plant is three registrations that belong together:
 //! - an `ItemDef` (`ItemKind::Ingredient`): what ends up in the bag, used by crafting;
-//! - two `ModelDef`s: the small item (inventory, dropped on the ground) and the plant as it
+//! - two `ModelDef`s: the small item (inventory, dropped on the ground; KayKit berries and
+//!   mushrooms or our own herb and lichen, from `tools/blender/kaykit_props.py`) and the plant as it
 //!   stands on the floor (a Blender model from `tools/blender/world_objects.py`, whose leaves
 //!   take the biome's foliage colour; berries and caps keep their own colours, so plants of the
 //!   same kind are told apart);
@@ -58,7 +59,9 @@ struct Plant {
     tier: u32,
     /// Items per plant before the Foraging bonus (`GatherableDef::amount`).
     amount: u32,
-    /// Placeholder for the item (inventory, drops).
+    /// The picked item (inventory, on the ground): its file (`tools/blender/kaykit_props.py`)
+    /// and the placeholder shape shown if it fails to load.
+    item_gltf: &'static str,
     item_shape: PlaceholderShape,
     /// The plant standing on the floor: its model, the file (`tools/blender/world_objects.py`)
     /// and the placeholder shape shown if the file fails to load.
@@ -83,6 +86,7 @@ const PLANTS: &[Plant] = &[
         value: 3,
         tier: 1,
         amount: 1,
+        item_gltf: "models/props/moss_herb.glb",
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("moss_herb_plant"),
         plant_gltf: "models/world/moss_herb_plant.glb",
@@ -104,6 +108,7 @@ const PLANTS: &[Plant] = &[
         value: 4,
         tier: 1,
         amount: 2,
+        item_gltf: "models/props/sunberry.glb",
         item_shape: BERRY_ITEM,
         plant_model: ModelId("sunberry_bush"),
         plant_gltf: "models/world/sunberry_bush.glb",
@@ -122,6 +127,7 @@ const PLANTS: &[Plant] = &[
         value: 6,
         tier: 1,
         amount: 1,
+        item_gltf: "models/props/ruinshade.glb",
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("ruinshade_mushroom"),
         plant_gltf: "models/world/ruinshade_mushroom.glb",
@@ -143,6 +149,7 @@ const PLANTS: &[Plant] = &[
         value: 5,
         tier: 1,
         amount: 2,
+        item_gltf: "models/props/frost_berry.glb",
         item_shape: BERRY_ITEM,
         plant_model: ModelId("frost_berry_bush"),
         plant_gltf: "models/world/frost_berry_bush.glb",
@@ -161,6 +168,7 @@ const PLANTS: &[Plant] = &[
         value: 5,
         tier: 1,
         amount: 1,
+        item_gltf: "models/props/pale_cap.glb",
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("pale_cap_mushroom"),
         plant_gltf: "models/world/pale_cap_mushroom.glb",
@@ -190,6 +198,7 @@ const PLANTS: &[Plant] = &[
         value: 9,
         tier: 2,
         amount: 1,
+        item_gltf: "models/props/glimmer_lichen.glb",
         item_shape: LEAFY_ITEM,
         plant_model: ModelId("glimmer_lichen_plant"),
         plant_gltf: "models/world/glimmer_lichen_plant.glb",
@@ -241,7 +250,7 @@ pub fn register(app: &mut App) {
             id: item_model,
             shape: plant.item_shape,
             color: plant.color,
-            gltf: None,
+            gltf: Some(plant.item_gltf),
             rig: RigTemplate::Single,
         })
         .register_content(ModelDef {

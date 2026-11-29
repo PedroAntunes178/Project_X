@@ -173,7 +173,9 @@ fn add(app: &mut App, look: Look, def: MonsterDef) {
     .register_content(def);
 }
 
-/// Registers a monster-part material with a small placeholder model.
+/// Registers a monster-part material with its model: `models/props/<id>.glb`, built by
+/// `tools/blender/kaykit_props.py` (KayKit bones, gems and stones, or our own tail, crown and
+/// slime where KayKit has none). The cube is the fallback if the file fails to load.
 fn material(app: &mut App, id: ItemId, name: &'static str, description: &'static str, value: u32) {
     app.register_content(ModelDef {
         id: ModelId(id.0),
@@ -181,7 +183,7 @@ fn material(app: &mut App, id: ItemId, name: &'static str, description: &'static
             size: Vec3::splat(0.25),
         },
         color: Color::srgb(0.75, 0.7, 0.6),
-        gltf: None,
+        gltf: material_model(id),
         rig: RigTemplate::Single,
     })
     .register_content(ItemDef {
@@ -197,6 +199,21 @@ fn material(app: &mut App, id: ItemId, name: &'static str, description: &'static
         model: ModelId(id.0),
         kind: ItemKind::Material,
     });
+}
+
+/// The model file of a monster material (named like the item).
+fn material_model(id: ItemId) -> Option<&'static str> {
+    Some(match id {
+        RAT_TAIL => "models/props/rat_tail.glb",
+        BONE_DUST => "models/props/bone_dust.glb",
+        SLIME_GEL => "models/props/slime_gel.glb",
+        FROST_SHARD => "models/props/frost_shard.glb",
+        LIVING_STONE => "models/props/living_stone.glb",
+        RAT_CROWN => "models/props/rat_crown.glb",
+        WARDEN_CORE => "models/props/warden_core.glb",
+        // A new material shows its placeholder cube until it gets a model.
+        _ => return None,
+    })
 }
 
 /// A melee attack: `damage` every `cooldown` seconds, `range` meters, in a cone of `arc` degrees.

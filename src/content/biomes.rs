@@ -157,7 +157,8 @@ pub fn register(app: &mut App) {
             size: Vec3::new(1.4, 0.3, 1.4),
         },
         color: Color::srgb(0.55, 0.5, 0.42),
-        gltf: None,
+        // A stairwell: KayKit's stairs going down into the dark (`tools/blender/kaykit_props.py`).
+        gltf: Some("models/props/stairs_down.glb"),
         rig: RigTemplate::Single,
     })
     .register_content(ModelDef {
@@ -166,7 +167,8 @@ pub fn register(app: &mut App) {
             size: Vec3::new(1.4, 0.3, 1.4),
         },
         color: Color::srgb(0.45, 0.08, 0.1),
-        gltf: None,
+        // The same stairwell in dark red stone, with skull candles.
+        gltf: Some("models/props/ominous_stairs.glb"),
         rig: RigTemplate::Single,
     })
     .register_content(ModelDef {

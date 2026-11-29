@@ -86,6 +86,12 @@ pub enum Prop {
     Icicles,
     /// Ice floating on a liquid's surface (frozen pools).
     IceFloe,
+    /// A leafy tree on a wall point (it blocks the way like a boulder).
+    Tree,
+    /// A bare, leafless tree on a wall point (cold biomes).
+    BareTree,
+    /// A low bush on open ground.
+    Bush,
 }
 
 /// The wood colour bridges are painted with in Blender (`WOOD` in the script). The game
@@ -110,7 +116,7 @@ pub enum Tint {
 }
 
 impl Prop {
-    pub const ALL: [Prop; 15] = [
+    pub const ALL: [Prop; 18] = [
         Prop::Pillar,
         Prop::Ruin,
         Prop::Boulder,
@@ -126,6 +132,9 @@ impl Prop {
         Prop::Waterfall,
         Prop::Icicles,
         Prop::IceFloe,
+        Prop::Tree,
+        Prop::BareTree,
+        Prop::Bush,
     ];
 
     /// The mesh name in the block set.
@@ -146,12 +155,18 @@ impl Prop {
             Prop::Waterfall => "prop_waterfall",
             Prop::Icicles => "prop_icicles",
             Prop::IceFloe => "prop_ice_floe",
+            Prop::Tree => "prop_tree",
+            Prop::BareTree => "prop_bare_tree",
+            Prop::Bush => "prop_bush",
         }
     }
 
     pub fn tint(self) -> Tint {
         match self {
-            Prop::Grass => Tint::Slot(PaletteSlot::Foliage),
+            Prop::Grass | Prop::Bush => Tint::Slot(PaletteSlot::Foliage),
+            // Leaves follow the biome, the trunk keeps its bark brown.
+            Prop::Tree => Tint::Greys(PaletteSlot::Foliage),
+            Prop::BareTree => Tint::Slot(PaletteSlot::Wood),
             Prop::Crystal => Tint::Bright(PaletteSlot::Accent),
             Prop::Waterfall => Tint::Bright(PaletteSlot::ShallowLiquid),
             Prop::Door | Prop::DoorOpen => Tint::Greys(PaletteSlot::Stone),
@@ -301,6 +316,9 @@ impl BlockSet {
                     Prop::IceFloe => (Vec3::new(-0.8, 0.0, -0.8), Vec3::new(0.8, 0.06, 0.8)),
                     Prop::Torch => (Vec3::new(-0.08, 0.0, -0.08), Vec3::new(0.08, 1.5, 0.08)),
                     Prop::Boulder => (Vec3::splat(-0.8).with_y(0.0), Vec3::splat(0.8)),
+                    Prop::Tree | Prop::BareTree => {
+                        (Vec3::new(-0.2, 0.0, -0.2), Vec3::new(0.2, 2.8, 0.2))
+                    }
                     _ => (Vec3::splat(-0.25).with_y(0.0), Vec3::splat(0.25)),
                 };
                 (prop, cuboid(min, max, grey))

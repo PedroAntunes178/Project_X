@@ -50,6 +50,8 @@ pub enum Decor {
     Reeds,
     /// Stones on the bed of shallow liquid, peeking out of it.
     Stones,
+    /// A low bush.
+    Bush,
 }
 
 /// What stands on a `Terrain::Wall` point.
@@ -58,6 +60,8 @@ pub enum WallProp {
     Pillar,
     Ruin,
     Boulder,
+    Tree,
+    BareTree,
 }
 
 /// The WFC tiles: one enum for all slot kinds, so they can share one solve (rubble near ruins).

@@ -642,6 +642,7 @@ impl Mesher<'_> {
             Decor::Grass => Prop::Grass,
             Decor::Rocks => Prop::Rocks,
             Decor::Rubble => Prop::Rubble,
+            Decor::Bush => Prop::Bush,
             Decor::Light => {
                 let light_prop = self.choices.light_prop;
                 let height = if light_prop == Prop::Torch { 1.6 } else { 1.0 };
@@ -734,6 +735,8 @@ impl Mesher<'_> {
                     WallProp::Pillar => Prop::Pillar,
                     WallProp::Ruin => Prop::Ruin,
                     WallProp::Boulder => Prop::Boulder,
+                    WallProp::Tree => Prop::Tree,
+                    WallProp::BareTree => Prop::BareTree,
                 };
                 let angle = match (kind, along_wall) {
                     // Half the ruins face the other way, so they don't all look the same.
