@@ -16,7 +16,7 @@ already keep that door open: keep following them.
 ## What's already prepared
 - Gameplay reads intents that name their player; systems loop over `With<Player>`.
 - `GameMode` (single-player / co-op): windows freeze single-player only; the pause menu pauses
-  everyone.
+  everyone. (Since task 34, windows freeze co-op too.)
 - The map's sight is shared by all players; the HUD has player rows.
 
 ## Requirements
@@ -29,7 +29,9 @@ already keep that door open: keep following them.
 - **Gameplay checks:** find every place that still assumes one player (`single()` on players,
   one camera target, one inventory window, the first floor test helpers, "the" player in
   dialogue, shops, crafting, runes, chests, the run-over screen) and make it per player.
-- **Rules from the design doc:** windows never freeze in co-op; anyone pausing pauses everyone;
+- **Rules from the design doc:** windows never freeze in co-op (**changed 29 Nov 2026, task 34:
+  a window now stops the game for everyone in co-op too**, like the pause menu); anyone pausing
+  pauses everyone;
   the run ends when the last player dies (dead players stay `Dead` until the next floor or
   stay down for the run: propose which); loot and gold: shared or per player (propose; the
   simplest fair rule: loot goes to whoever picks it up, gold is per player).

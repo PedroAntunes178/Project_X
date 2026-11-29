@@ -46,6 +46,7 @@ mod settings;
 pub mod theme;
 mod toasts;
 mod widgets;
+mod window_owner;
 
 #[cfg(test)]
 mod tests;
@@ -70,7 +71,6 @@ impl Plugin for UiPlugin {
         crate::chests::api::register(app);
         crate::effects::api::register(app);
         crate::inventory::api::register(app);
-        crate::camera::api::register(app);
         crate::persistence::api::register(app);
         crate::player::api::register(app);
         crate::progression::api::register(app);
@@ -210,6 +210,7 @@ impl Plugin for UiPlugin {
                     .run_if(resource_exists::<selection::SelectionGizmosReady>),
                 (
                     hud::place_player_huds,
+                    hud::fit_player_huds,
                     hud::update_player_names,
                     hud::update_selection_hints,
                 )
@@ -219,14 +220,23 @@ impl Plugin for UiPlugin {
                     inventory::toggle_inventory,
                 )
                     .chain(),
-                (
-                    inventory::refresh_inventory_windows,
-                    inventory::place_side_windows,
-                ),
+                inventory::refresh_inventory_windows,
                 inventory::handle_inventory_actions,
                 pause::handle_pause_actions,
             )
                 .after(widgets::keyboard_navigation)
+                .run_if(in_state(AppState::InRun))
+                .in_set(UiSystems),
+        )
+        // Co-op: whose window is open (windows stop the game for everyone).
+        .init_resource::<window_owner::LastInteraction>()
+        .add_systems(
+            Update,
+            (
+                window_owner::claim_window_owners,
+                window_owner::show_window_owner,
+            )
+                .chain()
                 .run_if(in_state(AppState::InRun))
                 .in_set(UiSystems),
         )

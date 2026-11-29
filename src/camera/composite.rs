@@ -43,16 +43,56 @@ pub fn add_composite(app: &mut App) {
 #[derive(Resource, Debug)]
 pub struct CompositeAvailable;
 
-/// The settings the shader reads. Must match `Settings` in `split_screen.wesl`, field for field
-/// (`ShaderType` lays them out the way the GPU expects).
-#[derive(ShaderType, Debug, Clone, Copy, Default)]
+/// The settings the shader reads. Must match `SplitSettings` in `split_screen.wesl`, field for
+/// field (`ShaderType` lays them out the way the GPU expects).
+///
+/// Sites are in half screen heights from the screen's centre, y down (see `split.rs`). Every
+/// pixel shows the picture of its nearest site.
+#[derive(ShaderType, Debug, Clone, Copy, Default, PartialEq)]
 pub struct SplitSettings {
-    /// The cutting line's normal (pixel directions, y down); see `split::TwoViews::normal`.
-    pub normal: Vec2,
-    /// How visible the dividing line is, 0..1.
-    pub divider: f32,
-    /// How many pictures to combine: 1 (shared view) or 2 (split by the line).
-    pub views: u32,
+    /// Sites 0 and 1 (x, y, x, y).
+    pub sites01: Vec4,
+    /// Sites 2 and 3.
+    pub sites23: Vec4,
+    /// Which image (0..3) each site shows.
+    pub image_of: Vec4,
+    /// How visible the line between two sites' cells is: pairs 0-1, 0-2, 0-3, 1-2 ...
+    pub divider_a: Vec4,
+    /// ... and pairs 1-3, 2-3 (z, w unused).
+    pub divider_b: Vec4,
+    /// How many sites (0 or 1: the first image fills the screen).
+    pub count: u32,
+}
+
+impl SplitSettings {
+    /// One picture: the first image everywhere.
+    pub fn shared() -> Self {
+        Self {
+            count: 1,
+            ..default()
+        }
+    }
+
+    /// Settings for up to four sites, the image each shows, and the dividers between them.
+    pub fn from_views(sites: &[Vec2], image_of: &[usize], divider: &[Vec<f32>]) -> Self {
+        let site = |i: usize| sites.get(i).copied().unwrap_or(Vec2::splat(1e4));
+        let image = |i: usize| image_of.get(i).copied().unwrap_or(0) as f32;
+        let line = |i: usize, j: usize| {
+            divider
+                .get(i)
+                .and_then(|row| row.get(j))
+                .copied()
+                .unwrap_or(0.0)
+        };
+        Self {
+            sites01: Vec4::new(site(0).x, site(0).y, site(1).x, site(1).y),
+            sites23: Vec4::new(site(2).x, site(2).y, site(3).x, site(3).y),
+            image_of: Vec4::new(image(0), image(1), image(2), image(3)),
+            divider_a: Vec4::new(line(0, 1), line(0, 2), line(0, 3), line(1, 2)),
+            divider_b: Vec4::new(line(1, 3), line(2, 3), 0.0, 0.0),
+            count: sites.len().min(MAX_VIEWS) as u32,
+        }
+    }
 }
 
 /// The full-window material that combines the players' pictures.
@@ -159,11 +199,7 @@ pub fn spawn_composite(
     // A placeholder until the first game camera brings its image.
     let blank = images.add(target_image(size));
     let material = materials.add(SplitScreenMaterial {
-        settings: SplitSettings {
-            views: 1,
-            normal: Vec2::X,
-            divider: 0.0,
-        },
+        settings: SplitSettings::shared(),
         view0: blank.clone(),
         view1: blank.clone(),
         view2: blank.clone(),

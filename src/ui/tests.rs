@@ -161,7 +161,7 @@ fn inventory_window_opens_freezes_and_closes() {
 }
 
 #[test]
-fn co_op_inventories_belong_to_their_player_and_keep_the_game_running() {
+fn co_op_inventories_belong_to_their_player_and_freeze_the_game() {
     let mut app = app_in(AppState::InRun);
     // Two players: Player 1 on the keyboard, Player 2 on a (made-up) controller.
     let pad = app.world_mut().spawn_empty().id();
@@ -185,7 +185,7 @@ fn co_op_inventories_belong_to_their_player_and_keep_the_game_running() {
     });
     settle(&mut app);
 
-    // I opens the keyboard player's inventory; the game keeps running in co-op.
+    // I opens the keyboard player's inventory; it stops the game for everyone (since task 34).
     press(&mut app, KeyCode::KeyI);
     settle(&mut app);
     let owners: Vec<Entity> = app
@@ -195,7 +195,7 @@ fn co_op_inventories_belong_to_their_player_and_keep_the_game_running() {
         .map(|owner| owner.0)
         .collect();
     assert_eq!(owners, vec![first]);
-    assert_eq!(pause_state(&app), PauseState::Running);
+    assert_eq!(pause_state(&app), PauseState::Frozen);
     press(&mut app, KeyCode::KeyI);
     settle(&mut app);
     assert_eq!(count::<InventoryWindow>(&mut app), 0);

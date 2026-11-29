@@ -12,7 +12,6 @@
 
 use bevy::prelude::*;
 
-use crate::camera::api::{ScreenArea, ScreenLayout};
 use crate::combat::api::{SlotAvailability, slot_availability};
 use crate::core::abilities::{AbilityCooldowns, AbilityDef};
 use crate::core::biomes::BiomeDef;
@@ -502,104 +501,74 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
     panel
 }
 
-/// Where each player's panel goes: single-player, bottom centre (in the row); co-op, the
-/// corners: Player 1 bottom left, 2 bottom right, 3 top left (under the floor name), 4 top
-/// right (under the mini-map).
-///
-/// While the screen is split (task 34, [`ScreenLayout`]), each panel moves to a bottom corner of
-/// its player's part of the screen (the top left one, under the floor name, for the top half;
-/// the bottom outer corner of each quarter with three or four players).
+/// Where each player's panel goes: single-player, bottom centre; co-op, all along the bottom, the
+/// screen's width shared out in equal columns by player order (Player 1 leftmost), each panel
+/// centred in its column. [`fit_player_huds`] shrinks panels that don't fit their column.
 #[allow(clippy::type_complexity)]
 pub fn place_player_huds(
     mode: Res<GameMode>,
-    layout: Option<Res<ScreenLayout>>,
-    slots: Query<&PlayerSlot>,
-    mut huds: Query<(&PlayerHud, &mut Node), (Without<HudSlotsRow>, Without<HudPlayerRow>)>,
+    mut huds: Query<&mut Node, (With<PlayerHud>, Without<HudSlotsRow>, Without<HudPlayerRow>)>,
     mut slot_rows: Query<&mut Node, (With<HudSlotsRow>, Without<HudPlayerRow>)>,
     mut player_rows: Query<&mut Node, With<HudPlayerRow>>,
     added: Query<(), Added<PlayerHud>>,
 ) {
-    let layout_changed = layout.as_ref().is_some_and(|l| l.is_changed());
-    if !mode.is_changed() && added.is_empty() && !layout_changed {
+    if !mode.is_changed() && added.is_empty() {
         return;
     }
     let coop = *mode == GameMode::Coop;
     for mut node in &mut slot_rows {
         *node = slots_row_node(coop);
     }
-    // Co-op: the panels are placed in the corners (absolutely), so their row covers the whole
-    // screen; as a bottom strip (single-player) a panel placed at the top ended up off-screen.
     for mut node in &mut player_rows {
-        (node.top, node.bottom) = if coop {
-            (px(0), px(0))
-        } else {
-            (Val::Auto, px(10))
-        };
+        node.column_gap = if coop { px(0) } else { px(40) };
+        node.align_items = AlignItems::FlexEnd;
     }
-    for (hud, mut node) in &mut huds {
-        let slot = slots.get(hud.player).map_or(0, |s| s.0);
-        let area = layout
-            .as_ref()
-            .map_or(ScreenArea::Whole, |l| l.area_of(hud.player));
-        let corner = match (coop, area, slot) {
-            (false, ..) => None,
-            (true, ScreenArea::Whole, 0) => Some(HudCorner::BottomLeft),
-            (true, ScreenArea::Whole, 1) => Some(HudCorner::BottomRight),
-            (true, ScreenArea::Whole, 2) => Some(HudCorner::TopLeft),
-            (true, ScreenArea::Whole, _) => Some(HudCorner::TopRight),
-            (true, ScreenArea::Top, _) => Some(HudCorner::TopLeft),
-            // Quarters: the bottom outer corner of the player's quarter (for the top quarters,
-            // just above the split), so the panel never covers the player in the middle.
-            (true, ScreenArea::TopLeft, _) => Some(HudCorner::MiddleLeft),
-            (true, ScreenArea::TopRight, _) => Some(HudCorner::MiddleRight),
-            (true, area, _) if area.touches_left() => Some(HudCorner::BottomLeft),
-            (true, ..) => Some(HudCorner::BottomRight),
-        };
-        let (top, bottom, left, right) = match corner {
-            None => (Val::Auto, Val::Auto, Val::Auto, Val::Auto),
-            Some(HudCorner::BottomLeft) => (Val::Auto, px(10), px(12), Val::Auto),
-            Some(HudCorner::BottomRight) => (Val::Auto, px(10), Val::Auto, px(12)),
-            Some(HudCorner::TopLeft) => (px(80), Val::Auto, px(12), Val::Auto),
-            // Under the shared mini-map.
-            Some(HudCorner::TopRight) => (px(250), Val::Auto, Val::Auto, px(12)),
-            Some(HudCorner::MiddleLeft) => (Val::Auto, percent(50), px(12), Val::Auto),
-            Some(HudCorner::MiddleRight) => (Val::Auto, percent(50), Val::Auto, px(12)),
-        };
-        // A little gap above the split line.
-        node.margin.bottom = match corner {
-            Some(HudCorner::MiddleLeft | HudCorner::MiddleRight) => px(10),
-            _ => Val::ZERO,
-        };
-        node.position_type = if coop {
-            PositionType::Absolute
+    for mut node in &mut huds {
+        // Co-op: equal columns (grow from a zero basis), panel content centred in each.
+        (node.flex_grow, node.flex_basis, node.min_width) = if coop {
+            (1.0, px(0), px(0))
         } else {
-            PositionType::Relative
+            (0.0, Val::Auto, Val::Auto)
         };
-        node.top = top;
-        node.bottom = bottom;
-        node.left = left;
-        node.right = right;
-        // Left-corner panels line up on their left edge, right-corner ones on their right.
-        node.align_items = match corner {
-            Some(HudCorner::BottomLeft | HudCorner::TopLeft | HudCorner::MiddleLeft) => {
-                AlignItems::FlexStart
-            }
-            Some(_) => AlignItems::FlexEnd,
-            None => AlignItems::Center,
-        };
+        node.align_items = AlignItems::Center;
     }
 }
 
-/// The screen corner a co-op panel sits in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum HudCorner {
-    BottomLeft,
-    BottomRight,
-    /// Just above the middle of the screen (the bottom of a top quarter).
-    MiddleLeft,
-    MiddleRight,
-    TopLeft,
-    TopRight,
+/// Co-op: shrinks a player's panel when its column is narrower than the panel, so neighbouring
+/// panels never overlap. Uses `UiTransform` (it scales a node and its children around the node's
+/// centre without changing the layout), moved down so the panel still sits on the bottom edge.
+pub fn fit_player_huds(
+    mode: Res<GameMode>,
+    mut huds: Query<(&ComputedNode, &Children, &mut UiTransform), With<PlayerHud>>,
+    parts: Query<&ComputedNode, Without<PlayerHud>>,
+) {
+    let coop = *mode == GameMode::Coop;
+    for (column, children, mut transform) in &mut huds {
+        // `ComputedNode` sizes are physical pixels; the panel's widest part is its content width.
+        let content = children
+            .iter()
+            .filter_map(|child| parts.get(child).ok())
+            .map(|part| part.size().x)
+            .fold(0.0, f32::max);
+        let size = column.size();
+        let scale = if coop && content > 0.0 {
+            ((size.x - 16.0 * column.inverse_scale_factor().recip()) / content).clamp(0.4, 1.0)
+        } else {
+            1.0
+        };
+        let wanted = UiTransform {
+            scale: Vec2::splat(scale),
+            // Scaling around the centre lifts the bottom edge by half the lost height.
+            translation: Val2::px(
+                0.0,
+                size.y * column.inverse_scale_factor() * (1.0 - scale) * 0.5,
+            ),
+            ..default()
+        };
+        if *transform != wanted {
+            *transform = wanted;
+        }
+    }
 }
 
 /// The layout of [`HudSlotsRow`]: action and quick slots side by side, or (co-op) stacked.

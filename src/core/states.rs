@@ -31,7 +31,8 @@ pub enum AppState {
 /// This is a *sub-state*: Bevy creates it when entering `InRun` and removes it on exit.
 /// `core` sets it; don't set it yourself:
 /// - `Paused`: someone opened the pause menu (`PauseRequested`). In co-op, everyone sees it.
-/// - `Frozen`: single-player only, a window with `ModalWindow` is open (inventory, crafting...).
+/// - `Frozen`: a window with `ModalWindow` is open (inventory, crafting, shop, map...). In co-op
+///   too: a window stops the game for everyone (decided 29 Nov 2026, task 34).
 ///
 /// In both cases `Time<Virtual>` is paused, so gameplay timers and the run timer stop.
 /// Use `.run_if(in_state(PauseState::Running))` on gameplay systems.
@@ -44,7 +45,7 @@ pub enum PauseState {
     Frozen,
 }
 
-/// Single-player or co-op. Decides whether open windows freeze the game.
+/// Single-player or co-op.
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default, Reflect)]
 pub enum GameMode {
     #[default]

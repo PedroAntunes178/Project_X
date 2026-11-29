@@ -51,8 +51,6 @@ pub struct MapPlugin;
 impl Plugin for MapPlugin {
     fn build(&self, app: &mut App) {
         api::register(app);
-        // The split-screen layout (task 34): one mini-map per player while the screen is split.
-        crate::camera::api::register(app);
         clouds::add_cloud_material(app);
         app.init_resource::<explore::Sight>()
             .init_resource::<fog::FogCover>()
@@ -70,7 +68,6 @@ impl Plugin for MapPlugin {
                     (explore::reveal_on_request, explore::update_sight),
                     view::toggle_full_map,
                     view::update_map_texture,
-                    (view::sync_mini_maps, view::place_mini_maps),
                     (view::update_views, view::hide_mini_map_under_full_map),
                 )
                     .chain()

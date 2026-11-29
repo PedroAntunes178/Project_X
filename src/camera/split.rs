@@ -1,25 +1,30 @@
 //! The geometry of the dynamic split-screen: pure functions, no ECS, so they are easy to test.
 //!
 //! ## The idea (a "Voronoi" split-screen)
-//! Every player has a camera, and every camera renders the *whole* screen. While the players are
-//! close, all cameras look at the players' centre: they show the same picture, and the screen
-//! looks like one shared view (only the first camera actually renders then).
+//! Every player has a camera. While the players are close, all cameras look at the players'
+//! centre: they show the same picture, and the screen is one shared view (only one camera
+//! actually renders then).
 //!
-//! When the players get so far apart that one of them would leave the screen, each camera stops
-//! at the edge of a circle-ish area around the centre: it keeps *its* player at a fixed distance
-//! from the middle of the screen, on the side away from the other player. The screen is cut by a
-//! line through its centre, perpendicular to the line between the players, and each side shows
-//! the camera of the player on that side. So each player sees in the direction of the other,
-//! and the line turns as they move around each other.
+//! When the players get so far apart that someone would leave the screen, every player is shown
+//! at a *scaled-down* copy of where they really are around the centre: their **site** on the
+//! screen. Each camera moves so its player appears exactly at their site, and every pixel of the
+//! screen shows the camera of the nearest site (the screen is cut into "Voronoi cells"). So:
+//! - two players: the cut is a line through the centre, perpendicular to the line between them,
+//!   turning as they move around each other; each sees in the direction of the other;
+//! - three players in a triangle: three wedges meeting in the middle; in a row: three strips;
+//! - players standing together: their cameras end up (almost) in the same place, so they are
+//!   **merged** into one picture with no line between them. The screen is only cut between
+//!   groups that don't fit together.
 //!
-//! The nice part: at the moment of splitting, each camera's focus is exactly the shared centre,
-//! so both halves still show the same picture and nothing pops. As the players move apart, the
-//! halves slide away from each other little by little; the divider line fades in with them.
+//! Nothing ever pops: at the moment of splitting the sites are where the players really are, so
+//! every camera still shows the shared picture; as the players move apart the pictures slide
+//! away from each other little by little, and the dividing lines fade in with them.
 //!
 //! ## Units
 //! "Screen" vectors here are measured in meters *on the camera's image plane* (x right, y up),
 //! at the focus. Dividing by `half_height(distance)` turns them into "half screen heights", where
-//! the top edge is at y = 1 and the right edge at x = aspect.
+//! the top edge is at y = 1 and the right edge at x = aspect. Sites and cells use half screen
+//! heights with y pointing **down**, like the pixels.
 
 use bevy::prelude::*;
 
@@ -27,6 +32,11 @@ use bevy::prelude::*;
 /// before the shared camera zooms out, and where each player is kept once the screen splits.
 /// Both use the same number, so the split starts exactly when the zoom-out reaches its limit.
 pub const KEEP_FRACTION: f32 = 0.55;
+
+/// Two cameras closer than this (in half screen heights) show one merged picture; farther than
+/// `MERGE_NONE` apart they are fully separate, with a dividing line. In between they blend.
+const MERGE_FULL: f32 = 0.2;
+const MERGE_NONE: f32 = 0.6;
 
 /// The world offset `delta` as seen on the camera's image plane: (right, up) in meters.
 pub fn screen_offset(rotation: Quat, delta: Vec3) -> Vec2 {
@@ -71,97 +81,211 @@ pub fn fit_distance(offset: Vec2, aspect: f32, fov: f32) -> f32 {
     offset.length() / (reach * tan)
 }
 
-/// What the two cameras of a two-player game look at, and how the screen is cut.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TwoViews {
-    /// The focus of the first and of the second player's camera.
-    pub focus: [Vec3; 2],
-    /// The cutting line's normal on screen, in pixel directions (x right, y **down**): the second
-    /// player's side is where `dot(pixel - centre, normal) > 0`.
-    pub normal: Vec2,
-    /// How far past the splitting point the players are: 0 while the views are shared, then
-    /// growing (0.5 = the players are 1.5× as far apart as when the screen started to split).
-    pub excess: f32,
+/// How the screen is shared between the players (see the module docs).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Views {
+    /// Where each player's camera looks (same order as the players given).
+    pub focus: Vec<Vec3>,
+    /// Each player's site on the screen (half screen heights from the centre, y down).
+    pub sites: Vec<Vec2>,
+    /// The picture each player is shown in: players with the same group share one picture (one
+    /// camera renders it). Groups are numbered from 0, in order of their first player.
+    pub group: Vec<usize>,
+    /// How visible the line between player `i`'s and player `j`'s cells is, 0..1
+    /// (`divider[i][j]`; 0 when they share a picture).
+    pub divider: Vec<Vec<f32>>,
 }
 
-/// The two cameras' focus points for players at `a` and `b` (already lifted to where the camera
-/// should look), with both cameras `distance` meters away. See the module docs.
-pub fn two_views(
-    a: Vec3,
-    b: Vec3,
+impl Views {
+    /// How many pictures there are (1 = the shared view).
+    pub fn pictures(&self) -> usize {
+        self.group.iter().max().map_or(1, |g| g + 1)
+    }
+
+    /// The player whose cell holds `point` (half screen heights, y down): the nearest site.
+    pub fn cell_at(&self, point: Vec2) -> usize {
+        self.sites
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                a.distance_squared(point)
+                    .total_cmp(&b.distance_squared(point))
+            })
+            .map_or(0, |(i, _)| i)
+    }
+}
+
+/// Smooth 0 → 1 as `x` goes from `edge0` to `edge1`.
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The views for players at `points` (already lifted to where the camera should look), with every
+/// camera `distance` meters away. See the module docs.
+pub fn voronoi_views(
+    points: &[Vec3],
     rotation: Quat,
     distance: f32,
     aspect: f32,
     fov: f32,
-) -> TwoViews {
-    let centre = (a + b) * 0.5;
-    let shared = TwoViews {
-        focus: [centre, centre],
-        normal: Vec2::X,
-        excess: 0.0,
-    };
-    // Half the gap between the players, on screen.
-    let half_gap = screen_offset(rotation, b - a) * 0.5;
-    let Some(dir) = half_gap.try_normalize() else {
-        return shared;
-    };
-    let normal = Vec2::new(dir.x, -dir.y);
-    // How far from the centre a player may be before the views part.
-    let keep = KEEP_FRACTION * edge_reach(dir, aspect) * half_height(distance, fov);
-    let gap = half_gap.length();
-    if !keep.is_finite() || keep <= 0.0 || gap <= keep {
-        return TwoViews { normal, ..shared };
+) -> Views {
+    let n = points.len();
+    if n == 0 {
+        return Views {
+            focus: Vec::new(),
+            sites: Vec::new(),
+            group: Vec::new(),
+            divider: Vec::new(),
+        };
     }
-    // Each camera moves from its player towards the centre, but only `keep` (on screen) far, so
-    // its player stays `keep` away from the middle of the screen.
-    let k = keep / gap;
-    TwoViews {
-        focus: [a + (centre - a) * k, b + (centre - b) * k],
-        normal,
-        excess: gap / keep - 1.0,
+    let centre = points.iter().sum::<Vec3>() / n as f32;
+    let half = half_height(distance, fov).max(1e-4);
+    let offsets: Vec<Vec2> = points
+        .iter()
+        .map(|p| screen_offset(rotation, *p - centre))
+        .collect();
+    // Scale everyone's offset by the same factor, just enough to keep the farthest player inside
+    // the keep area (1 = nothing to do: the shared view fits).
+    let scale = offsets
+        .iter()
+        .filter(|o| o.length() > 1e-5)
+        .map(|o| KEEP_FRACTION * edge_reach(*o, aspect) * half / o.length())
+        .fold(1.0f32, f32::min)
+        .clamp(0.0, 1.0);
+    // Each camera moves so its player is at the scaled offset: focus = p - scale × (p - centre).
+    let raw: Vec<Vec3> = points.iter().map(|p| *p - (*p - centre) * scale).collect();
+    let sites: Vec<Vec2> = offsets
+        .iter()
+        .map(|o| Vec2::new(o.x, -o.y) * scale / half)
+        .collect();
+
+    // How much each pair of cameras should merge: by how far apart their pictures are.
+    let mut merge = vec![vec![1.0f32; n]; n];
+    for i in 0..n {
+        for j in 0..n {
+            if i != j {
+                let apart = screen_offset(rotation, raw[i] - raw[j]).length() / half;
+                merge[i][j] = 1.0 - smoothstep(MERGE_FULL, MERGE_NONE, apart);
+            }
+        }
+    }
+    // Blend each camera towards the cameras it merges with (a weighted average), so pictures
+    // that are about to merge meet smoothly.
+    let mut focus: Vec<Vec3> = (0..n)
+        .map(|i| {
+            let total: f32 = merge[i].iter().sum();
+            (0..n).map(|j| raw[j] * merge[i][j]).sum::<Vec3>() / total
+        })
+        .collect();
+    // Fully merged players form a group sharing exactly one picture.
+    let mut group = vec![usize::MAX; n];
+    let mut groups = 0;
+    for i in 0..n {
+        if group[i] != usize::MAX {
+            continue;
+        }
+        // Everyone reachable through full merges joins this group.
+        let mut stack = vec![i];
+        group[i] = groups;
+        while let Some(k) = stack.pop() {
+            for j in 0..n {
+                if group[j] == usize::MAX && merge[k][j] >= 0.999 {
+                    group[j] = groups;
+                    stack.push(j);
+                }
+            }
+        }
+        groups += 1;
+    }
+    for g in 0..groups {
+        let members: Vec<usize> = (0..n).filter(|i| group[*i] == g).collect();
+        let shared = members.iter().map(|i| focus[*i]).sum::<Vec3>() / members.len() as f32;
+        for i in members {
+            focus[i] = shared;
+        }
+    }
+    let divider = (0..n)
+        .map(|i| {
+            (0..n)
+                .map(|j| {
+                    if group[i] == group[j] {
+                        0.0
+                    } else {
+                        1.0 - merge[i][j]
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    Views {
+        focus,
+        sites,
+        group,
+        divider,
     }
 }
 
-/// How the screen is cut for two players: side by side or one above the other. Follows the
-/// cutting line's normal, with some stickiness so it doesn't flip back and forth around 45°.
-pub fn side_by_side(normal: Vec2, was_side_by_side: bool) -> bool {
-    const STICKY: f32 = 1.3;
-    let (x, y) = (normal.x.abs(), normal.y.abs());
-    if was_side_by_side {
-        x * STICKY >= y
+/// The bounding box (half screen heights, y down) of the cells of the players in `members`: the
+/// part of the screen their picture covers. `None` if they cover nothing.
+pub fn cells_bounds(sites: &[Vec2], members: &[usize], aspect: f32) -> Option<Rect> {
+    let screen = [
+        Vec2::new(-aspect, -1.0),
+        Vec2::new(aspect, -1.0),
+        Vec2::new(aspect, 1.0),
+        Vec2::new(-aspect, 1.0),
+    ];
+    let mut bounds: Option<Rect> = None;
+    for &i in members {
+        let mut cell = screen.to_vec();
+        for (j, other) in sites.iter().enumerate() {
+            if members.contains(&j) || other.distance_squared(sites[i]) < 1e-10 {
+                continue;
+            }
+            // Keep the half of the plane closer to site i than to site j.
+            cell = clip(&cell, sites[i], *other);
+        }
+        for point in cell {
+            bounds = Some(match bounds {
+                Some(rect) => rect.union_point(point),
+                None => Rect::from_corners(point, point),
+            });
+        }
+    }
+    bounds
+}
+
+/// Sutherland–Hodgman: the part of the convex polygon `polygon` closer to `keep` than to `other`.
+fn clip(polygon: &[Vec2], keep: Vec2, other: Vec2) -> Vec<Vec2> {
+    // Inside when dot(p, n) <= c: the side of the perpendicular bisector where `keep` is.
+    let n = other - keep;
+    let c = n.dot((keep + other) * 0.5);
+    let inside = |p: Vec2| n.dot(p) <= c;
+    let mut out = Vec::new();
+    for (k, &a) in polygon.iter().enumerate() {
+        let b = polygon[(k + 1) % polygon.len()];
+        match (inside(a), inside(b)) {
+            (true, true) => out.push(b),
+            (true, false) => out.push(crossing(a, b, n, c)),
+            (false, true) => {
+                out.push(crossing(a, b, n, c));
+                out.push(b);
+            }
+            (false, false) => {}
+        }
+    }
+    out
+}
+
+/// Where the segment a–b crosses the line dot(p, n) = c.
+fn crossing(a: Vec2, b: Vec2, n: Vec2, c: f32) -> Vec2 {
+    let (da, db) = (n.dot(a) - c, n.dot(b) - c);
+    let t = if (da - db).abs() > 1e-9 {
+        da / (da - db)
     } else {
-        x > y * STICKY
-    }
-}
-
-/// Three or four players: the screen's quarters, Player 1 top left, 2 top right, 3 bottom left,
-/// 4 bottom right. Quarter `i` of a screen `size` pixels big: (top-left corner, size).
-pub fn quadrant(i: usize, size: UVec2) -> (UVec2, UVec2) {
-    let half = size / 2;
-    let (column, row) = ((i % 2) as u32, (i / 2 % 2) as u32);
-    let position = UVec2::new(column * half.x, row * half.y);
-    // The right and bottom quarters take the odd pixel, if any.
-    let far = size - half;
-    let quarter_size = UVec2::new(
-        if column == 0 { half.x } else { far.x },
-        if row == 0 { half.y } else { far.y },
-    );
-    (position, quarter_size.max(UVec2::ONE))
-}
-
-/// Which part of its full view a quarter camera shows, `t` of the way (0..1) through the split.
-///
-/// The quarters split without a jump: at `t = 0` every quarter camera stands where the shared
-/// camera stands and shows *its* quarter of the shared picture (a "sub view" of the full one), so
-/// together they are the shared picture. As `t` grows, each camera glides to its own player while
-/// its sub view slides to the middle of its full view, so at `t = 1` its player is in the middle
-/// of the quarter. The scale never changes.
-///
-/// Returns the sub view's top-left corner within a full view of `size` (y down).
-pub fn quarter_offset(i: usize, size: UVec2, t: f32) -> Vec2 {
-    let (position, quarter) = quadrant(i, size);
-    let centred = (size.as_vec2() - quarter.as_vec2()) * 0.5;
-    position.as_vec2().lerp(centred, t.clamp(0.0, 1.0))
+        0.5
+    };
+    a + (b - a) * t
 }
 
 #[cfg(test)]
@@ -174,6 +298,11 @@ mod tests {
         (tuning.rotation(), 16.0 / 10.0, tuning.fov)
     }
 
+    fn views(points: &[Vec3]) -> Views {
+        let (rotation, aspect, fov) = setup();
+        voronoi_views(points, rotation, 34.0, aspect, fov)
+    }
+
     #[test]
     fn edge_reach_follows_the_screen_shape() {
         assert!((edge_reach(Vec2::X, 1.6) - 1.6).abs() < 1e-5);
@@ -183,56 +312,75 @@ mod tests {
     }
 
     #[test]
-    fn close_players_share_one_view() {
-        let (rotation, aspect, fov) = setup();
-        let views = two_views(
+    fn close_players_share_one_picture() {
+        let shared = views(&[
             Vec3::ZERO,
             Vec3::new(2.0, 0.0, 0.0),
-            rotation,
-            34.0,
-            aspect,
-            fov,
-        );
-        assert_eq!(views.focus[0], views.focus[1]);
-        assert_eq!(views.excess, 0.0);
-        let same = two_views(Vec3::ONE, Vec3::ONE, rotation, 34.0, aspect, fov);
-        assert_eq!(same.focus, [Vec3::ONE, Vec3::ONE]);
-        assert!(same.normal.is_finite());
+            Vec3::new(0.0, 0.0, 2.0),
+        ]);
+        assert_eq!(shared.pictures(), 1);
+        assert!(shared.focus.iter().all(|f| *f == shared.focus[0]));
+        let same = views(&[Vec3::ONE, Vec3::ONE]);
+        assert_eq!(same.pictures(), 1);
+        assert!(same.focus.iter().all(|f| f.is_finite()));
+        assert!(views(&[]).sites.is_empty());
     }
 
     #[test]
-    fn far_players_split_and_each_keeps_its_place() {
-        let (rotation, aspect, fov) = setup();
-        let distance = 34.0;
-        let (a, b) = (Vec3::ZERO, Vec3::new(60.0, 0.0, -10.0));
-        let views = two_views(a, b, rotation, distance, aspect, fov);
-        assert!(views.excess > 0.0);
-        // Each player is `keep` from the middle of their camera's screen, towards the far side.
-        let half_gap = screen_offset(rotation, b - a) * 0.5;
-        let keep = KEEP_FRACTION * edge_reach(half_gap, aspect) * half_height(distance, fov);
-        let seen_a = screen_offset(rotation, a - views.focus[0]);
-        let seen_b = screen_offset(rotation, b - views.focus[1]);
-        assert!((seen_a.length() - keep).abs() < 1e-3);
-        assert!((seen_b.length() - keep).abs() < 1e-3);
-        assert!(seen_a.dot(half_gap) < 0.0 && seen_b.dot(half_gap) > 0.0);
-        // The second player's side of the screen is where the second player is (y flips).
-        assert!(Vec2::new(seen_b.x, -seen_b.y).dot(views.normal) > 0.0);
+    fn far_players_get_a_picture_each_and_stand_at_their_site() {
+        let (rotation, _, fov) = setup();
+        let points = [Vec3::ZERO, Vec3::new(60.0, 0.0, -10.0)];
+        let split = views(&points);
+        assert_eq!(split.pictures(), 2);
+        assert!(split.divider[0][1] > 0.99);
+        let half = half_height(34.0, fov);
+        for (i, point) in points.iter().enumerate() {
+            // Seen from its own camera, each player is at its site (y flips: sites point down).
+            let seen = screen_offset(rotation, *point - split.focus[i]) / half;
+            assert!((Vec2::new(seen.x, -seen.y) - split.sites[i]).length() < 1e-3);
+            assert_eq!(split.cell_at(split.sites[i]), i);
+        }
+        // Two players: the sites sit opposite each other, so the cut runs through the centre.
+        assert!((split.sites[0] + split.sites[1]).length() < 1e-4);
+    }
+
+    #[test]
+    fn players_standing_together_share_a_picture() {
+        // Two close together, one far away: two pictures, not three.
+        let split = views(&[
+            Vec3::ZERO,
+            Vec3::new(1.0, 0.0, 0.5),
+            Vec3::new(70.0, 0.0, -20.0),
+        ]);
+        assert_eq!(split.pictures(), 2);
+        assert_eq!(split.group[0], split.group[1]);
+        assert_ne!(split.group[0], split.group[2]);
+        assert_eq!(split.focus[0], split.focus[1]);
+        assert_eq!(split.divider[0][1], 0.0);
+        // Three far apart: three pictures.
+        let three = views(&[
+            Vec3::ZERO,
+            Vec3::new(60.0, 0.0, 0.0),
+            Vec3::new(30.0, 0.0, 60.0),
+        ]);
+        assert_eq!(three.pictures(), 3);
     }
 
     #[test]
     fn the_split_starts_without_a_jump() {
-        let (rotation, aspect, fov) = setup();
-        // Walk the second player away in small steps: the focus points never jump.
-        let mut last = two_views(Vec3::ZERO, Vec3::X, rotation, 34.0, aspect, fov);
+        // Walk one player away in small steps: no camera ever jumps.
+        let mut last = views(&[Vec3::ZERO, Vec3::X, Vec3::Z]);
         for step in 2..400 {
             let b = Vec3::new(step as f32 * 0.25, 0.0, step as f32 * 0.05);
-            let views = two_views(Vec3::ZERO, b, rotation, 34.0, aspect, fov);
-            for i in 0..2 {
-                assert!(views.focus[i].distance(last.focus[i]) < 0.3, "step {step}");
+            let now = views(&[Vec3::ZERO, b, Vec3::Z]);
+            for i in 0..3 {
+                // A camera may glide faster than the player for a moment (about twice as fast,
+                // catching up after its picture parts from the others), but never jumps.
+                assert!(now.focus[i].distance(last.focus[i]) < 1.0, "step {step}");
             }
-            last = views;
+            last = now;
         }
-        assert!(last.excess > 0.5);
+        assert!(last.pictures() >= 2);
     }
 
     #[test]
@@ -246,27 +394,24 @@ mod tests {
     }
 
     #[test]
-    fn the_cut_orientation_is_sticky() {
-        assert!(side_by_side(Vec2::X, false));
-        assert!(!side_by_side(Vec2::Y, true));
-        let diagonal = Vec2::new(1.0, 1.1).normalize();
-        assert!(side_by_side(diagonal, true));
-        assert!(!side_by_side(diagonal, false));
-    }
-
-    #[test]
-    fn quarters_tile_the_screen_and_slide_to_the_middle() {
-        let size = UVec2::new(1601, 901);
-        let mut area = 0;
-        for i in 0..4 {
-            let (position, quarter) = quadrant(i, size);
-            assert!(position.x + quarter.x <= size.x && position.y + quarter.y <= size.y);
-            area += quarter.x * quarter.y;
-            // At the start each sub view is its own quarter; at the end the middle.
-            assert_eq!(quarter_offset(i, size, 0.0), position.as_vec2());
-            let end = quarter_offset(i, size, 1.0) + quarter.as_vec2() * 0.5;
-            assert!((end - size.as_vec2() * 0.5).length() < 1e-3);
+    fn cells_cover_their_part_of_the_screen() {
+        let aspect = 1.6;
+        let sites = [Vec2::new(-0.5, 0.0), Vec2::new(0.5, 0.0)];
+        let left = cells_bounds(&sites, &[0], aspect).unwrap();
+        assert!((left.min - Vec2::new(-aspect, -1.0)).length() < 1e-5);
+        assert!((left.max - Vec2::new(0.0, 1.0)).length() < 1e-5);
+        let both = cells_bounds(&sites, &[0, 1], aspect).unwrap();
+        assert!((both.size() - Vec2::new(2.0 * aspect, 2.0)).length() < 1e-5);
+        // Three in a triangle: each wedge holds its site and isn't the whole screen.
+        let wedges = [
+            Vec2::new(0.0, -0.6),
+            Vec2::new(0.6, 0.4),
+            Vec2::new(-0.6, 0.4),
+        ];
+        for i in 0..3 {
+            let cell = cells_bounds(&wedges, &[i], aspect).unwrap();
+            assert!(cell.contains(wedges[i]));
+            assert!(cell.size().x < 2.0 * aspect - 1e-3 || cell.size().y < 2.0 - 1e-3);
         }
-        assert_eq!(area, size.x * size.y);
     }
 }

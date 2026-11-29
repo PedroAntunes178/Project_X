@@ -3,12 +3,13 @@
 //! The whole game runs, but nobody needs to hold a controller: the demo plugs in pretend
 //! controllers, joins them at character select, starts the run, and then keeps walking every
 //! player but Player 1 to the far side of the hub and back again. Watch the shared view zoom out,
-//! split (a turning diagonal with two players, quarters with three or four) and merge again.
+//! split (a turning line with two players, wedges or strips with three or four) and merge again.
 //! The keyboard and mouse still drive Player 1.
 //!
 //! ```text
-//! cargo run --example camera_demo              # two players
-//! PLAYERS=4 cargo run --example camera_demo    # three or four
+//! cargo run --example camera_demo                        # two players
+//! PLAYERS=4 cargo run --example camera_demo              # three or four
+//! TOGETHER=1 PLAYERS=3 cargo run --example camera_demo   # Players 2 and 3 walk together
 //! ```
 //!
 //! It uses its own save folder in the system's temp folder, so your profiles and saves are safe.
@@ -143,7 +144,10 @@ fn walk_apart_and_back(
         }
         let destination = if script.away {
             // The walkable point farthest from Player 1 in this player's direction.
-            let direction = directions[(slot.0 as usize - 1) % directions.len()];
+            // TOGETHER: Player 3 goes where Player 2 goes, so the screen splits in two, not three.
+            let together = std::env::var("TOGETHER").is_ok() && slot.0 == 2;
+            let pick = if together { 0 } else { slot.0 as usize - 1 };
+            let direction = directions[pick % directions.len()];
             grid.ids()
                 .filter(|id| grid.is_walkable(*id))
                 .map(|id| grid.world_pos(id))
