@@ -57,6 +57,7 @@ pub enum UiAction {
     NewRun,
     OpenLeaderboard,
     OpenSettings,
+    OpenCredits,
     Quit,
     /// Back to the main menu screen (from leaderboard, settings, name entry...).
     Back,

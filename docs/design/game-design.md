@@ -382,6 +382,14 @@ Skills are what you *do*; stats are what your *body* becomes from doing it.
 - **Local leaderboard:** deepest floor and time (excluding pauses), plus seed, character,
   weapon, cause of death. Sorted by depth, then time; victories rank highest.
 - **Death** saves the past-life record (see `past-life.md`).
+- **Credits:** a Credits button in the main menu opens a slowly scrolling list (mouse wheel,
+  arrow keys, Page Up / Down, sticks or D-pad scroll by hand; Esc, Back or B return). The text
+  lives in `src/ui/credits.rs`; `CREDITS.md` at the project root is generated from it, and a
+  test keeps the two equal and checks every KayKit pack in `assets/models/LICENSES.md` is
+  credited.
+- **Font:** all text uses the full Fira Mono Medium (`assets/fonts/`, OFL), which the `ui`
+  module puts in place of Bevy's built-in font at startup; Bevy's built-in subset lacks letters like ī and ņ, which
+  names (profiles, credits) need.
 
 ## Dev tools
 - **F9 bug report:** pauses, asks for a message, saves `bug_reports/<timestamp>/` with

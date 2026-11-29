@@ -52,10 +52,35 @@ pub const WINDOW_Z: GlobalZIndex = GlobalZIndex(2_000);
 pub const TOP_WINDOW_Z: GlobalZIndex = GlobalZIndex(2_500);
 pub const TOAST_Z: GlobalZIndex = GlobalZIndex(3_000);
 
-// ------------------------------------------------------------------------------ builders
+// ------------------------------------------------------------------------------ font
 
-// Bevy's built-in font only covers basic ASCII: write "x5" and "|", not "×5" and "·"
-// (missing characters are drawn as boxes). A real font in `assets/fonts/` would lift this.
+/// The game's UI font: the full Fira Mono Medium (SIL Open Font License, see
+/// `assets/fonts/FiraMono-LICENSE.txt`), built into the game.
+///
+/// Bevy's built-in font is a small subset of the same Fira Mono that only covers basic ASCII,
+/// so a profile named "Elīna" would show boxes for ī. The full font has every Latin letter
+/// (and symbols like "×" and "·") and looks the same as the built-in one.
+pub const UI_FONT_DATA: &[u8] = include_bytes!("../../assets/fonts/FiraMono-Medium.ttf");
+
+/// Makes [`UI_FONT_DATA`] the default font of every text in the game (the UI's and other
+/// modules': map labels, the bug report box...).
+///
+/// **How Bevy picks a font:** a `TextFont` that doesn't name one uses the *default* `Handle<Font>`,
+/// whose asset Bevy fills with its built-in font when the text plugin starts. Putting our font
+/// in that same asset slot (`AssetId::default()`) swaps it for every text at once. It runs at
+/// `Startup`, before Bevy first reads the fonts in `PostUpdate`, and the bytes are compiled in,
+/// so no text is ever drawn with the old font.
+pub fn use_full_font(fonts: Option<ResMut<Assets<Font>>>) {
+    // Missing in headless tests (no text plugin): nothing is drawn anyway.
+    let Some(mut fonts) = fonts else {
+        return;
+    };
+    if let Err(error) = fonts.insert(AssetId::default(), Font::from_bytes(UI_FONT_DATA.to_vec())) {
+        warn!("Could not install the UI font: {error}");
+    }
+}
+
+// ------------------------------------------------------------------------------ builders
 
 /// A text node.
 pub fn text(content: impl Into<String>, size: f32, color: Color) -> impl Bundle {
