@@ -1,5 +1,9 @@
 # Phase 2: polish, new floors, new looks, co-op
 
+**Status: complete (30 Nov 2026).** Tasks 21–38 are merged into `main` (last merge 3f80d4c).
+The bugs and loose ends the tasks reported are collected in Phase 3's task 39
+(`docs/tasks/phase-3/`).
+
 Phase 1 built every system in its own module. Phase 2 makes the game good to play: it fixes what
 the first playtest found (`bug_reports/`, 27 Nov 2026), reshapes the floors, replaces placeholder
 models with Kay Lousberg's KayKit art, and adds controller support and local co-op.

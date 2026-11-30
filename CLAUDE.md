@@ -6,7 +6,8 @@ Real-time combat, isometric camera, click-to-move.
 
 **Game design:** `docs/design/game-design.md` is the source of truth for what the game is.
 Task briefs live in `docs/tasks/`, one folder per phase: `phase-0/` (the foundation),
-`phase-1/` (tasks 1–20, one module each) and `phase-2/` (tasks 21+, see its `README.md`).
+`phase-1/` (tasks 1–20, one module each), `phase-2/` (tasks 21–38, complete) and `phase-3/`
+(tasks 39+, being planned; see its `README.md`).
 
 The owner is learning Rust and Bevy: write clear, idiomatic, well-commented code and explain
 non-obvious Bevy concepts in doc comments. Prefer simple solutions over clever ones.
@@ -93,8 +94,8 @@ Rules everyone follows:
   hits use distance checks.
 
 ## Rules for task agents
-Phase 2 tasks: edit the files your brief lists under **Touches** and follow the rules in
-`docs/tasks/phase-2/README.md`. The rules below are Phase 1's (one module per task); the
+Phase 2 and 3 tasks: edit the files your brief lists under **Touches** and follow the rules in
+`docs/tasks/phase-2/README.md` (Phase 3 uses them until its own README says otherwise). The rules below are Phase 1's (one module per task); the
 ownership table tells you who owns what.
 - Only edit files inside your own module folder, your content file(s) in `src/content/` (table
   below), and your demo at `examples/<module>_demo.rs`.
