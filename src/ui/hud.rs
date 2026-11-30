@@ -501,14 +501,15 @@ fn spawn_player_hud(commands: &mut Commands, player: Entity, settings: &Settings
     panel
 }
 
-/// Where each player's panel goes: single-player, bottom centre (in the row); co-op, the
-/// corners: Player 1 bottom left, 2 bottom right, 3 top left (under the floor name), 4 top
-/// right (under the mini-map). Task 34 (split-screen) may move them again.
+/// Where each player's panel goes: single-player, bottom centre; co-op, all along the bottom, the
+/// screen's width shared out in equal columns by player order (Player 1 leftmost), each panel
+/// centred in its column. [`fit_player_huds`] shrinks panels that don't fit their column.
+#[allow(clippy::type_complexity)]
 pub fn place_player_huds(
     mode: Res<GameMode>,
-    slots: Query<&PlayerSlot>,
-    mut huds: Query<(&PlayerHud, &mut Node), Without<HudSlotsRow>>,
-    mut slot_rows: Query<&mut Node, With<HudSlotsRow>>,
+    mut huds: Query<&mut Node, (With<PlayerHud>, Without<HudSlotsRow>, Without<HudPlayerRow>)>,
+    mut slot_rows: Query<&mut Node, (With<HudSlotsRow>, Without<HudPlayerRow>)>,
+    mut player_rows: Query<&mut Node, With<HudPlayerRow>>,
     added: Query<(), Added<PlayerHud>>,
 ) {
     if !mode.is_changed() && added.is_empty() {
@@ -518,30 +519,55 @@ pub fn place_player_huds(
     for mut node in &mut slot_rows {
         *node = slots_row_node(coop);
     }
-    for (hud, mut node) in &mut huds {
-        let slot = slots.get(hud.player).map_or(0, |s| s.0);
-        let (top, bottom, left, right) = match (coop, slot) {
-            (false, _) => (Val::Auto, Val::Auto, Val::Auto, Val::Auto),
-            (true, 0) => (Val::Auto, px(10), px(12), Val::Auto),
-            (true, 1) => (Val::Auto, px(10), Val::Auto, px(12)),
-            (true, 2) => (px(80), Val::Auto, px(12), Val::Auto),
-            (true, _) => (px(250), Val::Auto, Val::Auto, px(12)),
-        };
-        node.position_type = if coop {
-            PositionType::Absolute
+    for mut node in &mut player_rows {
+        node.column_gap = if coop { px(0) } else { px(40) };
+        node.align_items = AlignItems::FlexEnd;
+    }
+    for mut node in &mut huds {
+        // Co-op: equal columns (grow from a zero basis), panel content centred in each.
+        (node.flex_grow, node.flex_basis, node.min_width) = if coop {
+            (1.0, px(0), px(0))
         } else {
-            PositionType::Relative
+            (0.0, Val::Auto, Val::Auto)
         };
-        node.top = top;
-        node.bottom = bottom;
-        node.left = left;
-        node.right = right;
-        // Top-corner panels read top-down: hint and name above, as at the bottom.
-        node.align_items = match (coop, slot) {
-            (true, 0 | 2) => AlignItems::FlexStart,
-            (true, _) => AlignItems::FlexEnd,
-            _ => AlignItems::Center,
+        node.align_items = AlignItems::Center;
+    }
+}
+
+/// Co-op: shrinks a player's panel when its column is narrower than the panel, so neighbouring
+/// panels never overlap. Uses `UiTransform` (it scales a node and its children around the node's
+/// centre without changing the layout), moved down so the panel still sits on the bottom edge.
+pub fn fit_player_huds(
+    mode: Res<GameMode>,
+    mut huds: Query<(&ComputedNode, &Children, &mut UiTransform), With<PlayerHud>>,
+    parts: Query<&ComputedNode, Without<PlayerHud>>,
+) {
+    let coop = *mode == GameMode::Coop;
+    for (column, children, mut transform) in &mut huds {
+        // `ComputedNode` sizes are physical pixels; the panel's widest part is its content width.
+        let content = children
+            .iter()
+            .filter_map(|child| parts.get(child).ok())
+            .map(|part| part.size().x)
+            .fold(0.0, f32::max);
+        let size = column.size();
+        let scale = if coop && content > 0.0 {
+            ((size.x - 16.0 * column.inverse_scale_factor().recip()) / content).clamp(0.4, 1.0)
+        } else {
+            1.0
         };
+        let wanted = UiTransform {
+            scale: Vec2::splat(scale),
+            // Scaling around the centre lifts the bottom edge by half the lost height.
+            translation: Val2::px(
+                0.0,
+                size.y * column.inverse_scale_factor() * (1.0 - scale) * 0.5,
+            ),
+            ..default()
+        };
+        if *transform != wanted {
+            *transform = wanted;
+        }
     }
 }
 

@@ -257,9 +257,10 @@ potion appearances.
 - **Pause:** any time. In co-op, any player pausing pauses everyone, and everyone sees the pause
   screen. Game time stops (leaderboard time too). Background blurred (custom post-process
   shader; dark overlay fallback).
-- **Windows freeze the game in single-player** (inventory, crafting, inscribing, shop, dialogue,
-  full map): time and the leaderboard timer stop while one is open. In co-op, windows never
-  freeze; only the pause menu does. Station windows (cauldron, campfire, rune desk/stone) can't
+- **Windows freeze the game** (inventory, crafting, inscribing, shop, dialogue, full map): time
+  and the leaderboard timer stop while one is open. In co-op too: a window stops the game for
+  everyone, like the pause menu (changed 29 Nov 2026; task 33 had windows freeze single-player
+  only). Station windows (cauldron, campfire, rune desk/stone) can't
   be opened with a hostile nearby; the inventory works anywhere.
 
 ## Local co-op (2–4 players, one machine)
@@ -268,15 +269,31 @@ potion appearances.
   and readies with A or Enter; B or Esc un-readies, then leaves. The run starts when everyone is
   ready. Player 1 is whoever was there first. Alone, the screen works as in single-player.
 - **One device per player:** the keyboard and mouse are one player, each controller another.
-  Every player has a slot (Player 1–4) with a colour, and their own HUD in a screen corner with
+  Every player has a slot (Player 1–4) with a colour, and their own HUD panel along the bottom with
   their name, key or button labels and selection hint. Rumble goes only to the player who was
   hit. An unplugged controller pauses the run; the next free device that presses a button takes
   that player over (also how a continued co-op run hands out devices).
-- **One shared camera** follows the middle of the players still standing (split-screen is a
-  later task). Floors are not bigger or harder for more players yet.
-- **Windows** belong to the player who opened them and sit on their half of the screen; the
-  others keep playing, and only the owner's device drives the window. Still one window on screen
-  at a time.
+- **Camera: shared while close, split when apart.** One view follows the middle of the
+  players still standing and zooms out a little (up to 20% further than the scroll-wheel zoom)
+  to keep everyone on screen. Past that, the screen splits, but only between the players (or
+  groups of players) that no longer fit together: every player is shown at a scaled-down copy
+  of where they stand around the centre, and each part of the screen shows the camera of the
+  nearest player (a "Voronoi" split). Two players: a line through the centre, perpendicular to
+  the line between them, turning as they move. Three in a triangle: three wedges meeting in the
+  middle; in a row: strips. Players standing together share one picture with no line between
+  them (three players, two of them together: two parts). Splitting starts with every part
+  showing the same picture, so nothing jumps; the dark lines fade in as the players part, and
+  merging works the same way backwards. Downed players don't count. The mouse clicks through
+  whichever part of the screen it is over. Teleports and new floors snap the cameras.
+- **HUD:** one shared mini-map (top right) that zooms out to show every player. All the
+  players' panels sit along the bottom: the width is shared out in equal columns in player order
+  (Player 1 leftmost), each panel centred in its column and shrunk if it doesn't fit, so panels
+  never overlap. Each panel has the player's name, health, gold, spells over quick slots.
+- Floors are not bigger or harder for more players yet.
+- **Windows** stop the game for everyone and open in the middle of the screen, as in
+  single-player, with a banner at the top naming whose they are ("P2 · Orc Raider · Shop").
+  They belong to the player who opened them: only the owner's device drives the window (the
+  others' B and Start do nothing meanwhile). One window on screen at a time.
 - **Falling:** a player at 0 health is *down* until the next floor: they lie where they fell,
   can't act, and get back up at the stairs with half their health when the others go down. The
   run ends only when every player is down at once.
@@ -284,7 +301,7 @@ potion appearances.
   are per player. Items change hands by selling and buying at a merchant (no direct trade yet).
   Saves keep every player's character and things; the leaderboard lists the whole party.
 - **Leaving:** in the hub, the pause menu lets any player but Player 1 leave. With one player
-  left the game is single-player again (windows freeze it, every device drives that player).
+  left the game is single-player again (every device drives that player).
 
 ## Skills (adventurer, not professions)
 Learn by doing. Foraging, Potion Making, Cooking, Rune Reading, Rune Inscribing, and

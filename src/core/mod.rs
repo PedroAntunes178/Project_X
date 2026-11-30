@@ -258,11 +258,11 @@ fn build_run_unchecked(world: &World, seed: u64) -> RunState {
     )
 }
 
-/// Decides between `Running`, `Paused` (pause menu) and `Frozen` (single-player window open).
+/// Decides between `Running`, `Paused` (pause menu) and `Frozen` (a window is open; in co-op
+/// too, so a window stops the game for everyone).
 fn update_pause_state(
     mut requests: MessageReader<PauseRequested>,
     mut menu: ResMut<PauseMenuOpen>,
-    mode: Res<GameMode>,
     windows: Query<(), With<ModalWindow>>,
     state: Option<Res<State<PauseState>>>,
     mut next: ResMut<NextState<PauseState>>,
@@ -272,7 +272,7 @@ fn update_pause_state(
     }
     let desired = if menu.0 {
         PauseState::Paused
-    } else if *mode == GameMode::SinglePlayer && !windows.is_empty() {
+    } else if !windows.is_empty() {
         PauseState::Frozen
     } else {
         PauseState::Running
@@ -332,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_freeze_single_player_only() {
+    fn windows_freeze_the_game_in_single_player_and_co_op() {
         let mut solo = app_in_run(GameMode::SinglePlayer);
         let window = solo.world_mut().spawn(ModalWindow).id();
         settle(&mut solo);
@@ -347,7 +347,7 @@ mod tests {
         let mut coop = app_in_run(GameMode::Coop);
         coop.world_mut().spawn(ModalWindow);
         settle(&mut coop);
-        assert_eq!(pause_state(&coop), PauseState::Running);
+        assert_eq!(pause_state(&coop), PauseState::Frozen);
     }
 
     #[test]

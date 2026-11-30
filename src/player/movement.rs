@@ -21,7 +21,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::chests::api::Chest;
-use crate::core::components::{FloorPos, MoveSpeed, Station, Velocity};
+use crate::core::components::{Dead, FloorPos, MoveSpeed, Station, Velocity};
 use crate::core::grid::{FloorGrid, POINT_SPACING, PointId, Terrain};
 use crate::core::messages::{MoveToIntent, Teleported};
 use crate::core::registry::Registry;
@@ -368,6 +368,7 @@ type WalkerQuery<'a> = (
     Option<&'a Stats>,
     Option<&'a StatusEffects>,
     Has<Encumbered>,
+    Has<Dead>,
 );
 
 /// Moves every walker along its path (at most `speed × dt` per tick). Not while dodging: the
@@ -390,9 +391,25 @@ pub(super) fn follow_paths(
 
     for (
         entity,
-        (mut transform, speed, mut path, mut velocity, floor_pos, stats, statuses, encumbered),
+        (
+            mut transform,
+            speed,
+            mut path,
+            mut velocity,
+            floor_pos,
+            stats,
+            statuses,
+            encumbered,
+            dead,
+        ),
     ) in &mut walkers
     {
+        // A downed player lies where they fell (co-op): no walking, whatever asked for it.
+        if dead {
+            path.clear();
+            velocity.set_if_neq(Velocity::default());
+            continue;
+        }
         let status_multiplier = match statuses {
             Some(statuses) => status_movement(statuses, &status_defs),
             None => Some(1.0),

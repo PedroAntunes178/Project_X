@@ -31,6 +31,7 @@ use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::camera::api::CursorCamera;
 use crate::content::characters::CLICK_MARKER;
 use crate::core::components::{Dead, Faction, Interactable, ModalWindow, Model, Player};
 use crate::core::equipment::{QUICK_SLOT_COUNT, QuickSlots};
@@ -133,7 +134,14 @@ pub fn first_target(
 #[derive(SystemParam)]
 pub struct CursorPick<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
-    cameras: Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<Camera3d>>,
+    /// The game cameras; the one with `CursorCamera` shows the picture under the mouse (with a
+    /// split screen, each player's half has its own camera).
+    cameras: Query<
+        'w,
+        's,
+        (&'static Camera, &'static GlobalTransform, Has<CursorCamera>),
+        With<Camera3d>,
+    >,
     /// Bevy's mesh ray casting (from `bevy_picking`): tests a ray against real mesh triangles,
     /// so terrain with height, slopes and cliffs are hit where they are actually drawn.
     ray_cast: MeshRayCast<'w, 's>,
@@ -155,8 +163,11 @@ impl CursorPick<'_, '_> {
     /// The ray from the camera through the mouse cursor, if the cursor is in the window.
     pub fn cursor_ray(&self) -> Option<Ray3d> {
         let cursor = self.windows.single().ok()?.cursor_position()?;
-        let (camera, camera_transform) =
-            self.cameras.iter().find(|(camera, _)| camera.is_active)?;
+        let (camera, camera_transform, _) = self
+            .cameras
+            .iter()
+            .find(|(_, _, under_cursor)| *under_cursor)
+            .or_else(|| self.cameras.iter().find(|(camera, ..)| camera.is_active))?;
         camera.viewport_to_world(camera_transform, cursor).ok()
     }
 
@@ -257,7 +268,8 @@ pub(super) fn mouse_input(
             Option<&ThrowMode>,
             Option<&ControlledBy>,
         ),
-        With<Player>,
+        // A downed player can't act: their clicks do nothing (co-op; the others play on).
+        (With<Player>, Without<Dead>),
     >,
     old_markers: Query<Entity, With<ClickMarker>>,
     mut writers: (

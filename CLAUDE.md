@@ -76,7 +76,8 @@ Rules everyone follows:
 - Gameplay systems run only when `in_state(PauseState::Running)`; spawn run entities with
   `DespawnOnExit(AppState::InRun)`. Never set `PauseState` yourself: request the pause menu with
   `PauseRequested`, and put `ModalWindow` on the root entity of every window you open (the game
-  then freezes in single-player and keeps running in co-op).
+  then freezes, for everyone in co-op too, so a window is never just one player's pause).
+  In co-op, give it `WindowOwner` if you know who opened it (the UI guesses otherwise).
 - Keyboard hotkeys must ignore key presses while a text field has focus, e.g. the F9 bug report
   box or a profile name field. Use `core::input::text_field_has_focus`: Bevy gives the window
   itself focus at startup, so checking `InputFocus` directly blocks every hotkey.

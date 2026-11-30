@@ -13,8 +13,9 @@
 //! ```
 //!
 //! UI transforms apply to children too, so rotating the pivot turns the image *and* its icons
-//! around the frame's centre. On the mini-map the players' position is at the centre; on the
-//! full map the whole floor is centred and scaled to fit.
+//! around the frame's centre. On the mini-map the players' position is at the centre, zoomed out
+//! when needed so every co-op player is on it; on the full map the whole floor is centred and
+//! scaled to fit.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::input_focus::InputFocus;
@@ -420,7 +421,8 @@ pub(super) fn update_views(
         pivot_transform.rotation = rotation;
 
         let (zoom, focus) = match image.view {
-            MapView::Mini => (MINI_MAP_ZOOM, centre),
+            // Zoomed out as far as needed to show every player (co-op), never in closer than usual.
+            MapView::Mini => (mini_map_zoom(&player_pixels, centre), centre),
             MapView::Full => {
                 // Fit the whole image in the frame, whatever the rotation: its diagonal must fit.
                 // `ComputedNode::size` is in physical pixels; Node sizes are logical.
@@ -490,6 +492,23 @@ pub(super) fn update_views(
             };
             place_icon(&mut icon_node, pixel * zoom, side);
         }
+    }
+}
+
+/// The mini-map's zoom: [`MINI_MAP_ZOOM`], or less, so every player (map-image pixels in
+/// `players`, around `centre`) stays inside the frame.
+fn mini_map_zoom(players: &[(Entity, Vec2)], centre: Vec2) -> f32 {
+    // Room from the frame's centre to its edge for an icon (logical pixels), minus a margin.
+    const ROOM: f32 = MINI_MAP_SIZE * 0.5 - 16.0;
+    let farthest = players
+        .iter()
+        .map(|(_, pixel)| pixel.distance(centre))
+        .fold(0.0, f32::max);
+    if farthest * MINI_MAP_ZOOM <= ROOM {
+        MINI_MAP_ZOOM
+    } else {
+        // The map turns with the camera, so the distance (not x or y alone) has to fit.
+        (ROOM / farthest).clamp(0.05, MINI_MAP_ZOOM)
     }
 }
 
@@ -585,5 +604,21 @@ mod tests {
             Transform::from_xyz(0.0, 10.0, 0.0).looking_to(Vec3::NEG_Y, Vec3::Z),
         );
         assert!(camera_rotation(Some(&camera)).as_radians().is_finite());
+    }
+
+    #[test]
+    fn the_mini_map_zooms_out_to_show_every_player() {
+        let mut world = World::new();
+        let (a, b) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let close = [(a, Vec2::new(100.0, 100.0)), (b, Vec2::new(110.0, 100.0))];
+        assert_eq!(
+            mini_map_zoom(&close, Vec2::new(105.0, 100.0)),
+            MINI_MAP_ZOOM
+        );
+        let far = [(a, Vec2::new(0.0, 100.0)), (b, Vec2::new(400.0, 100.0))];
+        let zoom = mini_map_zoom(&far, Vec2::new(200.0, 100.0));
+        assert!(zoom < MINI_MAP_ZOOM);
+        assert!(200.0 * zoom <= MINI_MAP_SIZE * 0.5);
+        assert_eq!(mini_map_zoom(&[], Vec2::ZERO), MINI_MAP_ZOOM);
     }
 }

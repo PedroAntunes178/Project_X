@@ -50,8 +50,9 @@ fn tap(keys: &mut ButtonInput<KeyCode>, key: KeyCode) {
 ///   inventory once held for [`LONG_PRESS_SECS`] (only in a run, and not while typing).
 ///
 /// Co-op: each controller belongs to one player. Its B and Start act on a window only when
-/// its own player has one open (`WindowOwner`); otherwise that player is playing, and Start
-/// pauses. A controller nobody plays on does nothing during a run.
+/// its own player has one open (`WindowOwner`); while someone else's window is open (the game is
+/// frozen for everyone) they do nothing; otherwise that player is playing, and Start pauses.
+/// A controller nobody plays on does nothing during a run.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn gamepad_menu_keys(
     keys: Option<ResMut<ButtonInput<KeyCode>>>,
@@ -79,7 +80,10 @@ pub fn gamepad_menu_keys(
     // own B there; only a lone player's B means "back".
     let selecting = app_state.is_some_and(|s| *s.get() == AppState::CharacterSelect);
     let lobby_coop = lobby.as_ref().is_some_and(|lobby| lobby.is_coop());
-    let running = in_run && pause_state.is_none_or(|s| *s.get() == PauseState::Running);
+    let running = in_run
+        && pause_state
+            .as_ref()
+            .is_none_or(|s| *s.get() == PauseState::Running);
     // The player a controller drives (`None` outside a run, or a controller nobody plays on).
     let player_of = |pad: Entity| {
         players
@@ -97,6 +101,18 @@ pub fn gamepad_menu_keys(
         }
         let playing =
             running && player.is_none_or(|player| !has_window_open(player, open_windows.iter()));
+        // A window stops the game for everyone, but only its owner closes it: another player's
+        // B and Start do nothing meanwhile (the pause menu, once open, takes everyone's).
+        let menu_open = pause_state
+            .as_ref()
+            .is_some_and(|s| *s.get() == PauseState::Paused);
+        let someone_elses_window = in_run
+            && !menu_open
+            && !open_windows.is_empty()
+            && player.is_some_and(|player| !has_window_open(player, open_windows.iter()));
+        if someone_elses_window {
+            continue;
+        }
         // During play Start pauses straight away (Esc would first clear the selection).
         if gamepad.just_pressed(PAD_PAUSE) && playing {
             pause.write(PauseRequested { paused: true });

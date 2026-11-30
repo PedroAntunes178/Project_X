@@ -1,7 +1,8 @@
 //! End to end, local co-op (task 33): the two-player version of `first_floor.rs`. Two players
 //! (one on the keyboard, one on a controller) start in the hub with their own characters, both
 //! take a kit from the greeter, and the stairs take *both* down to floor 1 and then floor 2.
-//! On floor 1 Player 2 falls: the run goes on, and Player 2 gets back up on floor 2.
+//! On floor 1 Player 2 falls: the run goes on, and Player 2 gets back up on floor 2. On floor 2
+//! Player 1 falls, stays put when asked to walk, and Player 2 takes the stairs alone.
 //!
 //! Like `first_floor.rs`, this runs the real gameplay plugins together (everything except
 //! rendering, sound and UI).
@@ -48,29 +49,35 @@ fn game() -> App {
     unsafe { std::env::set_var("SEED", "1234") };
     let mut app = App::new();
     // `InputPlugin`: the player module reads the mouse and keyboard (nobody presses anything).
-    app.add_plugins((MinimalPlugins, StatesPlugin, bevy::input::InputPlugin))
-        .add_plugins((
-            CorePlugin,
-            BaseContentPlugin,
-            PlayerPlugin,
-            WorldGenPlugin,
-            ForagingPlugin,
-            InventoryPlugin,
-            ProgressionPlugin,
-            CombatPlugin,
-            EnemiesPlugin,
-            CraftingPlugin,
-            EffectsPlugin,
-            RunesPlugin,
-            ChestsPlugin,
-            NpcsPlugin,
-            MerchantsPlugin,
-        ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-            1.0 / project_x::core::GAMEPLAY_HZ,
-        )))
-        // Click picking ray-casts against meshes; there are none without rendering.
-        .init_resource::<Assets<Mesh>>();
+    // `TransformPlugin`: the controller's interact button looks for things by world position.
+    app.add_plugins((
+        MinimalPlugins,
+        StatesPlugin,
+        bevy::input::InputPlugin,
+        bevy::transform::TransformPlugin,
+    ))
+    .add_plugins((
+        CorePlugin,
+        BaseContentPlugin,
+        PlayerPlugin,
+        WorldGenPlugin,
+        ForagingPlugin,
+        InventoryPlugin,
+        ProgressionPlugin,
+        CombatPlugin,
+        EnemiesPlugin,
+        CraftingPlugin,
+        EffectsPlugin,
+        RunesPlugin,
+        ChestsPlugin,
+        NpcsPlugin,
+        MerchantsPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+        1.0 / project_x::core::GAMEPLAY_HZ,
+    )))
+    // Click picking ray-casts against meshes; there are none without rendering.
+    .init_resource::<Assets<Mesh>>();
     app.update(); // Startup: core rolls the run from `SEED`
     // What character select does when a controller joins: two seats, two devices.
     let pad = app.world_mut().spawn_empty().id(); // stands in for a connected controller
@@ -285,4 +292,52 @@ fn two_players_go_down_together() {
     );
     let health = app.world().get::<Health>(second).unwrap();
     assert_eq!(health.current, revived_health(health.max));
+
+    // Now the other way round: Player 1 falls on floor 2, and Player 2 takes the stairs alone.
+    app.world_mut().get_mut::<Health>(first).unwrap().current = 0.0;
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(app.world().get::<Dead>(first).is_some(), "Player 1 is down");
+    let body = position(&app, first);
+    // A click (or anything else) asking the downed player to walk does nothing.
+    app.world_mut()
+        .write_message(project_x::core::messages::MoveToIntent {
+            entity: first,
+            destination: body + Vec3::new(4.0, 0.0, 0.0),
+        });
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(
+        position(&app, first),
+        body,
+        "a downed player stays where they fell"
+    );
+    let stairs = {
+        let mut query = app.world_mut().query_filtered::<Entity, With<Stairs>>();
+        query
+            .iter(app.world())
+            .next()
+            .expect("floor 2 has stairs down")
+    };
+    // Player 2 plays on a controller: stand by the stairs and press the interact button.
+    let at = position(&app, stairs) + Vec3::new(0.5, 0.0, 0.0);
+    app.world_mut()
+        .get_mut::<Transform>(second)
+        .unwrap()
+        .translation = at;
+    app.update();
+    app.world_mut()
+        .write_message(project_x::player::api::QuickInteractIntent {
+            player: second,
+            attack_nearest: true,
+        });
+    wait_for_depth(&mut app, 3);
+    assert_eq!(
+        app.world().resource::<RunState>().depth,
+        3,
+        "Player 2 can take the stairs while Player 1 is down"
+    );
+    assert!(app.world().get::<Dead>(first).is_none(), "Player 1 is back");
 }

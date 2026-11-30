@@ -122,11 +122,10 @@ pub fn toggle_inventory(
         if menu.0 || !others.is_empty() || !open.is_empty() {
             continue;
         }
-        let Ok((_, _, slot)) = players.get(player) else {
+        if !players.contains(player) {
             continue;
-        };
-        let side = if coop { slot.copied() } else { None };
-        spawn_inventory_window(&mut commands, player, side);
+        }
+        spawn_inventory_window(&mut commands, player);
         break; // one window per frame
     }
 }
@@ -147,21 +146,12 @@ pub fn close_inventory_of_downed_players(
 
 /// An empty window; [`refresh_inventory_windows`] fills it on the next frame.
 ///
-/// `side`: in co-op, the owner's slot. The window then sits on that player's half of the
-/// screen (Player 1 and 3 left, 2 and 4 right) without dimming the rest, and clicks outside
-/// it go through to the game (`Pickable::IGNORE` on the full-screen root), so the others keep
-/// playing.
-pub fn spawn_inventory_window(
-    commands: &mut Commands,
-    player: Entity,
-    side: Option<PlayerSlot>,
-) -> Entity {
-    // Like `theme::screen_overlay(theme::DIM)`, or on one side for co-op.
-    let (justify_content, background, max_width) = match side {
-        None => (JustifyContent::Center, theme::DIM, percent(96)),
-        Some(slot) if slot.0 % 2 == 0 => (JustifyContent::FlexStart, Color::NONE, percent(58)),
-        Some(_) => (JustifyContent::FlexEnd, Color::NONE, percent(58)),
-    };
+/// Centred on the dimmed screen, in co-op too: the window stops the game for everyone, and
+/// `window_owner.rs` shows whose it is.
+pub fn spawn_inventory_window(commands: &mut Commands, player: Entity) -> Entity {
+    // Like `theme::screen_overlay(theme::DIM)`.
+    let (justify_content, background, max_width) =
+        (JustifyContent::Center, theme::DIM, percent(96));
     let overlay = (
         Node {
             position_type: PositionType::Absolute,
@@ -174,7 +164,7 @@ pub fn spawn_inventory_window(
         },
         BackgroundColor(background),
     );
-    let window = commands
+    commands
         .spawn((
             Name::new("Inventory window"),
             InventoryWindow {
@@ -209,11 +199,7 @@ pub fn spawn_inventory_window(
                 BorderColor::all(theme::BORDER),
             )],
         ))
-        .id();
-    if side.is_some() {
-        commands.entity(window).insert(Pickable::IGNORE);
-    }
-    window
+        .id()
 }
 
 /// The player components the window shows. `Ref` gives change detection (`is_changed`).
