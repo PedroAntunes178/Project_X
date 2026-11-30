@@ -268,7 +268,8 @@ pub(super) fn mouse_input(
             Option<&ThrowMode>,
             Option<&ControlledBy>,
         ),
-        With<Player>,
+        // A downed player can't act: their clicks do nothing (co-op; the others play on).
+        (With<Player>, Without<Dead>),
     >,
     old_markers: Query<Entity, With<ClickMarker>>,
     mut writers: (
