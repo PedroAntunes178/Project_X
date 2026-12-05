@@ -1,4 +1,4 @@
-//! The inventory module's public face: equip and quick-slot intents, the `Encumbered`
+//! The inventory module's public face: equip, drop and quick-slot intents, the `Encumbered`
 //! marker, the `PickupRefused` fact, its system set and the gear rule `is_active`.
 //!
 //! Other modules may use only what this file exposes (see `CLAUDE.md`, "Module APIs").
@@ -45,6 +45,16 @@ pub struct AssignQuickSlotIntent {
     pub item: Option<ItemId>,
 }
 
+/// Drop everything in bag slot `inventory_slot` (index into `Inventory::slots`) on the ground
+/// next to the character. It lies there as a dropped item that anyone can pick up again, until
+/// the floor changes. Sent by the inventory window (its Drop button, or a controller's
+/// `ui` drop button).
+#[derive(Message, Debug, Clone, Copy)]
+pub struct DropIntent {
+    pub entity: Entity,
+    pub inventory_slot: usize,
+}
+
 /// Why items didn't go into a character's bag.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PickupRefusal {
@@ -72,5 +82,6 @@ pub fn register(app: &mut App) {
     app.add_message::<EquipIntent>();
     app.add_message::<UnequipIntent>();
     app.add_message::<AssignQuickSlotIntent>();
+    app.add_message::<DropIntent>();
     app.add_message::<PickupRefused>();
 }

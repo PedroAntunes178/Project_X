@@ -28,6 +28,7 @@ use super::trade::ShopStocks;
 use crate::core::components::ModalWindow;
 use crate::core::ids::ItemId;
 use crate::core::items::{Gold, Inventory, InventorySlot, ItemDef, ItemKind};
+use crate::core::party::WindowOwner;
 use crate::core::registry::Registry;
 use crate::core::states::{AppState, RunState};
 use crate::ui::api::theme::{
@@ -104,6 +105,8 @@ pub fn spawn_shop_window(commands: &mut Commands, customer: Entity) -> Entity {
         .spawn((
             Name::new("Shop window"),
             ModalWindow,
+            // Co-op: only the customer's device drives and closes it.
+            WindowOwner(customer),
             WINDOW_Z,
             DespawnOnExit(AppState::InRun),
             theme::screen_overlay(DIM),

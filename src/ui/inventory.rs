@@ -2,7 +2,7 @@
 //! carried weight, the five stats with grades, skills and known abilities.
 //!
 //! The window only *shows* the player's components and *sends intents* (`EquipIntent`,
-//! `UnequipIntent`, `AssignQuickSlotIntent`, `CoatWeaponIntent`, `ReadRuneIntent`); the
+//! `UnequipIntent`, `DropIntent`, `AssignQuickSlotIntent`, `CoatWeaponIntent`, `ReadRuneIntent`); the
 //! `inventory`, `effects` and `runes` modules decide what happens. When their components change, the window rebuilds its content
 //! (like the menus, see `menu.rs`), at most a few times per second.
 
@@ -19,15 +19,17 @@ use crate::core::input::text_field_has_focus;
 use crate::core::items::{
     ArmorClass, Equipment, Inventory, InventorySlot, ItemDef, ItemInstance, ItemKind,
 };
-use crate::core::party::{ControlledBy, PlayerSlot, WindowOwner};
-use crate::core::states::GameMode;
+use crate::core::party::{ControlledBy, PlayerDevice, PlayerSlot, WindowOwner};
 use crate::core::registry::Registry;
 use crate::core::settings::Settings;
 use crate::core::skills::{SkillDef, Skills, xp_to_next_level};
+use crate::core::states::GameMode;
 use crate::core::states::{AppState, PauseMenuOpen, RunState};
 use crate::core::stats::{Requirement, Stat, Stats, grade, requirements_met_for};
 use crate::effects::api::CoatWeaponIntent;
-use crate::inventory::api::{AssignQuickSlotIntent, EquipIntent, UnequipIntent, is_active};
+use crate::inventory::api::{
+    AssignQuickSlotIntent, DropIntent, EquipIntent, UnequipIntent, is_active,
+};
 use crate::runes::api::ReadRuneIntent;
 
 use super::names::{
@@ -38,8 +40,8 @@ use super::pause::UiWindow;
 use super::settings::KeyAction;
 use super::theme;
 use super::widgets::{
-    ButtonActivated, ButtonLook, ButtonOptions, LAYER_WINDOW, NavRoot, Scrollable, UiAction,
-    button_with,
+    ButtonActivated, ButtonLook, ButtonOptions, Highlighted, LAYER_WINDOW, NavRoot, Scrollable,
+    UiAction, button_with,
 };
 
 /// Root of an inventory window, showing `player`.
@@ -50,6 +52,17 @@ pub struct InventoryWindow {
     built_at: Option<f64>,
     /// Something changed since the last rebuild.
     dirty: bool,
+}
+
+/// The controller button that drops the bag item whose card holds the highlighted button (Y).
+/// A fixed window button like A and B (`core::settings`): the game is frozen while the
+/// inventory is open, so it doesn't clash with the spell on Y.
+pub const PAD_DROP: GamepadButton = GamepadButton::North;
+
+/// One item's card in the bag list; `index` is its bag slot.
+#[derive(Component, Debug)]
+pub struct BagCard {
+    pub index: usize,
 }
 
 /// The panel whose children are rebuilt.
@@ -348,7 +361,7 @@ fn spawn_sheet(panel: &mut ChildSpawnerCommands, sheet: &Sheet, bag_scroll: Scro
             ..default()
         });
         header.spawn(theme::small(format!(
-            "{} or Esc to close",
+            "{} or Esc to close · controller: Y drops an item",
             key_name(sheet.keys.inventory)
         )));
         header.spawn(button_with(
@@ -670,6 +683,7 @@ fn spawn_bag(parent: &mut ChildSpawnerCommands, sheet: &Sheet) {
         };
         parent
             .spawn((
+                BagCard { index },
                 Node {
                     flex_direction: FlexDirection::Column,
                     row_gap: px(2),
@@ -782,6 +796,15 @@ fn spawn_item_actions(row: &mut ChildSpawnerCommands, index: usize, def: &ItemDe
             ));
         }
     }
+    // Any item can be dropped: it lands next to the player, for anyone to pick up.
+    row.spawn(button_with(
+        "Drop",
+        UiAction::Drop {
+            player: sheet.player,
+            inventory_slot: index,
+        },
+        small,
+    ));
 }
 
 /// Lines describing an item (stats, what a rune fits, bottle shape...).
@@ -904,6 +927,7 @@ pub fn handle_inventory_actions(
     mut assign: MessageWriter<AssignQuickSlotIntent>,
     mut coat: MessageWriter<CoatWeaponIntent>,
     mut read: MessageWriter<ReadRuneIntent>,
+    mut drop: MessageWriter<DropIntent>,
 ) {
     for ButtonActivated { action, .. } in activated.read() {
         match *action {
@@ -942,7 +966,53 @@ pub fn handle_inventory_actions(
                     rune: item,
                 });
             }
+            UiAction::Drop {
+                player,
+                inventory_slot,
+            } => {
+                drop.write(DropIntent {
+                    entity: player,
+                    inventory_slot,
+                });
+            }
             _ => {}
+        }
+    }
+}
+
+/// A controller's [`PAD_DROP`] (Y) drops the bag item whose card holds the highlighted button,
+/// in one press (the Drop buttons work too). Only the window owner's controller counts.
+pub fn drop_with_controller(
+    windows: Query<(Entity, &InventoryWindow)>,
+    devices: Query<&ControlledBy>,
+    gamepads: Query<(Entity, &Gamepad)>,
+    highlighted: Query<Entity, With<Highlighted>>,
+    cards: Query<&BagCard>,
+    parents: Query<&ChildOf>,
+    mut drops: MessageWriter<DropIntent>,
+) {
+    for (window, inventory) in &windows {
+        let device = devices
+            .get(inventory.player)
+            .map_or(PlayerDevice::Any, |d| d.0);
+        let pressed = gamepads
+            .iter()
+            .any(|(pad, gamepad)| device.uses_pad(pad) && gamepad.just_pressed(PAD_DROP));
+        if !pressed {
+            continue;
+        }
+        for button in &highlighted {
+            // The highlighted button must be in this window, on a bag card.
+            let ancestors: Vec<Entity> = parents.iter_ancestors(button).collect();
+            if !ancestors.contains(&window) {
+                continue;
+            }
+            if let Some(card) = ancestors.iter().find_map(|&a| cards.get(a).ok()) {
+                drops.write(DropIntent {
+                    entity: inventory.player,
+                    inventory_slot: card.index,
+                });
+            }
         }
     }
 }

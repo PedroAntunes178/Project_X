@@ -519,6 +519,14 @@ fn interacting_opens_a_modal_window_unless_enemies_are_near() {
     interact(&mut app);
     interact(&mut app);
     assert_eq!(windows(&mut app), 1);
+    // The crafter's window: in co-op only their device drives it.
+    let owners: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<&crate::core::party::WindowOwner, With<CraftingWindow>>()
+        .iter(app.world())
+        .map(|owner| owner.0)
+        .collect();
+    assert_eq!(owners, vec![player]);
 }
 
 #[test]

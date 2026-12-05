@@ -17,15 +17,15 @@ use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::{HoverMap, Hovered};
 use bevy::prelude::*;
-use bevy::ui::Pressed;
 use bevy::ui::InteractionDisabled;
+use bevy::ui::Pressed;
 use bevy::ui_widgets::{Activate, Button};
 
 use crate::audio::api::PlaySound;
 use crate::content::sounds::UI_CLICK;
+use crate::core::components::ModalWindow;
 use crate::core::equipment::EquipSlot;
 use crate::core::ids::{CharacterId, ItemId, SoundId};
-use crate::core::components::ModalWindow;
 use crate::core::input::text_field_has_focus;
 use crate::core::party::{ControlledBy, PlayerDevice, WindowOwner};
 use crate::core::settings::PAD_CONFIRM;
@@ -109,6 +109,11 @@ pub enum UiAction {
     ReadRune {
         player: Entity,
         item: ItemId,
+    },
+    /// Drop what is in a bag slot on the ground.
+    Drop {
+        player: Entity,
+        inventory_slot: usize,
     },
 }
 
@@ -328,7 +333,11 @@ impl NavDirection {
 /// Where the highlight goes from button `current` (positions in screen pixels): the nearest
 /// button that way, where being off to the side counts double, so "down" picks the button
 /// below rather than one far off to the right. `None` if nothing lies that way.
-pub fn step_in_direction(positions: &[Vec2], current: usize, direction: NavDirection) -> Option<usize> {
+pub fn step_in_direction(
+    positions: &[Vec2],
+    current: usize,
+    direction: NavDirection,
+) -> Option<usize> {
     let from = *positions.get(current)?;
     let way = direction.vector();
     positions
@@ -430,7 +439,12 @@ pub fn keyboard_navigation(
     hovered: Query<(Entity, &Hovered), Changed<Hovered>>,
     parents: Query<&ChildOf>,
     gamepads: Query<(Entity, &Gamepad)>,
-    mut scrollers: Query<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform, &Node)>,
+    mut scrollers: Query<(
+        &mut ScrollPosition,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &Node,
+    )>,
     mut repeat: Local<PadNavRepeat>,
     mut memory: ResMut<NavMemory>,
     mut activated: MessageWriter<ButtonActivated>,
@@ -574,8 +588,8 @@ pub fn keyboard_navigation(
         }
     }
 
-    let confirm = (!typing && keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]))
-        || pad_confirm;
+    let confirm =
+        (!typing && keys.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter])) || pad_confirm;
     if confirm && let Some(index) = current {
         let (entity, button, ..) = list[index];
         match button {
@@ -598,7 +612,12 @@ fn scroll_into_view(
     transform: &UiGlobalTransform,
     node: &ComputedNode,
     parents: &Query<&ChildOf>,
-    scrollers: &mut Query<(&mut ScrollPosition, &ComputedNode, &UiGlobalTransform, &Node)>,
+    scrollers: &mut Query<(
+        &mut ScrollPosition,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &Node,
+    )>,
 ) {
     let Some(scroller) = parents.iter_ancestors(button).find(|ancestor| {
         scrollers
@@ -646,10 +665,9 @@ pub fn outline_other_buttons(
 ) {
     for (entity, highlighted, outlined) in &buttons {
         if highlighted && !outlined {
-            commands.entity(entity).insert((
-                NavOutline,
-                Outline::new(px(2), px(1), theme::BORDER_ACTIVE),
-            ));
+            commands
+                .entity(entity)
+                .insert((NavOutline, Outline::new(px(2), px(1), theme::BORDER_ACTIVE)));
         } else if !highlighted && outlined {
             commands.entity(entity).remove::<(NavOutline, Outline)>();
         }

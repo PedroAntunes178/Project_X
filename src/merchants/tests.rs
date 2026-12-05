@@ -269,6 +269,13 @@ fn trade_opens_a_modal_window_and_marks_the_customer() {
     assert_eq!((shopping.shop, shopping.depth), (npc::MERCHANT, 5));
     assert!(app.world().get::<ModalWindow>(shopping.window).is_some());
     assert!(app.world().get::<ShopWindow>(shopping.window).is_some());
+    // The customer's window: in co-op only their device drives it.
+    assert_eq!(
+        app.world()
+            .get::<crate::core::party::WindowOwner>(shopping.window)
+            .map(|owner| owner.0),
+        Some(player)
+    );
     // The stock is the seeded roll.
     let items = app.world().resource::<Registry<ItemDef>>();
     let expected = roll_stock(&MERCHANT_SHOP, items, &RunRng::new(7), 5);

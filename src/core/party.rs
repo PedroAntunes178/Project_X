@@ -103,9 +103,9 @@ pub struct ControlledBy(pub PlayerDevice);
 pub struct PlaysCharacter(pub CharacterId);
 
 /// Whose window this is: put it next to `ModalWindow` on the root of a window opened for one
-/// player (inventory, shop, dialogue, crafting, runes). In co-op that player's input goes to
-/// the window while everyone else keeps playing; a window without an owner (the full map, the
-/// bug report) belongs to everyone.
+/// player (inventory, shop, dialogue, crafting, runes, the full map), taken from what opened it.
+/// In co-op only that player's device drives and closes the window; a window without an owner
+/// belongs to everyone (the UI then gives it to the player on the device used last).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
 pub struct WindowOwner(pub Entity);
 

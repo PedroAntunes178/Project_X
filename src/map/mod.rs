@@ -272,6 +272,77 @@ mod tests {
     }
 
     #[test]
+    fn the_full_map_belongs_to_whoever_opened_it() {
+        use crate::core::party::{ControlledBy, PlayerDevice, WindowOwner};
+        use crate::map::api::ToggleMapRequested;
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .add_plugins((CorePlugin, BaseContentPlugin))
+            .insert_state(AppState::InRun)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<view::MapTexture>()
+            .add_systems(Update, view::toggle_full_map);
+        api::register(&mut app);
+        // Player 1 on the keyboard, Player 2 on a (made-up) controller.
+        let pad = app.world_mut().spawn_empty().id();
+        let first = app
+            .world_mut()
+            .spawn((Player, ControlledBy(PlayerDevice::KeyboardMouse)))
+            .id();
+        let second = app
+            .world_mut()
+            .spawn((Player, ControlledBy(PlayerDevice::Gamepad(pad))))
+            .id();
+        app.update();
+        let owners = |app: &mut App| -> Vec<Entity> {
+            app.world_mut()
+                .query_filtered::<&WindowOwner, With<view::FullMap>>()
+                .iter(app.world())
+                .map(|owner| owner.0)
+                .collect()
+        };
+        let press_map_key = |app: &mut App| {
+            let key = app
+                .world()
+                .resource::<crate::core::settings::Settings>()
+                .keys
+                .map;
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.press(key);
+            app.update();
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(key);
+            keys.clear();
+            app.update();
+        };
+        let request = |app: &mut App, player: Entity| {
+            app.world_mut().write_message(ToggleMapRequested { player });
+            app.update();
+        };
+
+        // Player 2's Select opens Player 2's map.
+        request(&mut app, second);
+        assert_eq!(owners(&mut app), vec![second]);
+        // Player 1's Select or map key doesn't close it (it used to: Select was a tap of M).
+        request(&mut app, first);
+        press_map_key(&mut app);
+        assert_eq!(owners(&mut app), vec![second]);
+        // Player 2's Select closes it.
+        request(&mut app, second);
+        assert!(owners(&mut app).is_empty());
+
+        // The map key opens the keyboard player's map.
+        press_map_key(&mut app);
+        assert_eq!(owners(&mut app), vec![first]);
+        request(&mut app, second);
+        assert_eq!(owners(&mut app), vec![first]);
+        press_map_key(&mut app);
+        assert!(owners(&mut app).is_empty());
+    }
+
+    #[test]
     fn the_scroll_reveals_the_floor() {
         let (mut app, player) = app();
         app.world_mut()

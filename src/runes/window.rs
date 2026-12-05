@@ -35,6 +35,7 @@ use crate::core::components::{Dead, ModalWindow, Station};
 use crate::core::grid::StationQuality;
 use crate::core::ids::{AbilityId, ItemId};
 use crate::core::items::{Equipment, Inventory, InventorySlot, ItemDef, UNREAD_RUNE_NAME};
+use crate::core::party::WindowOwner;
 use crate::core::registry::Registry;
 use crate::core::skills::{SkillDef, Skills};
 use crate::core::states::{AppState, RunState};
@@ -200,6 +201,8 @@ pub fn spawn_desk_window(
         .spawn((
             Name::new("Rune desk window"),
             ModalWindow,
+            // Co-op: only this player's device drives and closes it.
+            WindowOwner(player),
             WINDOW_Z,
             DespawnOnExit(AppState::InRun),
             // Full screen, dimming the game; the panel sits in the middle.

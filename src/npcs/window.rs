@@ -28,6 +28,7 @@ use super::api::{DialogueChoiceIntent, DialogueOption};
 use super::dialogue::DialogueView;
 use super::talk::{Conversation, DialogueState};
 use crate::core::components::ModalWindow;
+use crate::core::party::WindowOwner;
 use crate::core::states::AppState;
 use crate::ui::api::theme;
 
@@ -109,6 +110,8 @@ pub(super) fn sync_windows(
                         },
                         Name::new("Dialogue window"),
                         ModalWindow,
+                        // Co-op: only this player's device drives and closes it.
+                        WindowOwner(player),
                         theme::WINDOW_Z,
                         DespawnOnExit(AppState::InRun),
                         // A full-width strip at the bottom of the screen, above the HUD, so the

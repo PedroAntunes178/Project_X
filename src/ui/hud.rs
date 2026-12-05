@@ -842,6 +842,18 @@ pub fn update_info(
     }
 }
 
+/// "54 / 104": a health bar's numbers.
+///
+/// Both numbers are rounded *up* the same way. Health isn't a whole number (max health is 100 +
+/// 0.4 per Toughness point, e.g. 102.4), and rounding only the current value up showed a full
+/// 102.4 / 102.4 as "103 / 102", as if health were above the maximum. Rounding up also keeps a
+/// living player with 0.3 health from showing 0.
+pub fn health_text(health: &Health) -> String {
+    let max = health.max.max(0.0);
+    let current = health.current.clamp(0.0, max);
+    format!("{:.0} / {:.0}", current.ceil(), max.ceil())
+}
+
 /// Health bars and gold.
 #[allow(clippy::type_complexity)]
 pub fn update_health_and_gold(
@@ -870,7 +882,7 @@ pub fn update_health_and_gold(
             let label = if dead {
                 "Dead".to_string()
             } else {
-                format!("{:.0} / {:.0}", health.current.max(0.0).ceil(), health.max)
+                health_text(health)
             };
             set_text(&mut text, label);
         }
@@ -1382,6 +1394,30 @@ mod tests {
             weapon: Some(staff),
             ..default()
         }
+    }
+
+    #[test]
+    fn health_never_shows_above_the_maximum() {
+        // Max health with 6 Toughness: 102.4. Full health used to show "103 / 102".
+        let full = Health::new(102.4);
+        assert_eq!(health_text(&full), "103 / 103");
+        let hurt = Health {
+            current: 50.2,
+            max: 102.4,
+        };
+        assert_eq!(health_text(&hurt), "51 / 103");
+        // Alive with a sliver of health: not 0.
+        let sliver = Health {
+            current: 0.3,
+            max: 100.0,
+        };
+        assert_eq!(health_text(&sliver), "1 / 100");
+        // Even if something left health above the maximum for a frame.
+        let over = Health {
+            current: 110.0,
+            max: 104.0,
+        };
+        assert_eq!(health_text(&over), "104 / 104");
     }
 
     #[test]

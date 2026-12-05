@@ -23,6 +23,7 @@ use super::rules::{
 };
 use crate::core::components::{ModalWindow, Station};
 use crate::core::items::{Inventory, ItemDef};
+use crate::core::party::WindowOwner;
 use crate::core::registry::Registry;
 use crate::core::skills::{SkillDef, Skills};
 use crate::core::states::{AppState, RunState};
@@ -103,6 +104,8 @@ pub fn spawn_crafting_window(
                 dirty: true,
             },
             ModalWindow,
+            // Co-op: only the crafter's device drives and closes it.
+            WindowOwner(crafter),
             WINDOW_Z,
             DespawnOnExit(AppState::InRun),
             // A full-screen dimmed backdrop that centers the panel.
