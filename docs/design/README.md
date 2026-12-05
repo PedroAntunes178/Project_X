@@ -26,11 +26,13 @@ These docs are the source of truth for what the game is, one doc per component:
 | [items.md](items.md) | Items, inventory, loot, keys, crafting, potions, food, status effects |
 | [runes.md](runes.md) | Spells, passives, runes and inscription |
 | [npcs.md](npcs.md) | The people in cities |
-| [coop.md](coop.md) | Couch co-op and online co-op |
+| [coop.md](coop.md) | Co-op: joining, devices, the shared camera, windows, falling |
+| [online.md](online.md) | Online co-op: host and guests, connecting, what travels, who decides |
 | [menus-and-saves.md](menus-and-saves.md) | Menus, profiles, saves, the leaderboard, credits |
 | [art.md](art.md) | Models, palettes, rigs, armor looks |
 | [animation.md](animation.md) | Hand-made clips under procedural motion |
 | [audio.md](audio.md) | Music, ambience and sound effects |
+| [modding.md](modding.md) | Content packs: the base game, DLC and mods; IDs, load order, versions |
 
 ## How the docs are kept
 - **Design, not status.** A doc describes the game as it is designed: its rules, numbers and

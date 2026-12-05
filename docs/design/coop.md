@@ -1,7 +1,7 @@
 # Co-op
 
 Two to four players play together on one machine (couch co-op), each with their own device.
-Online co-op works the same way over a network.
+Online co-op plays the same over a network ([online.md](online.md)).
 
 **Code:** `src/player/devices.rs`, `src/camera/`, `src/ui/` (HUD, lobby, window owners),
 `src/persistence/`.
@@ -72,13 +72,3 @@ Windows freeze the game for everyone ([controls.md](controls.md#pause-and-window
 - **Saves** keep every player's character and things, and the leaderboard lists the whole party.
 - **Leaving:** on the tutorial island, the pause menu lets any player but Player 1 leave. With one
   player left the game is single-player again, and every device drives that player.
-
-## Online co-op
-- **Host-client:** one player's game hosts and runs the world. The others join with a code, send
-  their intents and get the changes back.
-- **Only changes travel:** every machine builds each floor itself from the seed.
-- **Who decides:** each machine moves its own character, and the host decides everything shared:
-  damage, deaths, loot, chests and doors.
-- **Connecting** players over the internet needs a small outside server (codes, relaying) or a
-  platform service.
-- **Still open:** how windows and saves work online.
