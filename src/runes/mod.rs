@@ -20,7 +20,7 @@
 //!
 //! ## Clocks
 //! Reading and inscribing take no gameplay time, so they're bookkeeping in `Update` (they work
-//! while the desk window freezes single-player). Ability behaviours act in the world, so they
+//! while the desk window freezes the game). Ability behaviours act in the world, so they
 //! run in `FixedUpdate`, right after combat writes `AbilityCast`.
 //!
 //! ## Files

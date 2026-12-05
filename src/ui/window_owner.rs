@@ -4,26 +4,28 @@
 //! in the middle of the screen as in single-player. So everyone can tell whose it is, a banner
 //! at the top names its owner ("P2 · Orc Raider · Shop") in that player's colour.
 //!
-//! The inventory knows its owner (`WindowOwner`). Windows from other modules don't, so
-//! [`claim_window_owners`] gives every new co-op window without one an owner: the player who just
-//! interacted with something (a merchant, an NPC, a station all open on an `InteractIntent`), or
-//! else the player on the device used last (the map key, the bug report key). Only the owner's
-//! device then drives the window (`widgets::keyboard_navigation`, `gamepad.rs`).
+//! Every window takes its owner (`WindowOwner`) from what opened it: the module that opens a
+//! shop, a dialogue, a station or the map for a player puts it on the window's root. Only the
+//! owner's device then drives and closes the window:
+//! - controllers: `widgets::keyboard_navigation` and `gamepad.rs` listen only to the owner's;
+//! - the keyboard and mouse: [`keep_others_off_windows`] drops their input while the open window
+//!   belongs to a controller player.
+//!
+//! [`claim_window_owners`] is only a fallback for a window opened without an owner (the bug
+//! report): it goes to the player on the device used last.
 
+use bevy::input::mouse::MouseWheel;
+use bevy::picking::input::PointerInputSettings;
 use bevy::prelude::*;
 
 use crate::core::components::{ModalWindow, Player};
 use crate::core::input::{InputDevice, LastInput};
-use crate::core::messages::InteractIntent;
 use crate::core::monsters::CharacterDef;
-use crate::core::party::{ControlledBy, PlayerSlot, PlaysCharacter, WindowOwner};
+use crate::core::party::{ControlledBy, PlayerDevice, PlayerSlot, PlaysCharacter, WindowOwner};
 use crate::core::registry::Registry;
-use crate::core::states::{AppState, GameMode};
+use crate::core::states::{AppState, GameMode, PauseMenuOpen};
 
 use super::theme;
-
-/// An interaction this recent (real seconds) opened the window that just appeared.
-const INTERACTION_OPENS_WINDOW_SECS: f64 = 1.5;
 
 /// Above every window.
 const BANNER_Z: GlobalZIndex = GlobalZIndex(2_500);
@@ -36,53 +38,99 @@ pub struct WindowOwnerBanner;
 #[derive(Component, Debug)]
 pub struct WindowOwnerText;
 
-/// The last player who interacted with something, and when (real seconds).
-#[derive(Resource, Debug, Default)]
-pub struct LastInteraction(Option<(Entity, f64)>);
-
-/// Gives co-op windows without a `WindowOwner` one (see the module docs).
-#[allow(clippy::too_many_arguments)]
+/// Gives a co-op window opened without a `WindowOwner` one: the player on the device used last.
 pub fn claim_window_owners(
     mut commands: Commands,
     mode: Res<GameMode>,
-    time: Res<Time<Real>>,
     last_input: Option<Res<LastInput>>,
-    mut interactions: MessageReader<InteractIntent>,
-    mut last: ResMut<LastInteraction>,
     new_windows: Query<Entity, (Added<ModalWindow>, Without<WindowOwner>)>,
     players: Query<(Entity, Option<&ControlledBy>), With<Player>>,
 ) {
-    let now = time.elapsed_secs_f64();
-    if let Some(interaction) = interactions.read().last() {
-        last.0 = Some((interaction.actor, now));
-    }
     if *mode != GameMode::Coop {
         return;
     }
     for window in &new_windows {
-        let interacted = last
-            .0
-            .filter(|(player, at)| {
-                now - at <= INTERACTION_OPENS_WINDOW_SECS && players.contains(*player)
+        let last_input = last_input.as_deref().copied().unwrap_or_default();
+        let owner = players
+            .iter()
+            .filter(|(_, device)| {
+                let device = device.map(|d| d.0);
+                match (last_input.device, last_input.gamepad) {
+                    (InputDevice::Gamepad, Some(pad)) => device.is_none_or(|d| d.uses_pad(pad)),
+                    _ => device.is_none_or(|d| d.uses_keyboard()),
+                }
             })
-            .map(|(player, _)| player);
-        let by_device = || {
-            let last_input = last_input.as_deref().copied().unwrap_or_default();
-            players
-                .iter()
-                .filter(|(_, device)| {
-                    let device = device.map(|d| d.0);
-                    match (last_input.device, last_input.gamepad) {
-                        (InputDevice::Gamepad, Some(pad)) => device.is_none_or(|d| d.uses_pad(pad)),
-                        _ => device.is_none_or(|d| d.uses_keyboard()),
-                    }
-                })
-                .map(|(player, _)| player)
-                .min()
-        };
-        if let Some(owner) = interacted.or_else(by_device) {
+            .map(|(player, _)| player)
+            .min();
+        if let Some(owner) = owner {
             commands.entity(window).insert(WindowOwner(owner));
         }
+    }
+}
+
+/// May the keyboard and mouse drive the open windows? Yes when no window is open, or when one
+/// of them belongs to everyone (no owner) or to a player on the keyboard and mouse.
+/// `windows`: the open windows' owners; `device_of`: a player's device.
+pub fn keyboard_may_drive<'a>(
+    mut windows: impl Iterator<Item = Option<&'a WindowOwner>>,
+    device_of: impl Fn(Entity) -> Option<PlayerDevice>,
+) -> bool {
+    let mut any = false;
+    let mine = windows.any(|owner| {
+        any = true;
+        // A player without a device (tests, single-player) plays on everything.
+        owner.is_none_or(|owner| device_of(owner.0).is_none_or(|d| d.uses_keyboard()))
+    });
+    mine || !any
+}
+
+/// Co-op: while the open window belongs to a controller player, the keyboard and mouse do nothing.
+///
+/// The controllers of other players are already ignored where windows read them. The keyboard
+/// and mouse need this extra step: several systems read keys (Esc closes the top window, the map
+/// key closes the map) and Bevy's UI reads the mouse by itself (clicks, hovering). So right after
+/// Bevy has read the input (`PreUpdate`), and before a controller's B or Start become key taps
+/// (`gamepad.rs`), this drops the keyboard's and mouse buttons' presses and the mouse wheel, and
+/// turns off the mouse pointer (`PointerInputSettings`) until the window closes.
+///
+/// The pause menu, once open, takes everyone's input, like in `gamepad.rs`.
+#[allow(clippy::too_many_arguments)]
+pub fn keep_others_off_windows(
+    mode: Option<Res<GameMode>>,
+    menu: Option<Res<PauseMenuOpen>>,
+    windows: Query<Option<&WindowOwner>, With<ModalWindow>>,
+    devices: Query<&ControlledBy>,
+    keys: Option<ResMut<ButtonInput<KeyCode>>>,
+    mouse: Option<ResMut<ButtonInput<MouseButton>>>,
+    wheel: Option<ResMut<Messages<MouseWheel>>>,
+    pointer: Option<ResMut<PointerInputSettings>>,
+    mut blocked: Local<bool>,
+) {
+    let coop = mode.is_some_and(|m| *m == GameMode::Coop);
+    let menu_open = menu.is_some_and(|m| m.0);
+    let block = coop
+        && !menu_open
+        && !keyboard_may_drive(windows.iter(), |player| {
+            devices.get(player).ok().map(|d| d.0)
+        });
+    // The mouse pointer: off while blocked, back on afterwards (only if we turned it off).
+    if block != *blocked
+        && let Some(mut pointer) = pointer
+    {
+        pointer.is_mouse_enabled = !block;
+    }
+    *blocked = block;
+    if !block {
+        return;
+    }
+    if let Some(mut keys) = keys {
+        keys.reset_all();
+    }
+    if let Some(mut mouse) = mouse {
+        mouse.reset_all();
+    }
+    if let Some(mut wheel) = wheel {
+        wheel.clear();
     }
 }
 
@@ -163,6 +211,27 @@ pub fn show_window_owner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_keyboard_players_windows_take_the_keyboard() {
+        let keyboard_player = Entity::from_raw_u32(1).unwrap();
+        let pad_player = Entity::from_raw_u32(2).unwrap();
+        let pad = Entity::from_raw_u32(9).unwrap();
+        let device_of = |player: Entity| {
+            Some(if player == keyboard_player {
+                PlayerDevice::KeyboardMouse
+            } else {
+                PlayerDevice::Gamepad(pad)
+            })
+        };
+        let mine = WindowOwner(keyboard_player);
+        let theirs = WindowOwner(pad_player);
+        assert!(keyboard_may_drive(std::iter::empty(), device_of));
+        assert!(keyboard_may_drive([Some(&mine)].into_iter(), device_of));
+        assert!(!keyboard_may_drive([Some(&theirs)].into_iter(), device_of));
+        // A window that belongs to everyone (no owner).
+        assert!(keyboard_may_drive([None].into_iter(), device_of));
+    }
 
     #[test]
     fn window_names_become_kinds() {

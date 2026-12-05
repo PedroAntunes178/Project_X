@@ -13,14 +13,15 @@ use crate::chests::api::{ground_marker, ground_model};
 use crate::core::components::{Armor, Interactable, Model, Race, Weapon};
 use crate::core::grid::FloorGrid;
 use crate::core::ids::ItemId;
-use crate::core::items::{Equipment, Gold, Inventory, ItemDef, ItemInstance};
+use crate::core::items::{Equipment, Gold, Inventory, InventorySlot, ItemDef, ItemInstance};
 use crate::core::messages::{FloorGenerated, GoldGained, InteractIntent, ItemConsumed, ItemGained};
 use crate::core::models::ModelDef;
+use crate::core::motion::facing_direction;
 use crate::core::registry::Registry;
 use crate::core::skills::Skills;
 use crate::core::states::AppState;
 use crate::core::stats::Stats;
-use crate::inventory::api::{Encumbered, PickupRefusal, PickupRefused};
+use crate::inventory::api::{DropIntent, Encumbered, PickupRefusal, PickupRefused};
 use crate::player::api::within_reach;
 
 /// Query filter: characters with an inventory that don't have our components yet. A `type`
@@ -100,6 +101,70 @@ pub(super) fn handle_equip_intents(
         {
             warn!("{} can't unequip {:?}: {error:?}", msg.entity, msg.slot);
         }
+    }
+}
+
+/// How far in front of the character a dropped item lands (world units): next to them, not
+/// under their feet, so it is easy to see and to click.
+const DROP_DISTANCE: f32 = 0.8;
+
+/// `DropIntent` → the whole bag slot leaves the bag and lands on the ground next to the
+/// character, as a `DroppedItem` anyone can pick up.
+pub(super) fn handle_drop_intents(
+    mut commands: Commands,
+    mut intents: MessageReader<DropIntent>,
+    registry: Res<Registry<ItemDef>>,
+    models: Res<Registry<ModelDef>>,
+    grid: Option<Res<FloorGrid>>,
+    mut characters: Query<(&mut Inventory, &Transform)>,
+) {
+    for msg in intents.read() {
+        let Ok((mut inventory, transform)) = characters.get_mut(msg.entity) else {
+            continue;
+        };
+        if msg.inventory_slot >= inventory.slots.len() {
+            warn!(
+                "{} can't drop bag slot {}: it is empty",
+                msg.entity, msg.inventory_slot
+            );
+            continue;
+        }
+        let dropped = match inventory.slots.remove(msg.inventory_slot) {
+            InventorySlot::Stack { item, amount } => DroppedItem {
+                item,
+                amount,
+                instance: None,
+            },
+            InventorySlot::Unique(instance) => DroppedItem {
+                item: instance.item,
+                amount: 1,
+                instance: Some(instance),
+            },
+        };
+        info!(
+            "{} dropped {} x{}",
+            msg.entity, dropped.item, dropped.amount
+        );
+        let at = drop_spot(transform, grid.as_deref());
+        drop_on_ground(&mut commands, &registry, &models, at, dropped);
+    }
+}
+
+/// Where an item dropped by a character lands: a step in front of them, on walkable ground of
+/// the floor (`FloorGrid`); at their feet if there's none in front (a wall, the edge).
+fn drop_spot(transform: &Transform, grid: Option<&FloorGrid>) -> Vec3 {
+    let feet = transform.translation;
+    let ahead = feet + facing_direction(transform) * DROP_DISTANCE;
+    let Some(grid) = grid else {
+        return ahead;
+    };
+    match grid.nearest_point(ahead) {
+        Some(point) if grid.is_walkable(point) => {
+            // On the ground there (it may be a step higher or lower), where the player clicked.
+            let ground = grid.world_pos(point);
+            Vec3::new(ahead.x, ground.y, ahead.z)
+        }
+        _ => feet,
     }
 }
 
@@ -664,6 +729,98 @@ mod tests {
         );
         assert!(app.world().get_entity(drop_entity).is_err());
         assert!(app.world().get::<Encumbered>(player).is_some());
+    }
+
+    /// The bag slot holding `item`.
+    fn slot_of(app: &App, player: Entity, item: ItemId) -> usize {
+        let inventory = app.world().get::<Inventory>(player).unwrap();
+        inventory
+            .slots
+            .iter()
+            .position(|slot| match slot {
+                InventorySlot::Stack { item: i, .. } => *i == item,
+                InventorySlot::Unique(instance) => instance.item == item,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn dropped_items_land_next_to_you_and_anyone_can_pick_them_up() {
+        let (mut app, player) = app_with_player();
+        give_item(&mut app, player, SWORD_ITEM, 1); // equipped (the weapon slot was empty)
+        give_item(&mut app, player, STAFF_ITEM, 1); // into the bag
+        give_item(&mut app, player, HEALING_POTION, 3);
+
+        // Drop the whole stack of potions.
+        let slot = slot_of(&app, player, HEALING_POTION);
+        app.world_mut().write_message(DropIntent {
+            entity: player,
+            inventory_slot: slot,
+        });
+        tick(&mut app);
+        let inventory = app.world().get::<Inventory>(player).unwrap();
+        assert_eq!(inventory.count(HEALING_POTION), 0);
+        let mut dropped = app
+            .world_mut()
+            .query::<(Entity, &DroppedItem, &Transform, &Name)>();
+        let (potions, item, transform, name) = dropped.single(app.world()).unwrap();
+        assert_eq!((item.item, item.amount), (HEALING_POTION, 3));
+        assert_eq!(name.as_str(), "3 Healing Potion");
+        // Next to the player (who faces +Z), not under their feet.
+        assert!((transform.translation - Vec3::Z * DROP_DISTANCE).length() < 1e-4);
+
+        // Someone else picks them up.
+        let friend = app
+            .world_mut()
+            .spawn((
+                Player,
+                Inventory::default(),
+                Equipment::default(),
+                Gold::default(),
+                Stats::new([10; 5]),
+                Skills::default(),
+                Transform::from_xyz(0.5, 0.0, 0.5),
+            ))
+            .id();
+        tick(&mut app);
+        app.world_mut().write_message(InteractIntent {
+            actor: friend,
+            target: Some(potions),
+        });
+        tick(&mut app);
+        assert!(app.world().get_entity(potions).is_err());
+        let friends = app.world().get::<Inventory>(friend).unwrap();
+        assert_eq!(friends.count(HEALING_POTION), 3);
+
+        // A unique item keeps its own data (here: the staff's inscriptions) on the ground.
+        let slot = slot_of(&app, player, STAFF_ITEM);
+        let InventorySlot::Unique(staff) =
+            app.world().get::<Inventory>(player).unwrap().slots[slot].clone()
+        else {
+            panic!("the staff is unique");
+        };
+        app.world_mut().write_message(DropIntent {
+            entity: player,
+            inventory_slot: slot,
+        });
+        tick(&mut app);
+        let mut dropped = app.world_mut().query::<&DroppedItem>();
+        let item = dropped.single(app.world()).unwrap();
+        assert_eq!(item.instance.as_ref(), Some(&staff));
+        assert_eq!(
+            app.world()
+                .get::<Inventory>(player)
+                .unwrap()
+                .count(STAFF_ITEM),
+            0
+        );
+
+        // Dropping a slot that doesn't exist does nothing.
+        app.world_mut().write_message(DropIntent {
+            entity: player,
+            inventory_slot: 99,
+        });
+        tick(&mut app);
     }
 
     #[test]

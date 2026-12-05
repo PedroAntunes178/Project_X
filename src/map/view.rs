@@ -26,10 +26,12 @@ use crate::core::components::{Dead, ModalWindow, Player};
 use crate::core::grid::FloorGrid;
 use crate::core::input::text_field_has_focus;
 use crate::core::messages::FloorGenerated;
+use crate::core::party::{ControlledBy, WindowOwner};
 use crate::core::settings::Settings;
 use crate::core::states::{AppState, PauseMenuOpen, RunState};
 use crate::ui::api::key_name;
 
+use super::api::ToggleMapRequested;
 use super::raster::{IconKind, MapCanvas, MapIcon, floor_icons};
 
 /// Side of the (square) mini-map, in logical pixels.
@@ -239,7 +241,7 @@ fn spawn_full_map(
     depth: u32,
     window_side: f32,
     close_hint: String,
-) {
+) -> Entity {
     let side = (window_side * FULL_MAP_FRACTION).max(100.0);
     let text = |content: String, size: f32| {
         (
@@ -253,57 +255,68 @@ fn spawn_full_map(
     };
     let legend = "Yellow: stairs   Brown: chest (gold rim: locked)   Cyan: NPC   \
                   Green: station   Orange: locked door   White: you   Purple: secret wall";
-    commands.spawn((
-        Name::new("Full map"),
-        FullMap,
-        // A window: in single-player the game freezes while it's open.
-        ModalWindow,
-        FULL_MAP_Z,
-        DespawnOnExit(AppState::InRun),
-        Node {
-            position_type: PositionType::Absolute,
-            width: percent(100),
-            height: percent(100),
-            flex_direction: FlexDirection::Column,
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            row_gap: px(8),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.9)),
-        children![
-            text(format!("Map: floor {depth}"), 22.0),
-            (
-                Node {
-                    width: px(side),
-                    height: px(side),
-                    border: px(2).all(),
-                    border_radius: BorderRadius::all(px(8)),
-                    overflow: Overflow::clip(),
-                    ..default()
-                },
-                BackgroundColor(FULL_PANEL_COLOR),
-                BorderColor::all(BORDER_COLOR),
-                children![view_content(texture, MapView::Full)],
-            ),
-            (
-                // As wide as the map at most; longer lines wrap.
-                Node {
-                    max_width: px(side),
-                    ..default()
-                },
-                children![text(legend.to_string(), 13.0)],
-            ),
-            text(format!("{close_hint}: close"), 13.0),
-        ],
-    ));
+    commands
+        .spawn((
+            Name::new("Full map"),
+            FullMap,
+            // A window: the game freezes while it is open.
+            ModalWindow,
+            FULL_MAP_Z,
+            DespawnOnExit(AppState::InRun),
+            Node {
+                position_type: PositionType::Absolute,
+                width: percent(100),
+                height: percent(100),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                row_gap: px(8),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.9)),
+            children![
+                text(format!("Map: floor {depth}"), 22.0),
+                (
+                    Node {
+                        width: px(side),
+                        height: px(side),
+                        border: px(2).all(),
+                        border_radius: BorderRadius::all(px(8)),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(FULL_PANEL_COLOR),
+                    BorderColor::all(BORDER_COLOR),
+                    children![view_content(texture, MapView::Full)],
+                ),
+                (
+                    // As wide as the map at most; longer lines wrap.
+                    Node {
+                        max_width: px(side),
+                        ..default()
+                    },
+                    children![text(legend.to_string(), 13.0)],
+                ),
+                text(format!("{close_hint}: close"), 13.0),
+            ],
+        ))
+        .id()
 }
 
 /// Opens the full map with the map key and closes it with the map key or the pause key (Esc).
 ///
-/// Runs in `Update` in every `PauseState`: opening the map freezes the game (single-player), and
-/// it must still be possible to close it.
-#[allow(clippy::too_many_arguments)]
+/// The full map is the window of the player who opened it (`WindowOwner`):
+/// - the map key opens it for the keyboard player (in single-player: the only player); a
+///   controller's map button sends [`ToggleMapRequested`] for that controller's player instead
+///   (the UI does that);
+/// - only the owner's map key or button closes it again; another player's does nothing while it
+///   is open;
+/// - the pause key (Esc, or a controller's B or Start) closes it too. The UI already makes sure
+///   that only the owner's device can press it while the map is open.
+///
+/// Runs in `Update` in every `PauseState`: opening the map freezes the game, and it must still be
+/// possible to close it.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn toggle_full_map(
     mut commands: Commands,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -311,22 +324,39 @@ pub(super) fn toggle_full_map(
     focus: Option<Res<InputFocus>>,
     os_windows: Query<&Window>,
     window_entities: Query<(), With<Window>>,
-    open: Query<Entity, With<FullMap>>,
+    open: Query<(Entity, Option<&WindowOwner>), With<FullMap>>,
     other_windows: Query<(), (With<ModalWindow>, Without<FullMap>)>,
+    players: Query<(Entity, Option<&ControlledBy>), With<Player>>,
     pause_menu: Res<PauseMenuOpen>,
     texture: Res<MapTexture>,
     run: Option<Res<RunState>>,
+    mut requests: MessageReader<ToggleMapRequested>,
 ) {
+    // Who asks for the map this frame. `None`: the map key with no player to give it to (a demo
+    // without players); that map belongs to everyone.
+    let mut wanted: Vec<Option<Entity>> = requests.read().map(|r| Some(r.player)).collect();
     // Typing in a text field (bug report, profile name...) must not toggle the map.
-    if text_field_has_focus(focus.as_deref(), &window_entities) {
-        return;
+    let typing = text_field_has_focus(focus.as_deref(), &window_entities);
+    if !typing && keys.just_pressed(settings.keys.map) {
+        let keyboard_player = players
+            .iter()
+            .filter(|(_, device)| device.is_none_or(|d| d.0.uses_keyboard()))
+            .map(|(player, _)| player)
+            .min();
+        wanted.push(keyboard_player);
     }
-    let map_key = keys.just_pressed(settings.keys.map);
-    let close_key = keys.just_pressed(settings.keys.pause);
+    let close_key = !typing && keys.just_pressed(settings.keys.pause);
 
     if !open.is_empty() {
-        if map_key || close_key {
-            for entity in &open {
+        // Is it the owner (or a map that belongs to everyone) asking?
+        let owner_asks = open.iter().any(|(_, owner)| {
+            wanted.iter().any(|asker| match (owner, asker) {
+                (Some(owner), Some(asker)) => owner.0 == *asker,
+                _ => true,
+            })
+        });
+        if owner_asks || close_key {
+            for (entity, _) in &open {
                 commands.entity(entity).despawn();
             }
             if close_key {
@@ -337,18 +367,25 @@ pub(super) fn toggle_full_map(
         return;
     }
     // Only one window at a time, and not over the pause menu.
-    if map_key && !pause_menu.0 && other_windows.is_empty() {
-        let side = os_windows
-            .iter()
-            .next()
-            .map_or(600.0, |w| w.width().min(w.height()));
-        let depth = run.map_or(0, |run| run.depth);
-        let close_hint = format!(
-            "{} or {}",
-            key_name(settings.keys.map),
-            key_name(settings.keys.pause)
-        );
-        spawn_full_map(&mut commands, &texture, depth, side, close_hint);
+    let Some(&owner) = wanted.first() else {
+        return;
+    };
+    if pause_menu.0 || !other_windows.is_empty() {
+        return;
+    }
+    let side = os_windows
+        .iter()
+        .next()
+        .map_or(600.0, |w| w.width().min(w.height()));
+    let depth = run.map_or(0, |run| run.depth);
+    let close_hint = format!(
+        "{} or {}",
+        key_name(settings.keys.map),
+        key_name(settings.keys.pause)
+    );
+    let map = spawn_full_map(&mut commands, &texture, depth, side, close_hint);
+    if let Some(owner) = owner {
+        commands.entity(map).insert(WindowOwner(owner));
     }
 }
 

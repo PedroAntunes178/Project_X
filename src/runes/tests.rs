@@ -1010,4 +1010,12 @@ fn interacting_with_a_desk_opens_its_window() {
     assert_eq!(open.len(), 1);
     assert_eq!((open[0].player, open[0].station), (player, desk));
     assert_eq!(open[0].quality, StationQuality::City);
+    // The player's window: in co-op only their device drives it.
+    let owners: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<&crate::core::party::WindowOwner, With<RuneDeskWindow>>()
+        .iter(app.world())
+        .map(|owner| owner.0)
+        .collect();
+    assert_eq!(owners, vec![player]);
 }

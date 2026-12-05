@@ -109,7 +109,8 @@ pub struct Station {
 pub const STATION_HOSTILE_RADIUS: f32 = 8.0;
 
 /// Put this on the root entity of every window (inventory, crafting, shop, dialogue, map...).
-/// In single-player, the game freezes while any `ModalWindow` exists; in co-op it doesn't.
+/// The game freezes (`PauseState::Frozen`) while any `ModalWindow` exists, in co-op too, so a
+/// window stops the game for everyone.
 #[derive(Component, Debug, Clone, Copy, Default, Reflect)]
 pub struct ModalWindow;
 

@@ -1,7 +1,7 @@
 //! The trade systems: opening shops, buying, selling, identifying, and closing.
 //!
 //! Trading takes no gameplay time, so it is *bookkeeping*: these systems run in `Update` during
-//! a run, also while the shop window freezes single-player (see "Two clocks" in `CLAUDE.md`).
+//! a run, also while the shop window freezes the game (see "Two clocks" in `CLAUDE.md`).
 //!
 //! ## How gold and items move
 //! - **Gold** is changed directly on the customer's `Gold` (like the runes module's fees), so a

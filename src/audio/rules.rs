@@ -87,7 +87,7 @@ pub fn duck(category: SoundCategory, pause: Option<PauseState>) -> f32 {
 
 /// Whether sounds of `category` are paused (and resume where they left off) in this pause state.
 /// Effects belong to the game world, which stands still under the pause menu *and* while a
-/// window freezes single-player; a swing whoosh stops mid-air like the swing itself.
+/// window freezes the game; a swing whoosh stops mid-air like the swing itself.
 pub fn paused_in(category: SoundCategory, pause: Option<PauseState>) -> bool {
     category == SoundCategory::Effects
         && matches!(pause, Some(PauseState::Paused | PauseState::Frozen))

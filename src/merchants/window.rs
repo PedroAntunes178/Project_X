@@ -12,7 +12,7 @@
 //! component to know what the button means. Buttons from other modules don't have it and are
 //! ignored.
 //!
-//! The window carries `ModalWindow`, so single-player freezes while it is open, and Esc (handled
+//! The window carries `ModalWindow`, so the game freezes while it is open, and Esc (handled
 //! by the UI module) closes it like any other window.
 
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
@@ -28,6 +28,7 @@ use super::trade::ShopStocks;
 use crate::core::components::ModalWindow;
 use crate::core::ids::ItemId;
 use crate::core::items::{Gold, Inventory, InventorySlot, ItemDef, ItemKind};
+use crate::core::party::WindowOwner;
 use crate::core::registry::Registry;
 use crate::core::states::{AppState, RunState};
 use crate::ui::api::theme::{
@@ -104,6 +105,8 @@ pub fn spawn_shop_window(commands: &mut Commands, customer: Entity) -> Entity {
         .spawn((
             Name::new("Shop window"),
             ModalWindow,
+            // Co-op: only the customer's device drives and closes it.
+            WindowOwner(customer),
             WINDOW_Z,
             DespawnOnExit(AppState::InRun),
             theme::screen_overlay(DIM),

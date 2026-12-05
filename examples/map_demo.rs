@@ -7,7 +7,7 @@
 //! walks you around, the enemies module spawns a Ruin Rat, and the map module does the rest.
 //!
 //! Controls:
-//! - Click to walk. Scroll to zoom. Space: full map (Space or Esc closes it).
+//! - Click to walk. Scroll to zoom. M: full map (M or Esc closes it).
 //! - One wall segment near the start is a secret wall (it looks a little different): click it.
 //! - `R`: read a Cartographer's Scroll (reveals the floor, secret walls show in purple).
 //! - Take the stairs (south east) to floor 2, then `B` to come back: floor 1 is remembered.
@@ -66,7 +66,11 @@ const DEMO_DEPTH: u32 = 1;
 /// - `#` wall, `S` secret wall, `D` locked door, `~` deep water, `,` shallow water,
 ///   `>` stairs down
 /// - spawns (on ground): `P` player start, `c` chest, `k` locked chest, `i` iron key,
-///   `n` NPC (greeter), `f` campfire, `r` Ruin Rat
+///   `g` gold key, `n` NPC (greeter), `f` campfire, `r` Ruin Rat
+///
+/// The floor must pass the same fairness check as generated floors (`core` validates every
+/// floor when the run starts): the locked chest needs a Gold Key that can be reached without
+/// opening it, and the locked door an Iron Key on this side of it.
 const FLOOR_ONE: [&str; 20] = [
     "                          ",
     "   ....................   ",
@@ -85,7 +89,7 @@ const FLOOR_ONE: [&str; 20] = [
     "  ......#.........#.....  ",
     "  ..i...#....k....#.....  ",
     "  ......###########..>..  ",
-    "  ......................  ",
+    "  ...g..................  ",
     "   ....................   ",
     "                          ",
 ];
@@ -213,6 +217,7 @@ fn floor_from_ascii(depth: u32, rows: &[&str]) -> FloorGrid {
                 'c' => SpawnKind::Chest { locked: false },
                 'k' => SpawnKind::Chest { locked: true },
                 'i' => SpawnKind::Key(KeyKind::Iron),
+                'g' => SpawnKind::Key(KeyKind::Gold),
                 'n' => SpawnKind::Npc(npc::GREETER),
                 'f' => SpawnKind::Station {
                     kind: StationKind::Campfire,
@@ -250,7 +255,7 @@ fn start_on_demo_floor(run: Option<ResMut<RunState>>) {
 }
 
 const HELP: &str = "\
-Click: walk   Scroll: zoom   Space: map   R: Cartographer's Scroll   B: back to floor 1
+Click: walk   Scroll: zoom   M: map   R: Cartographer's Scroll   B: back to floor 1
 One wall segment near the start is a secret wall: click it to open it.";
 
 fn spawn_help(mut commands: Commands) {

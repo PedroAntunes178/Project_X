@@ -14,7 +14,7 @@
 //! | `settings.rs` | settings content: move button, key rebinding, volume sliders |
 //! | `leaderboard.rs` | the leaderboard table |
 //! | `widgets.rs` | buttons, keyboard and controller navigation, scrolling, UI sounds |
-//! | `gamepad.rs` | controller B / Start / Select as Esc, map and inventory key taps; pause when the controller is unplugged |
+//! | `gamepad.rs` | controller B / Start as Esc taps, Select as map and inventory requests; pause when the controller is unplugged |
 //! | `names.rs` | pure helpers: item names (potion identification), status labels, times |
 //! | `theme.rs` | colors, the UI font and small builders |
 //!
@@ -23,7 +23,7 @@
 //!   (except `Settings`, which belong to the player, and `RunState::character` on character
 //!   select). Profiles change through `persistence::api` requests; equipment through
 //!   `inventory::api` intents; pausing through `PauseRequested`.
-//! - Every window gets `ModalWindow` (`core` then freezes single-player).
+//! - Every window gets `ModalWindow` (`core` then freezes the game).
 //! - Everything runs in `Update` (UI is visual), except the rebind capture (`PreUpdate`) and
 //!   the Esc handler (`PostUpdate`); see `api::UiSystems`.
 //! - Sounds: it sends `audio::api::PlaySound` for clicks, windows and toasts.
@@ -71,6 +71,7 @@ impl Plugin for UiPlugin {
         crate::chests::api::register(app);
         crate::effects::api::register(app);
         crate::inventory::api::register(app);
+        crate::map::api::register(app);
         crate::persistence::api::register(app);
         crate::player::api::register(app);
         crate::progression::api::register(app);
@@ -119,12 +120,15 @@ impl Plugin for UiPlugin {
                 // The controller: rebind capture first (it swallows the press), then B / Start /
                 // Select become key taps, which the keyboard rebind capture must see (B cancels).
                 settings::capture_pad_rebind,
+                // Co-op: another player's keyboard and mouse don't reach a controller player's
+                // window (before B / Start become key taps, which must survive).
+                window_owner::keep_others_off_windows,
                 gamepad::gamepad_menu_keys,
                 settings::capture_rebind,
                 // Before `LastInput` forgets an unplugged controller.
-                gamepad::pause_when_controller_lost.run_if(resource_exists::<
-                    Messages<bevy::input::gamepad::GamepadConnectionEvent>,
-                >),
+                gamepad::pause_when_controller_lost.run_if(
+                    resource_exists::<Messages<bevy::input::gamepad::GamepadConnectionEvent>>,
+                ),
                 track_last_input_device,
             )
                 .chain()
@@ -221,7 +225,10 @@ impl Plugin for UiPlugin {
                 )
                     .chain(),
                 inventory::refresh_inventory_windows,
-                inventory::handle_inventory_actions,
+                (
+                    inventory::handle_inventory_actions,
+                    inventory::drop_with_controller,
+                ),
                 pause::handle_pause_actions,
             )
                 .after(widgets::keyboard_navigation)
@@ -229,7 +236,6 @@ impl Plugin for UiPlugin {
                 .in_set(UiSystems),
         )
         // Co-op: whose window is open (windows stop the game for everyone).
-        .init_resource::<window_owner::LastInteraction>()
         .add_systems(
             Update,
             (

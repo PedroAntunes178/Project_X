@@ -87,7 +87,7 @@ fn take(inventory: &mut Inventory, item: ItemId, mut amount: u32) {
 
 /// `CraftRequested` → craft, if everything checks out:
 /// - the recipe exists, the station is there and the crafter within reach;
-/// - no hostile near (in co-op the game keeps running while the window is open);
+/// - no hostile near;
 /// - `can_craft`: right station, skill level, ingredients.
 ///
 /// Then: one `ItemConsumed` per ingredient used, `ItemGained` for the output (a Spoiled Brew if

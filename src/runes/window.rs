@@ -12,7 +12,7 @@
 //! component to know what the button means. Buttons from other modules don't have it and are
 //! ignored.
 //!
-//! The window carries `ModalWindow`, so single-player freezes while it is open, and Esc (handled
+//! The window carries `ModalWindow`, so the game freezes while it is open, and Esc (handled
 //! by the UI module) closes it like any other window.
 //!
 //! Colors mirror `ui/theme.rs` so the window looks like the rest of the game.
@@ -35,6 +35,7 @@ use crate::core::components::{Dead, ModalWindow, Station};
 use crate::core::grid::StationQuality;
 use crate::core::ids::{AbilityId, ItemId};
 use crate::core::items::{Equipment, Inventory, InventorySlot, ItemDef, UNREAD_RUNE_NAME};
+use crate::core::party::WindowOwner;
 use crate::core::registry::Registry;
 use crate::core::skills::{SkillDef, Skills};
 use crate::core::states::{AppState, RunState};
@@ -200,6 +201,8 @@ pub fn spawn_desk_window(
         .spawn((
             Name::new("Rune desk window"),
             ModalWindow,
+            // Co-op: only this player's device drives and closes it.
+            WindowOwner(player),
             WINDOW_Z,
             DespawnOnExit(AppState::InRun),
             // Full screen, dimming the game; the panel sits in the middle.
@@ -556,8 +559,8 @@ fn slot_button(
 // ------------------------------------------------------------------------------ systems
 
 /// Rebuilds a desk window when it's new, after an action, or when the player's bag, gear,
-/// skills or the run's known abilities changed. Closes it if the player died, walked away
-/// (co-op keeps running) or the desk is gone.
+/// skills or the run's known abilities changed. Closes it if the player died, walked away or
+/// the desk is gone (a safeguard: the game is frozen while the window is open).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn refresh_desk_windows(
     mut commands: Commands,

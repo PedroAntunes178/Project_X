@@ -2,7 +2,7 @@
 //! notice ("You can't do that with enemies near") when a station can't be opened.
 //!
 //! ## How it works
-//! - The root entity has `ModalWindow`, so `core` freezes single-player while it is open. Esc
+//! - The root entity has `ModalWindow`, so `core` freezes the game while it is open. Esc
 //!   closes it (the UI module closes the newest `ModalWindow`); so does its Close button.
 //! - The list is rebuilt from scratch whenever the crafter's inventory or skills change, or a
 //!   craft happens. Rebuilding a few dozen UI nodes is cheap, and it keeps the code simple:
@@ -23,6 +23,7 @@ use super::rules::{
 };
 use crate::core::components::{ModalWindow, Station};
 use crate::core::items::{Inventory, ItemDef};
+use crate::core::party::WindowOwner;
 use crate::core::registry::Registry;
 use crate::core::skills::{SkillDef, Skills};
 use crate::core::states::{AppState, RunState};
@@ -103,6 +104,8 @@ pub fn spawn_crafting_window(
                 dirty: true,
             },
             ModalWindow,
+            // Co-op: only the crafter's device drives and closes it.
+            WindowOwner(crafter),
             WINDOW_Z,
             DespawnOnExit(AppState::InRun),
             // A full-screen dimmed backdrop that centers the panel.
@@ -457,8 +460,7 @@ pub fn crafted_text(crafted: &Crafted, items: &Registry<ItemDef>) -> String {
 }
 
 /// Puts craft results and refusals into the crafter's window. A refusal without a window
-/// (enemies near a station) becomes a notice; enemies arriving while a window is open (co-op:
-/// the game keeps running) close it.
+/// (enemies near a station) becomes a notice; one while the window is open closes it.
 pub fn show_results(
     mut commands: Commands,
     mut crafted: MessageReader<Crafted>,

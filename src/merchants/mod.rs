@@ -19,7 +19,7 @@
 //!
 //! ## Clocks
 //! Trading takes no gameplay time, so everything here is bookkeeping in `Update` (it works while
-//! the shop window freezes single-player). Trades run before the inventory's systems, so bought
+//! the shop window freezes the game). Trades run before the inventory's systems, so bought
 //! items are in the bag the same frame; the window is rebuilt after them.
 //!
 //! ## Files

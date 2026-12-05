@@ -2,7 +2,7 @@
 //! services, and recording learned abilities.
 //!
 //! These take no gameplay time (like equipping), so they are *bookkeeping*: they run in
-//! `Update` during a run, also while a window freezes single-player. Items are removed by
+//! `Update` during a run, also while a window freezes the game. Items are removed by
 //! sending `ItemConsumed` (the inventory module owns the bag); inscriptions are written straight
 //! into the equipped `ItemInstance` (that part is this module's job).
 
