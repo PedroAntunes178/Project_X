@@ -7,11 +7,14 @@ floors, rules and camera. This doc covers only what the network changes.
 
 ## Host and guests
 - **The host** is one player's game. It runs the world: monsters and their AI, combat, loot,
-  chests, doors, the stairs, and the run save. Its own player plays with no delay.
+  chests, doors, the stairs, and the run save. Its own players play with no delay.
 - **Guests** join the host's game. Each guest's game builds the floors itself from the seed,
-  draws the world, moves its own character and sends what its player does.
+  draws the world, moves its own characters and sends what its players do.
 - **No dedicated server:** the host plays too, and the session lasts as long as the host stays.
-- **One player per machine.** Couch co-op and online co-op don't mix in one run.
+- **Couch and online mix:** a machine can bring more than one player, each with their own device,
+  up to four players in all (two on a sofa and two friends online, say). Each machine splits its
+  own screen among its own players, as on one screen ([coop.md](coop.md#camera)); a machine with
+  one player shows only that player.
 
 ## Connecting
 - **By address:** the host's lobby shows its address and port, and a guest types them in. This
@@ -20,11 +23,12 @@ floors, rules and camera. This doc covers only what the network changes.
   - A *rendezvous* service hands out the codes and introduces the machines, so they can connect
     directly even behind home routers.
   - When a direct connection fails, a *relay* passes the traffic along.
-- **The lobby** is character select ([coop.md](coop.md#joining)): guests arrive there, pick and
-  ready up like couch players. Nobody joins a run already under way, except to rejoin it
+- **The lobby** is character select ([coop.md](coop.md#joining)): guests arrive there, and each
+  machine's players join, pick and ready up like couch players. Player slots go in the order
+  players joined, whichever machine they are on. Nobody joins a run already under way, except to rejoin it
   ([Leaving](#leaving)).
 
-The code needs a rendezvous and a relay, from one of these:
+Codes need a rendezvous and a relay. The choices:
 
 | | Address only | Our own server | Steam | Epic Online Services |
 |---|---|---|---|---|
@@ -34,7 +38,8 @@ The code needs a rendezvous and a relay, from one of these:
 | **Invites** | none | codes | Steam friends and invites | codes, or friends with Epic accounts |
 | **In Rust** | plain UDP | plain UDP, plus a small server program | a maintained crate | C SDK, thin Rust bindings |
 
-Joining by address comes first: it needs nothing outside the game. Codes come next.
+Joining by address comes first: it needs nothing outside the game. Codes come next, through a
+small server of our own: it works for everyone on every system, with no store account.
 
 ## What travels
 Floors are never sent: every machine builds the same floor from the seed and the packs
@@ -43,7 +48,7 @@ the host decided. Sizes are rough, for four players and a busy fight.
 
 | What | Direction | When | Size |
 |---|---|---|---|
-| **Join:** game version, packs, profile name | guest → host | once | < 1 KB |
+| **Join:** game version, packs, profile name, how many players | guest → host | once | < 1 KB |
 | **Welcome:** seed, run state (depth, floor memory, potion knowledge), every player's character and things | host → guest | on joining and on each new floor | 5–20 KB |
 | **A player's movement:** position, facing, moving or dodging | each machine → the others, through the host | up to 20 times a second while it changes | ~16 B |
 | **Actions:** attack or cast at a target, interact, pick up, use, equip, move an item, buy, sell, craft, inscribe | guest → host | when they happen | 8–40 B |
@@ -94,30 +99,35 @@ guests: any home connection, and cheap to relay.
 On one screen, a window or the pause menu freezes the game for everyone
 ([controls.md](controls.md#pause-and-windows)). Online, nothing freezes:
 - **Windows** (inventory, shop, crafting, map...) open over a running game. Your character stands
-  still and can still be hit.
+  still and can still be hit. Each machine shows one window at a time, owned as on one screen
+  ([coop.md](coop.md#windows)).
 - **The pause menu** opens over a running game too, and so does the F9 bug report box.
 - **The leaderboard timer** keeps running, so online runs are timed without pauses.
 - **Station windows** still need no hostile nearby to open. One that comes close doesn't close
   them.
+- **An unplugged controller** doesn't pause either: that player stands still until a device
+  takes them over.
 
 ## Saves
 - **The host keeps the run:** the run save is in the host's profile and holds every player's
   character and things, as in couch co-op ([coop.md](coop.md#floors-loot-and-leaving)). Only the
   host can continue it.
-- **Continuing online:** the host continues the run and opens the lobby. Each guest gets their own
-  character back: a profile has an ID, and the save remembers which profile played which
-  character. A character whose player doesn't come stays out of the run.
+- **Continuing online:** the host continues the run and opens the lobby. Each guest machine gets
+  its own characters back: a profile has an ID, and the save remembers which profile's machine
+  played which characters. A character whose player doesn't come stays out of the run.
 - **The run's past life is the host's:** the chance of Past Knowledge Orbs in chests, and what an
   orb gives back, come from the host's profile.
-- **Guests take home** their profile's numbers (runs, victories, best depth, play time), the
-  run's leaderboard entry with the whole party, and the past life of the character they played
-  ([progression.md](progression.md#past-life)).
+- **Guests take home** their profile's numbers (runs, victories, best depth, play time) and the
+  run's leaderboard entry with the whole party.
+- **Every profile records the joint past life:** the whole party's XP added together, as in
+  couch co-op ([progression.md](progression.md#past-life)).
 
 ## Leaving
-- **A guest leaves** (through the pause menu, or the connection is lost):
-  - their character disappears from the world, carrying its things;
-  - the host keeps the character in the run, and saves it, so the guest can rejoin with the same
-    code or address and appear next to Player 1;
+- **A guest leaves** (through the pause menu, or the connection is lost), with every player on
+  their machine:
+  - their characters disappear from the world, carrying their things;
+  - the host keeps the characters in the run, and saves them, so the guest can rejoin with the
+    same code or address and appear next to Player 1;
   - the run goes on with whoever is left, and ends when every player still there is down.
 - **The host leaves:** the session ends for everyone. Guests return to the main menu with a
   message. The run stays in the host's save, at the start of the last floor anyone entered.
@@ -144,8 +154,8 @@ Online co-op relies on rules every module already follows (`CLAUDE.md`):
 What today's code does that online must change:
 - **Rolls in draw order:** combat (crits, aim spread), runes, crafting, throwing and monsters (AI
   and their drops) each draw from one stream that lasts the floor or the run, so a result depends
-  on everything rolled before it. That stays correct only if one machine rolls: **guests never
-  roll**, the host does all of it.
+  on everything rolled before it. Two machines rolling would soon disagree, so **guests never
+  roll**: the host does all of it.
 - **Things named by `Entity`:** every intent and fact names its player, target or item holder by
   `Entity`, which differs on every machine. Players have `PlayerSlot`, and what a floor builds has
   `SpawnIndex`; minions, drops, projectiles and thrown potions have no lasting number yet.
@@ -155,6 +165,7 @@ What today's code does that online must change:
 - **The run's state is local:** floor memory (opened doors, gathered plants), known spells and
   potion knowledge live on each machine. Guests take the host's copy and its updates.
 - **Devices are local:** a player is driven by the keyboard and mouse or a controller; there is
-  no remote player yet, and single-player or co-op is worked out from the local party.
+  no remote player yet, and single-player or co-op is worked out from the local party, so a
+  machine with one local player in an online run would think it plays alone.
 - **Saves don't know profiles:** a run save lists the players by slot, without whose profile
   played each.
