@@ -60,6 +60,7 @@ Each decision is written into the design doc named; the docs are the source of t
 | 53 | [Design docs: online co-op and modding](53-online-and-modding-docs.md) | docs only: online.md, modding.md | — |
 | 54 | [Balance and feel](54-balance-and-feel.md) | after an M2 playtest: difficulty, content numbers, motion profiles | 39–51 |
 | 55 | [Release builds](55-release-builds.md) | Cargo.toml, tools/release, assets/icon, ui (version) · menus-and-saves.md | — (stage A), all (stage B) |
+| 56 | [Profiles: as many as you like, single-player and co-op](56-profiles.md) | core/profiles, persistence, ui (profile menu, character select), tests | 53 |
 
 ## Suggested rounds
 By default one task runs at a time, merged before the next starts. Up to three can run at once
