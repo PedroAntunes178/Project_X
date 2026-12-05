@@ -67,7 +67,9 @@ Each new run can win back a little of the previous life's experience, but only b
 - **Where orbs appear:** rare on early floors, and more common the closer you get to the depth
   where the past life died. The chance is 30% on that floor, 15% two floors away and 5% ten floors
   away. With no past life saved (a profile's first run), chests never drop orbs.
-- **Co-op: one joint pool.** The past life of a co-op run is every player's XP added together;
+- **Co-op: one joint pool,** kept in co-op profiles only
+  ([menus-and-saves.md](menus-and-saves.md#profiles-and-saves)). The past life of a co-op run is
+  every player's XP added together;
   each player's stats count from their own character's starting stats. The deepest floor
   anyone reached counts. An orb doesn't say whose XP it holds: Player 1 may win back what Player
   2 trained.
