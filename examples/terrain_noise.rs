@@ -16,13 +16,16 @@
 //!    around them.
 //! 5. **Rivers** (optional): a winding band of liquid across the land, like today's.
 //! 6. **Rooms:** circles placed on land, each flattened to one level.
-//! 7. **Bridges:** islands are joined across their shortest gaps: the minimum spanning tree of
-//!    the gaps, plus one or two random extra bridges (so the floor isn't one long chain).
+//! 7. **Bridges and fords:** islands are joined across their shortest gaps: the minimum
+//!    spanning tree of the gaps, plus one or two random extra crossings (so the floor isn't one
+//!    long chain). Where the water between two islands is shallow (its value only a little
+//!    below the sea level), the crossing is a **ford**: a strip of shallow water you wade
+//!    through. Sunk islands a ford reaches stay, as stepping stones.
 //!
 //! The view is top-down: the colour of a cell is its point's terrain (land is lighter the
 //! higher it is), dark lines are cliffs between levels, white circles are rooms, brown lines are
-//! the spanning tree's bridges and orange lines the extra ones. The thin circle is the floor's
-//! edge.
+//! the spanning tree's bridges and orange lines the extra ones; pale teal strips are fords (with a
+//! thin line in the same colours). The thin circle is the floor's edge.
 //!
 //! ## Keys
 //! - `1` `2` `3`: noise kind (value noise as today, Perlin, simplex);
@@ -30,7 +33,7 @@
 //! - `W`/`S`: sea level, `E`/`D`: edge falloff, `R`/`F`: where the falloff starts;
 //! - `T`/`G`: redistribution power, `Y`/`H`: height levels;
 //! - `X`: separator (water, rock, void), `V`: rivers on/off, `I`: smallest island kept,
-//!   `K`: smallest terrace patch kept;
+//!   `K`: smallest terrace patch kept, `O`/`L`: how deep a ford may be;
 //! - `[`/`]`: depth (deeper floors are bigger);
 //! - `Tab`: next preset (the candidates shown to the owner), `N`/`P`: next/previous seed,
 //!   `Space`: one floor or four seeds side by side.
@@ -38,7 +41,8 @@
 //! Every setting can also be given on the command line, e.g.
 //! `PRESET=b SEED=7 VIEW=4 SCREENSHOT=out.png cargo run --example terrain_noise`
 //! (`NOISE=value|perlin|simplex`, `SCALE`, `OCTAVES`, `SEA`, `FALLOFF`, `FADE_FROM`, `POWER`,
-//! `LEVELS`, `SEPARATOR=water|rock|void`, `RIVERS=0|1`, `MIN_ISLAND`, `MIN_TERRACE`, `DEPTH`,
+//! `LEVELS`, `SEPARATOR=water|rock|void`, `RIVERS=0|1`, `MIN_ISLAND`, `MIN_TERRACE`,
+//! `FORD_DEPTH`, `DEPTH`,
 //! `VIEW=1|4`).
 //! The current settings are printed as such a line whenever they change.
 //!
@@ -110,6 +114,9 @@ struct Settings {
     /// Patches of one height level smaller than this (in points) take the level around them,
     /// so terraces don't break up into crumbs of cliff.
     min_terrace: usize,
+    /// Fords: separator less than this far below the sea level (in noise units) is shallow
+    /// enough to wade through. 0 turns fords off; only water has them.
+    ford_depth: f32,
     depth: u32,
 }
 
@@ -127,6 +134,7 @@ const BASE: Settings = Settings {
     rivers: false,
     min_island: 20,
     min_terrace: 12,
+    ford_depth: 0.04,
     depth: 1,
 };
 
@@ -196,6 +204,14 @@ const CROSSINGS_PER_PAIR: usize = 3;
 const CROSSINGS_APART: f32 = 16.0;
 /// How much longer than a pair's shortest gap another crossing may be (millimetres).
 const CROSSING_SLACK: u32 = 6_000;
+/// Where there's shallow water, a ford counts as this much shorter than it is when crossings are
+/// compared (millimetres): a natural path is picked over a bridge unless the bridge is much
+/// shorter.
+const FORD_HEAD_START: u32 = 6_000;
+/// A ford is its path plus this many rings of the shoal around it (water up to `SHOAL` times the
+/// ford depth): a sandbank, not a line.
+const FORD_RINGS: usize = 2;
+const SHOAL: f32 = 2.0;
 const MIN_ISLAND_CHOICES: [usize; 5] = [0, 10, 20, 40, 80];
 const MIN_TERRACE_CHOICES: [usize; 4] = [0, 6, 12, 24];
 
@@ -365,6 +381,8 @@ enum Cell {
     Sea,
     /// Separator enclosed by land: a dip inside an island.
     Lake,
+    /// Shallow water between two islands: walkable, slow.
+    Ford,
 }
 
 impl Cell {
@@ -385,6 +403,8 @@ struct Bridge {
     length: f32,
     /// One of the random extra bridges (not in the spanning tree).
     extra: bool,
+    /// A ford through shallow water, not a bridge.
+    ford: bool,
 }
 
 struct Floor {
@@ -398,6 +418,8 @@ struct Floor {
     bridges: Vec<Bridge>,
     islands: usize,
     sunk: usize,
+    /// Sunk islands a ford reaches, kept as stepping stones.
+    islets: usize,
     lakes: usize,
     land_share: f32,
     /// Land points per height level.
@@ -445,13 +467,13 @@ fn generate(s: &Settings, seed: u64) -> Floor {
         .collect();
 
     // 3. Small islands sink.
-    let mut sunk = 0;
+    let mut sunk = Vec::new();
     for island in components(&grid, |i| cell[i].is_land()) {
         if island.len() < s.min_island {
-            sunk += 1;
-            for p in island {
+            for &p in &island {
                 cell[p] = Cell::Sea;
             }
+            sunk.push(island);
         }
     }
 
@@ -493,7 +515,7 @@ fn generate(s: &Settings, seed: u64) -> Floor {
         .max(1.0) as usize;
     let rooms = place_rooms(&grid, &mut cell, &mut level, radius, rooms_wanted, &mut rng);
 
-    // 7. Islands again (rooms may have widened them), lakes, and the bridges between islands.
+    // 7. Islands again (rooms may have widened them) and lakes.
     let islands = components(&grid, |i| cell[i].is_land());
     let mut lakes = 0;
     for water in components(&grid, |i| !cell[i].is_land()) {
@@ -504,7 +526,46 @@ fn generate(s: &Settings, seed: u64) -> Floor {
             }
         }
     }
-    let bridges = build_bridges(&grid, &cell, &islands, radius, &mut rng);
+
+    // 8. Bridges and fords between the islands. Shallow water is water whose value is only a
+    //    little below the sea level: the noise's gentle saddles between two islands (and the
+    //    sunk islands, which are above it). The edge fade makes the water near the edge deep.
+    let fords_on = s.separator == Separator::Water && s.ford_depth > 0.0;
+    let shallow: Vec<bool> = (0..n)
+        .map(|i| fords_on && !cell[i].is_land() && inside(i) && value[i] >= s.sea - s.ford_depth)
+        .collect();
+    let bridges = build_crossings(&grid, &cell, &shallow, &islands, radius, &mut rng);
+    // A ford is its path widened by a ring or two of the shoal around it.
+    let shoal = |i: usize| {
+        fords_on && !cell[i].is_land() && inside(i) && value[i] >= s.sea - SHOAL * s.ford_depth
+    };
+    let mut ford: Vec<usize> = bridges
+        .iter()
+        .filter(|b| b.ford)
+        .flat_map(|b| b.points.iter().copied())
+        .filter(|&p| shallow[p])
+        .collect();
+    for _ in 0..FORD_RINGS {
+        let ring: Vec<usize> = ford
+            .iter()
+            .flat_map(|&p| grid.neighbors[p].iter().map(|b| b.index()))
+            .filter(|&q| shoal(q))
+            .collect();
+        ford.extend(ring);
+    }
+    for &p in &ford {
+        cell[p] = Cell::Ford;
+    }
+    // Sunk islands a ford reaches come back: stepping stones in the shallows (lowest level).
+    let mut islets = 0;
+    for islet in &sunk {
+        if islet.iter().any(|&p| cell[p] == Cell::Ford) {
+            islets += 1;
+            for &p in islet {
+                cell[p] = Cell::Land;
+            }
+        }
+    }
 
     let floor_points = (0..n).filter(|&i| inside(i)).count().max(1);
     let land_points = (0..n).filter(|&i| cell[i].is_land()).count();
@@ -518,7 +579,8 @@ fn generate(s: &Settings, seed: u64) -> Floor {
         seed,
         radius,
         islands: islands.len(),
-        sunk,
+        sunk: sunk.len() - islets,
+        islets,
         lakes,
         land_share: land_points as f32 / floor_points as f32,
         grid,
@@ -694,29 +756,129 @@ fn place_rooms(
     rooms
 }
 
-/// The shortest gap between two islands: a candidate bridge.
+/// A place where two islands' searches meet: a candidate crossing.
 struct Gap {
     islands: (usize, usize),
-    /// In millimetres, over the separator.
+    /// In millimetres, over the water (or other separator).
     length: u32,
+    /// What it counts as when crossings are compared: its length, minus `FORD_HEAD_START`
+    /// for a ford.
+    cost: u32,
     /// The two neighbouring points where the searches from both islands met.
     ends: (usize, usize),
+    ford: bool,
 }
 
-/// Joins the islands across their shortest gaps.
+/// A search spreading out from every island's shore at once (Dijkstra with many starts), over
+/// the points `passable` allows: each point reached learns which island is nearest, how far it
+/// is (millimetres, so the heap can order them) and the step it came from.
+struct Reach {
+    dist: Vec<u32>,
+    owner: Vec<usize>,
+    parent: Vec<usize>,
+}
+
+impl Reach {
+    fn from_shores(
+        grid: &FloorGrid,
+        island_of: &[usize],
+        passable: impl Fn(usize) -> bool,
+    ) -> Self {
+        let n = grid.len();
+        let pos = |i: usize| grid.points[i].pos;
+        let mut reach = Reach {
+            dist: vec![u32::MAX; n],
+            owner: vec![usize::MAX; n],
+            parent: vec![usize::MAX; n],
+        };
+        let mut heap = BinaryHeap::new();
+        for (i, &island) in island_of.iter().enumerate() {
+            let shore =
+                island != usize::MAX && grid.neighbors[i].iter().any(|b| passable(b.index()));
+            if shore {
+                reach.dist[i] = 0;
+                reach.owner[i] = island;
+                heap.push(Reverse((0, i)));
+            }
+        }
+        while let Some(Reverse((d, a))) = heap.pop() {
+            if d > reach.dist[a] {
+                continue;
+            }
+            for b in &grid.neighbors[a] {
+                let b = b.index();
+                if !passable(b) {
+                    continue;
+                }
+                let nd = d + (pos(a).distance(pos(b)) * 1000.0) as u32;
+                if nd < reach.dist[b] {
+                    reach.dist[b] = nd;
+                    reach.owner[b] = reach.owner[a];
+                    reach.parent[b] = a;
+                    heap.push(Reverse((nd, b)));
+                }
+            }
+        }
+        reach
+    }
+
+    /// Every place where the areas of two islands meet. Its length is the sum of both
+    /// distances (plus the step between the two points).
+    fn gaps(&self, grid: &FloorGrid, ford: bool) -> Vec<Gap> {
+        let pos = |i: usize| grid.points[i].pos;
+        let mut gaps = Vec::new();
+        for a in 0..grid.len() {
+            for b in &grid.neighbors[a] {
+                let b = b.index();
+                let (oa, ob) = (self.owner[a], self.owner[b]);
+                if a > b || oa == usize::MAX || ob == usize::MAX || oa == ob {
+                    continue;
+                }
+                let length =
+                    self.dist[a] + self.dist[b] + (pos(a).distance(pos(b)) * 1000.0) as u32;
+                gaps.push(Gap {
+                    islands: (oa.min(ob), oa.max(ob)),
+                    length,
+                    cost: if ford {
+                        length.saturating_sub(FORD_HEAD_START)
+                    } else {
+                        length
+                    },
+                    ends: (a, b),
+                    ford,
+                });
+            }
+        }
+        gaps
+    }
+
+    /// The points from the shore to `i`.
+    fn trace(&self, mut i: usize) -> Vec<usize> {
+        let mut path = vec![i];
+        while self.parent[i] != usize::MAX {
+            i = self.parent[i];
+            path.push(i);
+        }
+        path
+    }
+}
+
+/// Joins the islands with bridges and fords.
 ///
-/// 1. A search spreads out over the separator from every island's shore at once (Dijkstra with
-///    many starts), so each separator point learns which island is nearest and how far it is.
-/// 2. Where the areas of two islands meet, there's a gap between them; its length is the sum
-///    of both distances. The shortest gap of each pair of islands is a candidate bridge, and so
-///    are a few more crossings between the same two islands, if they're well away from the
-///    others and not much longer (the far end of a long channel, say).
+/// 1. Two searches spread out from every island's shore at once (see `Reach`): one over all
+///    the water, for bridges, and one over shallow water only, for fords.
+/// 2. Where the areas of two islands meet, there's a gap between them. The shortest gap of each
+///    pair of islands is a candidate crossing, and so are a few more between the same two
+///    islands, if they're well away from the others and not much longer (the far end of a long
+///    channel, say). A ford counts as `FORD_HEAD_START` shorter than it is, so where there is
+///    shallow water a ford is chosen over a bridge unless the bridge is much shorter.
 /// 3. Kruskal's algorithm keeps the shortest candidates that join islands not yet joined: the
 ///    minimum spanning tree. Then a few random extras (one or two on the smallest floor, more
 ///    on bigger ones), from the shortest ones left.
-fn build_bridges(
+fn build_crossings(
     grid: &FloorGrid,
     cell: &[Cell],
+    shallow: &[bool],
     islands: &[Vec<usize>],
     radius: f32,
     rng: &mut ChaCha8Rng,
@@ -729,60 +891,20 @@ fn build_bridges(
             island_of[p] = k;
         }
     }
-    let crossable = |i: usize| !cell[i].is_land() && pos(i).length() < radius;
 
-    // 1. The multi-start search. Distances are kept in millimetres so the heap can order them.
-    let mut dist = vec![u32::MAX; n];
-    let mut owner = vec![usize::MAX; n];
-    let mut parent = vec![usize::MAX; n];
-    let mut heap = BinaryHeap::new();
-    for i in 0..n {
-        let shore = cell[i].is_land() && grid.neighbors[i].iter().any(|b| crossable(b.index()));
-        if shore {
-            dist[i] = 0;
-            owner[i] = island_of[i];
-            heap.push(Reverse((0, i)));
-        }
-    }
-    while let Some(Reverse((d, a))) = heap.pop() {
-        if d > dist[a] {
-            continue;
-        }
-        for b in &grid.neighbors[a] {
-            let b = b.index();
-            if !crossable(b) {
-                continue;
-            }
-            let nd = d + (pos(a).distance(pos(b)) * 1000.0) as u32;
-            if nd < dist[b] {
-                dist[b] = nd;
-                owner[b] = owner[a];
-                parent[b] = a;
-                heap.push(Reverse((nd, b)));
-            }
-        }
-    }
+    // 1. The two searches.
+    let water = Reach::from_shores(grid, &island_of, |i| {
+        !cell[i].is_land() && pos(i).length() < radius
+    });
+    let shoals = Reach::from_shores(grid, &island_of, |i| shallow[i]);
 
-    // 2. Every place where two islands' searches meet is a possible crossing.
-    let mut crossings: Vec<Gap> = Vec::new();
-    for a in 0..n {
-        for b in &grid.neighbors[a] {
-            let b = b.index();
-            let (oa, ob) = (owner[a], owner[b]);
-            if a > b || oa == usize::MAX || ob == usize::MAX || oa == ob {
-                continue;
-            }
-            crossings.push(Gap {
-                islands: (oa.min(ob), oa.max(ob)),
-                length: dist[a] + dist[b] + (pos(a).distance(pos(b)) * 1000.0) as u32,
-                ends: (a, b),
-            });
-        }
-    }
-    // Shortest first; ties by islands and points, so the result never depends on sort details.
-    crossings.sort_by_key(|gap| (gap.length, gap.islands, gap.ends));
-    // Keep, per pair of islands, the shortest crossing and up to two more that are far from
-    // the ones kept and at most `CROSSING_SLACK` longer than the shortest.
+    // 2. Every place where two islands' searches meet is a possible crossing. Cheapest first;
+    //    ties by islands and points, so the result never depends on sort details.
+    let mut crossings = water.gaps(grid, false);
+    crossings.extend(shoals.gaps(grid, true));
+    crossings.sort_by_key(|gap| (gap.cost, gap.islands, gap.ends, gap.ford));
+    // Keep, per pair of islands, the cheapest crossing and up to two more that are far from
+    // the ones kept and cost at most `CROSSING_SLACK` more than the cheapest.
     let middle = |gap: &Gap| (pos(gap.ends.0) + pos(gap.ends.1)) / 2.0;
     let mut kept: HashMap<(usize, usize), Vec<&Gap>> = HashMap::new();
     let mut candidates: Vec<&Gap> = Vec::new();
@@ -790,9 +912,9 @@ fn build_bridges(
         let pair = kept.entry(gap.islands).or_default();
         let fits = match pair.first() {
             None => true,
-            Some(shortest) => {
+            Some(cheapest) => {
                 pair.len() < CROSSINGS_PER_PAIR
-                    && gap.length <= shortest.length + CROSSING_SLACK
+                    && gap.cost <= cheapest.cost + CROSSING_SLACK
                     && pair
                         .iter()
                         .all(|other| middle(other).distance(middle(gap)) >= CROSSINGS_APART)
@@ -813,22 +935,16 @@ fn build_bridges(
         }
         i
     }
-    let trace = |mut i: usize| {
-        let mut path = vec![i];
-        while parent[i] != usize::MAX {
-            i = parent[i];
-            path.push(i);
-        }
-        path
-    };
-    let bridge = |gap: &Gap, extra: bool| {
-        let mut points = trace(gap.ends.0);
+    let crossing = |gap: &Gap, extra: bool| {
+        let reach = if gap.ford { &shoals } else { &water };
+        let mut points = reach.trace(gap.ends.0);
         points.reverse();
-        points.extend(trace(gap.ends.1));
+        points.extend(reach.trace(gap.ends.1));
         Bridge {
             points,
             length: gap.length as f32 / 1000.0,
             extra,
+            ford: gap.ford,
         }
     };
     let mut bridges = Vec::new();
@@ -842,11 +958,11 @@ fn build_bridges(
             left.push(candidate);
         } else {
             group[ra] = rb;
-            bridges.push(bridge(candidate, false));
+            bridges.push(crossing(candidate, false));
         }
     }
     // One or two extras on floor 1's size; bigger floors get proportionally more (same number
-    // per area, like rooms). Picked at random from the shortest gaps left: twice as many as
+    // per area, like rooms). Picked at random from the cheapest gaps left: twice as many as
     // wanted, at least four.
     let area = (radius / floor_radius(1)).powi(2);
     let wanted = (rng.random_range(1..=2usize) as f32 * area).round() as usize;
@@ -854,7 +970,7 @@ fn build_bridges(
     let mut pool: Vec<_> = left.into_iter().take((2 * extras).max(4)).collect();
     for _ in 0..extras {
         let pick = pool.remove(rng.random_range(0..pool.len()));
-        bridges.push(bridge(pick, true));
+        bridges.push(crossing(pick, true));
     }
     bridges
 }
@@ -980,6 +1096,7 @@ fn settings_from_env() -> (Settings, Option<usize>) {
     s.rivers = env::<u32>("RIVERS").map_or(s.rivers, |r| r != 0);
     s.min_island = env("MIN_ISLAND").unwrap_or(s.min_island);
     s.min_terrace = env("MIN_TERRACE").unwrap_or(s.min_terrace);
+    s.ford_depth = env("FORD_DEPTH").unwrap_or(s.ford_depth);
     s.depth = env("DEPTH").unwrap_or(s.depth).max(1);
     // Still the preset, unless something was changed.
     (s, (PRESETS[preset].1 == s).then_some(preset))
@@ -990,7 +1107,8 @@ fn as_env_line(state: &State) -> String {
     let s = &state.settings;
     format!(
         "SEED={} VIEW={} NOISE={} SCALE={} OCTAVES={} SEA={:.2} FALLOFF={:.2} FADE_FROM={:.2} \
-         POWER={:.1} LEVELS={} SEPARATOR={} RIVERS={} MIN_ISLAND={} MIN_TERRACE={} DEPTH={}",
+         POWER={:.1} LEVELS={} SEPARATOR={} RIVERS={} MIN_ISLAND={} MIN_TERRACE={} \
+         FORD_DEPTH={:.2} DEPTH={}",
         state.seed,
         if state.four { 4 } else { 1 },
         format!("{:?}", s.noise).to_lowercase(),
@@ -1005,6 +1123,7 @@ fn as_env_line(state: &State) -> String {
         s.rivers as u8,
         s.min_island,
         s.min_terrace,
+        s.ford_depth,
         s.depth,
     )
 }
@@ -1045,6 +1164,14 @@ fn keys(input: Res<ButtonInput<KeyCode>>, mut state: ResMut<State>) {
         0.95,
     );
     nudge(KeyCode::KeyT, KeyCode::KeyG, &mut s.power, 0.1, 0.3, 4.0);
+    nudge(
+        KeyCode::KeyO,
+        KeyCode::KeyL,
+        &mut s.ford_depth,
+        0.01,
+        0.0,
+        0.2,
+    );
     if pressed(KeyCode::KeyU) {
         s.octaves = (s.octaves + 1).min(6);
     }
@@ -1147,20 +1274,29 @@ fn rebuild(
             Mesh2d(meshes.add(floor_mesh(floor, &s, *offset))),
             MeshMaterial2d(material.clone()),
         ));
-        let bridges = floor.bridges.iter().filter(|b| !b.extra).count();
+        let count = |ford: bool, extra: bool| {
+            floor
+                .bridges
+                .iter()
+                .filter(|b| b.ford == ford && b.extra == extra)
+                .count()
+        };
         let longest = floor.bridges.iter().map(|b| b.length).fold(0.0, f32::max);
         let label = format!(
-            "seed {}: land {:.0}%, {} islands ({} sunk), {} lakes\n\
-             {} rooms of {}, {} + {} bridges, longest {:.0} m",
+            "seed {}: land {:.0}%, {} islands ({} sunk, {} islets), {} lakes\n\
+             {} rooms of {}, {} + {} bridges, {} + {} fords, longest {:.0} m",
             floor.seed,
             floor.land_share * 100.0,
             floor.islands,
             floor.sunk,
+            floor.islets,
             floor.lakes,
             floor.rooms.len(),
             floor.rooms_wanted,
-            bridges,
-            floor.bridges.len() - bridges,
+            count(false, false),
+            count(false, true),
+            count(true, false),
+            count(true, true),
             longest,
         );
         commands.spawn((
@@ -1241,6 +1377,7 @@ fn hud_text(state: &State, floors: &[(Floor, Vec2)]) -> String {
         format!("[V] rivers: {}", if s.rivers { "on" } else { "off" }),
         format!("[I] smallest island: {} points", s.min_island),
         format!("[K] smallest terrace patch: {} points", s.min_terrace),
+        format!("[O/L] ford depth: {:.2} below the sea level", s.ford_depth),
         "[ [ ] ] depth".to_string(),
         String::new(),
         "[Tab] next preset   [N/P] seeds".to_string(),
@@ -1251,6 +1388,7 @@ fn hud_text(state: &State, floors: &[(Floor, Vec2)]) -> String {
         "White circles: rooms (flat)".to_string(),
         "Brown: spanning-tree bridges".to_string(),
         "Orange: extra bridges".to_string(),
+        "Pale teal + thin line: fords (shallow water)".to_string(),
         "Lakes: lighter than the sea".to_string(),
     ];
     lines.join("\n")
@@ -1271,6 +1409,8 @@ fn point_color(floor: &Floor, s: &Settings, i: usize) -> Color {
         Cell::Sea => separator(false),
         Cell::Lake => separator(true),
         Cell::River => Color::srgb(0.38, 0.78, 0.88),
+        // Light, with the sandy bed showing through.
+        Cell::Ford => Color::srgb(0.6, 0.8, 0.74),
         Cell::Land => {
             // Lowlands green, then drier, then pale stone at the top.
             const RAMP: [(f32, f32, f32); 6] = [
@@ -1363,6 +1503,16 @@ fn draw_overlays(shown: Res<Shown>, mut gizmos: Gizmos, mut bridges: Gizmos<Brid
             );
         }
         for bridge in &floor.bridges {
+            if bridge.ford {
+                // The shallows show the ford; a thin line shows which islands it joins.
+                let color = if bridge.extra {
+                    Color::srgb(1.0, 0.55, 0.1)
+                } else {
+                    Color::srgb(0.55, 0.3, 0.12)
+                };
+                gizmos.linestrip_2d(bridge.points.iter().map(|&p| at(p)), color);
+                continue;
+            }
             let color = if bridge.extra {
                 Color::srgb(1.0, 0.55, 0.1)
             } else {
@@ -1419,7 +1569,8 @@ fn sweep(s: &Settings) {
         .count();
     println!(
         "land {:.0}%  islands {:.1} (one island on {}/{SEEDS})  sunk {:.1}  lakes {:.1}  \
-         rooms {:.1}/{:.1} (short on {}/{SEEDS})  bridges {:.1} ({:.1} extra)  longest {:.1} m (max {:.0} m)  land at the rim on {}/{SEEDS}",
+         rooms {:.1}/{:.1} (short on {}/{SEEDS})  bridges {:.1} ({:.1} extra)  \
+         fords {:.1} ({:.1} extra, {:.0}% of crossings)  islets {:.1}  longest {:.1} m (max {:.0} m)  land at the rim on {}/{SEEDS}",
         mean(&|f| f.land_share) * 100.0,
         mean(&|f| f.islands as f32),
         one_island,
@@ -1428,8 +1579,17 @@ fn sweep(s: &Settings) {
         mean(&|f| f.rooms.len() as f32),
         mean(&|f| f.rooms_wanted as f32),
         short_of_rooms,
-        mean(&|f| f.bridges.len() as f32),
-        mean(&|f| f.bridges.iter().filter(|b| b.extra).count() as f32),
+        mean(&|f| f.bridges.iter().filter(|b| !b.ford).count() as f32),
+        mean(&|f| f.bridges.iter().filter(|b| b.extra && !b.ford).count() as f32),
+        mean(&|f| f.bridges.iter().filter(|b| b.ford).count() as f32),
+        mean(&|f| f.bridges.iter().filter(|b| b.extra && b.ford).count() as f32),
+        floors
+            .iter()
+            .map(|f| f.bridges.iter().filter(|b| b.ford).count())
+            .sum::<usize>() as f32
+            * 100.0
+            / floors.iter().map(|f| f.bridges.len()).sum::<usize>().max(1) as f32,
+        mean(&|f| f.islets as f32),
         mean(&|f| longest(f)),
         floors.iter().map(longest).fold(0.0, f32::max),
         at_rim,
