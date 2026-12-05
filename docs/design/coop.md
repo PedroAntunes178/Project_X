@@ -1,13 +1,15 @@
 # Co-op
 
-Two to four players play together on one machine (couch co-op), each with their own device.
+Two to four players play together on one machine (couch co-op), each with their own device, in a
+co-op profile ([menus-and-saves.md](menus-and-saves.md#profiles-and-saves)).
 Online co-op plays the same over a network ([online.md](online.md)).
 
 **Code:** `src/player/devices.rs`, `src/camera/`, `src/ui/` (HUD, lobby, window owners),
 `src/persistence/`.
 
 ## Joining
-- **At character select,** a controller joins with Start and the keyboard with J.
+- **At character select** of a co-op profile, a controller joins with Start and the keyboard
+  with J.
 - **Picking:** each player moves their own cursor (left/right) and picks a character; any of
   them, the same one too.
 - **Readying:** A or Enter readies. B or Esc un-readies, and pressed again, leaves. The run starts

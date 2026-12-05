@@ -11,24 +11,30 @@ floors, rules and camera. This doc covers only what the network changes.
 - **Guests** join the host's game. Each guest's game builds the floors itself from the seed,
   draws the world, moves its own characters and sends what its players do.
 - **No dedicated server:** the host plays too, and the session lasts as long as the host stays.
-- **Couch and online mix:** a machine can bring more than one player, each with their own device,
-  up to four players in all (two on a sofa and two friends online, say). Each machine splits its
+- **At most four players** in all, as on one screen, however many machines they play on.
+- **Couch and online mix:** a machine can bring more than one player, each with their own device
+  (two on a sofa and two friends online, say). Each machine splits its
   own screen among its own players, as on one screen ([coop.md](coop.md#camera)); a machine with
   one player shows only that player.
 
 ## Connecting
-- **By address:** the host's lobby shows its address and port, and a guest types them in. This
-  works on a home network; over the internet the host must forward the port on their router.
-- **By code:** the host's lobby shows a short code (`KX7-4PM`), and guests type it in.
-  - A *rendezvous* service hands out the codes and introduces the machines, so they can connect
-    directly even behind home routers.
-  - When a direct connection fails, a *relay* passes the traffic along.
+- **By code,** the usual way: the host's lobby shows a short code (`KX7-4PM`), and guests type
+  it in.
+  - A small server of our own hands out the codes and introduces the machines, so they can
+    connect directly even behind home routers (a *rendezvous*).
+  - When a direct connection fails, the same server passes the traffic along (a *relay*).
+  - The game finds the server by a domain name, never a fixed address, so the server can move
+    without breaking builds already handed out.
+- **By address,** the fallback: the host's lobby also shows its address and port, and a guest can
+  type them in under "Join by address". It works on a home network with no internet, for testing,
+  and when the server is down; over the internet the host must forward the port on their
+  router.
 - **The lobby** is character select ([coop.md](coop.md#joining)): guests arrive there, and each
   machine's players join, pick and ready up like couch players. Player slots go in the order
   players joined, whichever machine they are on. Nobody joins a run already under way, except to rejoin it
   ([Leaving](#leaving)).
 
-Codes need a rendezvous and a relay. The choices:
+The choices for codes, and why it is our own server:
 
 | | Address only | Our own server | Steam | Epic Online Services |
 |---|---|---|---|---|
@@ -38,8 +44,9 @@ Codes need a rendezvous and a relay. The choices:
 | **Invites** | none | codes | Steam friends and invites | codes, or friends with Epic accounts |
 | **In Rust** | plain UDP | plain UDP, plus a small server program | a maintained crate | C SDK, thin Rust bindings |
 
-Joining by address comes first: it needs nothing outside the game. Codes come next, through a
-small server of our own: it works for everyone on every system, with no store account.
+Our own server works for everyone on every system, with no store account, and a home server
+can run it: a relayed session needs about 30 KB/s. A code only leads to an address, so joining by
+address comes almost free with it.
 
 ## What travels
 Floors are never sent: every machine builds the same floor from the seed and the packs
@@ -112,6 +119,8 @@ On one screen, a window or the pause menu freezes the game for everyone
 - **The host keeps the run:** the run save is in the host's profile and holds every player's
   character and things, as in couch co-op ([coop.md](coop.md#floors-loot-and-leaving)). Only the
   host can continue it.
+- **Co-op profiles:** every machine plays an online run with one of its co-op profiles
+  ([menus-and-saves.md](menus-and-saves.md#profiles-and-saves)).
 - **Continuing online:** the host continues the run and opens the lobby. Each guest machine gets
   its own characters back: a profile has an ID, and the save remembers which profile's machine
   played which characters. A character whose player doesn't come stays out of the run.
@@ -119,8 +128,8 @@ On one screen, a window or the pause menu freezes the game for everyone
   orb gives back, come from the host's profile.
 - **Guests take home** their profile's numbers (runs, victories, best depth, play time) and the
   run's leaderboard entry with the whole party.
-- **Every profile records the joint past life:** the whole party's XP added together, as in
-  couch co-op ([progression.md](progression.md#past-life)).
+- **Every machine's co-op profile records the joint past life** of the party
+  ([progression.md](progression.md#past-life)).
 
 ## Leaving
 - **A guest leaves** (through the pause menu, or the connection is lost), with every player on
