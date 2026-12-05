@@ -704,7 +704,8 @@ struct Gap {
 /// 2. Where the areas of two islands meet, there's a gap between them; its length is the sum
 ///    of both distances. The shortest gap of each pair of islands is a candidate bridge.
 /// 3. Kruskal's algorithm keeps the shortest candidates that join islands not yet joined: the
-///    minimum spanning tree. Then one or two random extras, from the shortest ones left.
+///    minimum spanning tree. Then a few random extras (one or two on the smallest floor, more
+///    on bigger ones), from the shortest ones left.
 fn build_bridges(
     grid: &FloorGrid,
     cell: &[Cell],
@@ -823,8 +824,13 @@ fn build_bridges(
             bridges.push(bridge(candidate, false));
         }
     }
-    let extras = rng.random_range(1..=2usize).min(left.len());
-    let mut pool: Vec<_> = left.into_iter().take(4).collect();
+    // One or two extras on floor 1's size; bigger floors get proportionally more (same number
+    // per area, like rooms). Picked at random from the shortest gaps left: twice as many as
+    // wanted, at least four.
+    let area = (radius / floor_radius(1)).powi(2);
+    let wanted = (rng.random_range(1..=2usize) as f32 * area).round() as usize;
+    let extras = wanted.min(left.len());
+    let mut pool: Vec<_> = left.into_iter().take((2 * extras).max(4)).collect();
     for _ in 0..extras {
         let pick = pool.remove(rng.random_range(0..pool.len()));
         bridges.push(bridge(pick, true));
@@ -1392,7 +1398,7 @@ fn sweep(s: &Settings) {
         .count();
     println!(
         "land {:.0}%  islands {:.1} (one island on {}/{SEEDS})  sunk {:.1}  lakes {:.1}  \
-         rooms {:.1}/{:.1} (short on {}/{SEEDS})  bridges {:.1}  longest {:.1} m (max {:.0} m)  land at the rim on {}/{SEEDS}",
+         rooms {:.1}/{:.1} (short on {}/{SEEDS})  bridges {:.1} ({:.1} extra)  longest {:.1} m (max {:.0} m)  land at the rim on {}/{SEEDS}",
         mean(&|f| f.land_share) * 100.0,
         mean(&|f| f.islands as f32),
         one_island,
@@ -1402,6 +1408,7 @@ fn sweep(s: &Settings) {
         mean(&|f| f.rooms_wanted as f32),
         short_of_rooms,
         mean(&|f| f.bridges.len() as f32),
+        mean(&|f| f.bridges.iter().filter(|b| b.extra).count() as f32),
         mean(&|f| longest(f)),
         floors.iter().map(longest).fold(0.0, f32::max),
         at_rim,
