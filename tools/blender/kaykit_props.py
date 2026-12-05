@@ -26,7 +26,7 @@ Blender (this script runs in it, and it saves kaykit_props.blend to look at); do
 script means any change is repeatable: edit a line, run it again, every model is rebuilt.
 
 ------------------------------------------------------------------------------------------------
-Conventions (see docs/design/rigs.md and the "Art" section of docs/design/game-design.md)
+Conventions (see docs/design/art.md)
 ------------------------------------------------------------------------------------------------
 1 unit = 1 m, Y up in the game (Z up in Blender), facing +Z in the game (Blender -Y).
 - Held items (weapons) have their origin at the grip and point along +Y in the game: the

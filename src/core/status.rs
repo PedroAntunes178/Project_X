@@ -89,6 +89,6 @@ pub enum Effect {
     RevealFloor,
     /// Travel to the last visited city (Returning Feather).
     ReturnToCity,
-    /// Recover part of the past life's XP (Past Knowledge Orb, see `docs/design/past-life.md`).
+    /// Recover part of the past life's XP (Past Knowledge Orb, see `docs/design/progression.md`).
     RecallPastLife,
 }

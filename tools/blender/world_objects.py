@@ -12,7 +12,7 @@ It writes:
 The doors are not here: they are terrain props, built by `terrain_blocks.py`.
 
 ------------------------------------------------------------------------------------------------
-Conventions (see docs/design/rigs.md)
+Conventions (see docs/design/art.md)
 ------------------------------------------------------------------------------------------------
 1 unit = 1 m, the origin at the base, facing +Z in the game (Blender -Y). Every model is one
 mesh object (`RigTemplate::Single`), except named parts the game looks for:

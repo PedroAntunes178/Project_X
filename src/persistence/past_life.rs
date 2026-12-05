@@ -1,5 +1,5 @@
 //! The past-life record: how much XP the last character of a profile earned, so Past Knowledge
-//! Orbs can give a little of it back in the next run. See `docs/design/past-life.md`.
+//! Orbs can give a little of it back in the next run. See `docs/design/progression.md`.
 //!
 //! Only this module *writes* it (on death). Phase 2 (`progression` + `effects`) reads it from
 //! the active profile and draws from `remaining` / `stat_remaining`.

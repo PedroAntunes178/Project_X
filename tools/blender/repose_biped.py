@@ -3,7 +3,7 @@ on it (task 37). The golem, the Rat King and the Stone Warden were made this way
 
 Our humanoids are modelled in Blender as separate stone-like parts named after the body
 (`Body` › `Head`, `ArmLeft`, `ArmRight`, `LegLeft`, `LegRight`, origins at the joints; see
-`docs/design/rigs.md`). This script turns such a .blend into a *skinned* model
+`docs/design/art.md`). This script turns such a .blend into a *skinned* model
 (`RigTemplate::Skinned`) in the standard pose. Run from the project root:
 
     /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \

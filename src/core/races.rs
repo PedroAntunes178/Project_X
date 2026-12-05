@@ -20,7 +20,7 @@
 //! An appearance model is a set of **overlay pieces** named after the rig parts (a chestplate
 //! named `Body`, a pauldron `ArmLeft`, a helmet `Head`...). When the item is equipped, each
 //! piece is attached to the matching part and animates with it. A placeholder appearance
-//! (a single primitive) is attached to `Body`. See `docs/design/rigs.md`.
+//! (a single primitive) is attached to `Body`. See `docs/design/art.md`.
 //!
 //! If an item has no appearance for a body type yet, it still works; it just isn't shown.
 //!

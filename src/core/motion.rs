@@ -241,7 +241,7 @@ pub fn nearest_angle(target: f32, reference: f32) -> f32 {
 /// The rotation that makes a character face `direction` on the ground plane, or `None` if
 /// `direction` has no horizontal part (so we never divide by zero).
 ///
-/// Characters face **+Z** in their own space (the glTF convention, see `docs/design/rigs.md`).
+/// Characters face **+Z** in their own space (the glTF convention, see `docs/design/art.md`).
 /// Careful: Bevy's `Transform::forward()` / `look_to` use −Z as "forward" (the camera
 /// convention), which would make characters walk backwards. A turn of `θ` around Y moves +Z to
 /// `(sin θ, 0, cos θ)`, so `θ = atan2(x, z)` points +Z along the direction.

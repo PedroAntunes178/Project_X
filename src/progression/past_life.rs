@@ -1,5 +1,5 @@
 //! Past Knowledge Orbs: using one gives back part of the past life's XP
-//! (see `docs/design/past-life.md`).
+//! (see `docs/design/progression.md`).
 //!
 //! ```text
 //! effects: orb used ──> RecallPastLifeRequested ──> recall_past_life ──> SkillXpGained / StatXpGained

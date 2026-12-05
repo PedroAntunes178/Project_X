@@ -183,7 +183,7 @@ pub const ORB_FALLOFF_PER_FLOOR: f32 = 0.5;
 
 /// The chance (0..1) that a chest able to hold an orb (`LootTableDef::orb`)
 /// holds a Past Knowledge Orb, given the depth where the past life died (see
-/// `docs/design/past-life.md`):
+/// `docs/design/progression.md`):
 ///
 /// - no past life (`None`, the first run on a profile) → never;
 /// - on the floor where the past life died → `ORB_CHANCE_AT_DEATH_DEPTH` (30%);

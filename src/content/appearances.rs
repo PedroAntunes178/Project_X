@@ -6,7 +6,7 @@
 //! own looks again, give it its own body type and register looks for it here.
 //!
 //! Real appearances are Blender models with overlay pieces named after the body's rig parts
-//! (see `docs/design/rigs.md`). These placeholders are single primitives, attached to `Body`
+//! (see `docs/design/art.md`). These placeholders are single primitives, attached to `Body`
 //! (armor) or `BackSocket` (backpacks), until the real models exist. Items without an
 //! appearance for a body type still work; they just aren't shown.
 

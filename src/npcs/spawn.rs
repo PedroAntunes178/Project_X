@@ -2,7 +2,7 @@
 //!
 //! NPCs are skinned KayKit characters (like the player), animated by KayKit's clips: each has
 //! its own idle (the tavern keeper works) and the greeter waves when a player comes near (see
-//! `docs/design/rigs.md`). They carry a small
+//! `docs/design/art.md`). They carry a small
 //! coloured gem floating above their heads, so you can tell the healer from the merchant at a
 //! glance.
 

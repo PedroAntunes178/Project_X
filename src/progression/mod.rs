@@ -12,7 +12,7 @@
 //!   ([`xp::XpFatigue`]). Other skills and stats are trained by whoever does the action
 //!   (crafting, foraging, runes, combat, player movement) by sending the XP messages.
 //! - **Past Knowledge Orbs** (`RecallPastLifeRequested`) give back part of the past life's XP,
-//!   see `past_life.rs` and `docs/design/past-life.md`.
+//!   see `past_life.rs` and `docs/design/progression.md`.
 //!
 //! ## Formulas for other modules
 //! The pure functions in [`skill_bonuses`] and [`stat_bonuses`] say what levels and stats *do*

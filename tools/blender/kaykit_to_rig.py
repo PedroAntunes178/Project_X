@@ -50,7 +50,7 @@ The textures are colour atlases: an 8 x 4 grid of gradient swatches. Every face 
 swatch, so re-colouring a piece is just moving its UVs to another swatch ("reswatch").
 
 ------------------------------------------------------------------------------------------------
-What this script does (the standard pose, docs/design/rigs.md)
+What this script does (the standard pose, docs/design/art.md)
 ------------------------------------------------------------------------------------------------
 1. Imports the glb and drops everything that isn't skinned to the armature (KayKit files carry
    a stray `Icosphere`). The armature and the skin weights stay; every mesh stays its own

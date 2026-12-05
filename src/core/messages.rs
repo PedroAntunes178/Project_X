@@ -225,7 +225,7 @@ pub struct RunEnded {
 // ---------------------------------------------------------------- item use (effects module)
 
 /// Recover part of the past life's XP (Past Knowledge Orb). Handled in Phase 2
-/// (see `docs/design/past-life.md`).
+/// (see `docs/design/progression.md`).
 #[derive(Message, Debug, Clone, Copy)]
 pub struct RecallPastLifeRequested {
     pub entity: Entity,

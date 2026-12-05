@@ -3,7 +3,7 @@
 //!
 //! Model conventions (for Blender later): 1 unit = 1 meter, Y up, origin at the feet,
 //! export as glTF (`.glb`) into `assets/models/`. Parts are named after a rig template (see
-//! `rigs.rs` and `docs/design/rigs.md`).
+//! `rigs.rs` and `docs/design/art.md`).
 
 use bevy::prelude::*;
 

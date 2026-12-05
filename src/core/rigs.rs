@@ -5,7 +5,7 @@
 //! else is made of rigid parts** (no skinning): each part is a separate low-poly mesh in Blender,
 //! named after its role, and a `RigTemplate` says which part names to expect. Any model that
 //! follows a template's naming animates automatically (walk, look around, attack, react).
-//! See `docs/design/rigs.md` for the Blender naming guide.
+//! See `docs/design/art.md` for the Blender naming guide.
 //!
 //! Animation is purely visual: it moves the model's parts and the visual child of an entity,
 //! never the gameplay entity itself.

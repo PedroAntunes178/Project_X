@@ -1,4 +1,4 @@
-//! Checks the **standard pose** (`docs/design/rigs.md`): every humanoid is built like KayKit's
+//! Checks the **standard pose** (`docs/design/art.md`): every humanoid is built like KayKit's
 //! characters, so one set of animation clips and rules moves them all.
 //!
 //! Every humanoid is a **skinned model** (`RigTemplate::Skinned`, animated by KayKit's clips).
@@ -261,7 +261,7 @@ fn every_skinned_model_has_kaykits_skeleton() {
     }
     assert!(
         report.is_empty(),
-        "skinned models breaking the standard pose (docs/design/rigs.md):\n{}",
+        "skinned models breaking the standard pose (docs/design/art.md):\n{}",
         report.join("\n")
     );
 }
