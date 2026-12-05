@@ -23,7 +23,7 @@
 //!   (except `Settings`, which belong to the player, and `RunState::character` on character
 //!   select). Profiles change through `persistence::api` requests; equipment through
 //!   `inventory::api` intents; pausing through `PauseRequested`.
-//! - Every window gets `ModalWindow` (`core` then freezes single-player).
+//! - Every window gets `ModalWindow` (`core` then freezes the game).
 //! - Everything runs in `Update` (UI is visual), except the rebind capture (`PreUpdate`) and
 //!   the Esc handler (`PostUpdate`); see `api::UiSystems`.
 //! - Sounds: it sends `audio::api::PlaySound` for clicks, windows and toasts.

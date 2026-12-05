@@ -16,7 +16,7 @@
 //! click into an `Activate` event, which our observer [`on_answer`] reads together with the
 //! [`AnswerButton`] component to know which answer it was.
 //!
-//! The window carries `ModalWindow`, so single-player freezes while it is open, and Esc (handled
+//! The window carries `ModalWindow`, so the game freezes while it is open, and Esc (handled
 //! by the UI module) closes it like any other window. Closing the window ends the conversation
 //! ([`on_window_removed`]).
 
@@ -123,7 +123,7 @@ pub(super) fn sync_windows(
                             justify_content: JustifyContent::Center,
                             ..default()
                         },
-                        // Clicks next to the box go through to the game (co-op keeps running).
+                        // Clicks next to the box go through to the game.
                         Pickable::IGNORE,
                     ))
                     .add_child(panel);

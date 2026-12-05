@@ -23,7 +23,7 @@
 //!
 //! ## Which clock?
 //! - Sight, reveal, the map image and the views are bookkeeping and visuals: `Update`, while in
-//!   a run, also while the game is frozen (the full map is a window, and freezes single-player).
+//!   a run, also while the game is frozen (the full map is a window, and freezes the game).
 //! - Opening a secret wall changes walkability (gameplay) and follows movement: `FixedUpdate`,
 //!   only while the game is running.
 //! - Fog of war only sets `Visibility` and moves clouds: `PostUpdate`, right before Bevy

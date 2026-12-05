@@ -12,7 +12,7 @@
 //! component to know what the button means. Buttons from other modules don't have it and are
 //! ignored.
 //!
-//! The window carries `ModalWindow`, so single-player freezes while it is open, and Esc (handled
+//! The window carries `ModalWindow`, so the game freezes while it is open, and Esc (handled
 //! by the UI module) closes it like any other window.
 //!
 //! Colors mirror `ui/theme.rs` so the window looks like the rest of the game.
@@ -559,8 +559,8 @@ fn slot_button(
 // ------------------------------------------------------------------------------ systems
 
 /// Rebuilds a desk window when it's new, after an action, or when the player's bag, gear,
-/// skills or the run's known abilities changed. Closes it if the player died, walked away
-/// (co-op keeps running) or the desk is gone.
+/// skills or the run's known abilities changed. Closes it if the player died, walked away or
+/// the desk is gone (a safeguard: the game is frozen while the window is open).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn refresh_desk_windows(
     mut commands: Commands,

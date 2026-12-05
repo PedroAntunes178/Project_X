@@ -88,7 +88,7 @@ pub struct ToggleInventory {
 /// opens that player's inventory, or closes it when it is already open.
 ///
 /// Still one window at a time on screen: while any window is open, nobody else can open theirs
-/// (the other players keep playing, see `WindowOwner`).
+/// (the game is frozen for everyone while it is open, see `WindowOwner`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn toggle_inventory(
     mut commands: Commands,
@@ -143,7 +143,8 @@ pub fn toggle_inventory(
     }
 }
 
-/// Closes the inventory of a player who went down (co-op: the others keep playing).
+/// Closes the inventory of a player who went down (a safeguard: the game is frozen while it is
+/// open).
 pub fn close_inventory_of_downed_players(
     mut commands: Commands,
     windows: Query<(Entity, &InventoryWindow)>,

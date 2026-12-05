@@ -12,7 +12,7 @@
 //! component to know what the button means. Buttons from other modules don't have it and are
 //! ignored.
 //!
-//! The window carries `ModalWindow`, so single-player freezes while it is open, and Esc (handled
+//! The window carries `ModalWindow`, so the game freezes while it is open, and Esc (handled
 //! by the UI module) closes it like any other window.
 
 use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};

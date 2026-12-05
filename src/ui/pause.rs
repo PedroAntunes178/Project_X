@@ -2,7 +2,7 @@
 //!
 //! ## Who sets the pause state?
 //! Not the UI: `core` owns `PauseState`. The UI only *asks* with `PauseRequested`, and puts
-//! `ModalWindow` on every window it opens (`core` then freezes single-player). The pause menu
+//! `ModalWindow` on every window it opens (`core` then freezes the game). The pause menu
 //! itself appears when `core` enters `PauseState::Paused`: in co-op that happens for every
 //! player at once, whoever pressed Esc.
 //!

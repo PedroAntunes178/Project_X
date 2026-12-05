@@ -30,7 +30,7 @@
 //!
 //! ## Clocks
 //! Talking takes no gameplay time, so everything here is bookkeeping in `Update` (it works
-//! while the dialogue box freezes single-player). The healer changes `Health` directly, which
+//! while the dialogue box freezes the game). The healer changes `Health` directly, which
 //! is fine at any time; items and gold go through `ItemGained`/`GoldGained` like everyone's.
 
 pub mod api;

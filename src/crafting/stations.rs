@@ -115,7 +115,7 @@ pub fn enemies_near(position: Vec3, hostiles: &HostileQuery) -> bool {
 /// is near (then `CraftRefused { EnemiesNear }`, shown as a short notice).
 ///
 /// Runs in `Update` while the game is running: opening a window is bookkeeping, and once the
-/// window is open single-player freezes (`ModalWindow`), so nothing else happens meanwhile.
+/// window is open the game freezes (`ModalWindow`), so nothing else happens meanwhile.
 /// Other modules (foraging, chests, NPCs, rune desks) read the same intents and skip the ones
 /// that aren't theirs, as this system does.
 #[allow(clippy::too_many_arguments)]

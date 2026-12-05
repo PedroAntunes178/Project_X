@@ -17,9 +17,8 @@
 //!    box. Waiting first keeps the window itself out of the screenshot.
 //! 4. Enter writes `report.md` and `state.ron`; Esc deletes the folder. Either closes the window.
 //!
-//! The window has `ModalWindow`, so `core` freezes the game in single-player (and doesn't in
-//! co-op). While it's open we swallow keyboard presses so typing "i" or Space doesn't open the
-//! inventory or map behind it.
+//! The window has `ModalWindow`, so `core` freezes the game (in co-op too). While it's open we
+//! swallow keyboard presses so typing "i" or Space doesn't open the inventory or map behind it.
 //!
 //! **Never crash:** missing resources are skipped (reports work in menus), reading the world
 //! is wrapped in `catch_unwind`, and file errors are logged and shown, not unwrapped.
