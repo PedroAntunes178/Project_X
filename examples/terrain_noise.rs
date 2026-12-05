@@ -190,6 +190,12 @@ const RIVER_SHARE: f32 = 0.07;
 const ROOMS: (u32, u32) = (6, 9);
 const ROOM_SIZE: (f32, f32) = (2.0, 3.5);
 const ROOM_GAP: f32 = 1.5 * POINT_SPACING;
+/// Crossings between the same two islands: at most this many candidates per pair, this far
+/// apart (meters, between their middles).
+const CROSSINGS_PER_PAIR: usize = 3;
+const CROSSINGS_APART: f32 = 16.0;
+/// How much longer than a pair's shortest gap another crossing may be (millimetres).
+const CROSSING_SLACK: u32 = 6_000;
 const MIN_ISLAND_CHOICES: [usize; 5] = [0, 10, 20, 40, 80];
 const MIN_TERRACE_CHOICES: [usize; 4] = [0, 6, 12, 24];
 
@@ -702,7 +708,9 @@ struct Gap {
 /// 1. A search spreads out over the separator from every island's shore at once (Dijkstra with
 ///    many starts), so each separator point learns which island is nearest and how far it is.
 /// 2. Where the areas of two islands meet, there's a gap between them; its length is the sum
-///    of both distances. The shortest gap of each pair of islands is a candidate bridge.
+///    of both distances. The shortest gap of each pair of islands is a candidate bridge, and so
+///    are a few more crossings between the same two islands, if they're well away from the
+///    others and not much longer (the far end of a long channel, say).
 /// 3. Kruskal's algorithm keeps the shortest candidates that join islands not yet joined: the
 ///    minimum spanning tree. Then a few random extras (one or two on the smallest floor, more
 ///    on bigger ones), from the shortest ones left.
@@ -755,8 +763,8 @@ fn build_bridges(
         }
     }
 
-    // 2. The shortest gap of each pair of islands that meet.
-    let mut gaps: HashMap<(usize, usize), Gap> = HashMap::new();
+    // 2. Every place where two islands' searches meet is a possible crossing.
+    let mut crossings: Vec<Gap> = Vec::new();
     for a in 0..n {
         for b in &grid.neighbors[a] {
             let b = b.index();
@@ -764,24 +772,37 @@ fn build_bridges(
             if a > b || oa == usize::MAX || ob == usize::MAX || oa == ob {
                 continue;
             }
-            let length = dist[a] + dist[b] + (pos(a).distance(pos(b)) * 1000.0) as u32;
-            let islands = (oa.min(ob), oa.max(ob));
-            let better = gaps.get(&islands).is_none_or(|old| length < old.length);
-            if better {
-                gaps.insert(
-                    islands,
-                    Gap {
-                        islands,
-                        length,
-                        ends: (a, b),
-                    },
-                );
-            }
+            crossings.push(Gap {
+                islands: (oa.min(ob), oa.max(ob)),
+                length: dist[a] + dist[b] + (pos(a).distance(pos(b)) * 1000.0) as u32,
+                ends: (a, b),
+            });
         }
     }
-    let mut candidates: Vec<Gap> = gaps.into_values().collect();
-    // Shortest first; ties by island numbers, so the result never depends on hash order.
-    candidates.sort_by_key(|gap| (gap.length, gap.islands));
+    // Shortest first; ties by islands and points, so the result never depends on sort details.
+    crossings.sort_by_key(|gap| (gap.length, gap.islands, gap.ends));
+    // Keep, per pair of islands, the shortest crossing and up to two more that are far from
+    // the ones kept and at most `CROSSING_SLACK` longer than the shortest.
+    let middle = |gap: &Gap| (pos(gap.ends.0) + pos(gap.ends.1)) / 2.0;
+    let mut kept: HashMap<(usize, usize), Vec<&Gap>> = HashMap::new();
+    let mut candidates: Vec<&Gap> = Vec::new();
+    for gap in &crossings {
+        let pair = kept.entry(gap.islands).or_default();
+        let fits = match pair.first() {
+            None => true,
+            Some(shortest) => {
+                pair.len() < CROSSINGS_PER_PAIR
+                    && gap.length <= shortest.length + CROSSING_SLACK
+                    && pair
+                        .iter()
+                        .all(|other| middle(other).distance(middle(gap)) >= CROSSINGS_APART)
+            }
+        };
+        if fits {
+            pair.push(gap);
+            candidates.push(gap);
+        }
+    }
 
     // 3. Kruskal: a candidate joins two islands unless they're already joined (union-find).
     let mut group: Vec<usize> = (0..islands.len()).collect();
@@ -812,7 +833,7 @@ fn build_bridges(
     };
     let mut bridges = Vec::new();
     let mut left = Vec::new();
-    for candidate in &candidates {
+    for &candidate in &candidates {
         let (ra, rb) = (
             root(&mut group, candidate.islands.0),
             root(&mut group, candidate.islands.1),
