@@ -22,6 +22,10 @@ pub use super::reach::{REACH_SLACK, can_get_to, within_reach};
 /// what a click would pick.
 pub use super::input::{ClickTarget, CursorPick};
 
+/// Is the mouse over a button (a `SystemParam`)? Only buttons keep clicks from the world; the
+/// HUD lets them through. The UI uses it so the hover outline agrees with what a click does.
+pub use super::input::UiUnderPointer;
+
 /// What a player has selected (by clicking it, with a controller's targeting, or by fighting
 /// back): a monster, chest, NPC, station, loot or plant. On the *player* entity, so each player in co-op
 /// has their own. The player module adds and removes it (from [`SelectIntent`]) and drops it when

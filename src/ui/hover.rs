@@ -7,10 +7,8 @@
 //!
 //! Only the mouse player's pick is shown (in co-op, controller players aim with their
 //! selection instead), and nothing while the game is paused, a window is open or the mouse is
-//! over the UI.
+//! over a button. The HUD lets the mouse through, like it lets clicks through.
 
-use bevy::picking::hover::HoverMap;
-use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
@@ -18,7 +16,7 @@ use crate::art::api::Outline;
 use crate::core::components::{Dead, Player};
 use crate::core::party::ControlledBy;
 use crate::core::states::{AppState, PauseState};
-use crate::player::api::{ClickTarget, CursorPick};
+use crate::player::api::{ClickTarget, CursorPick, UiUnderPointer};
 
 use super::theme;
 
@@ -50,20 +48,12 @@ pub fn spawn_hover_label(mut commands: Commands) {
     ));
 }
 
-/// True while the mouse is over a UI node (button, window, HUD...).
-fn pointer_over_ui(hover_map: Option<&HoverMap>, nodes: &Query<(), With<Node>>) -> bool {
-    hover_map
-        .and_then(|map| map.get(&PointerId::Mouse))
-        .is_some_and(|hovered| hovered.keys().any(|entity| nodes.contains(*entity)))
-}
-
 /// Outlines what a click would pick and shows its name next to the cursor, or hides both.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_hover_label(
     mut commands: Commands,
     pause: Res<State<PauseState>>,
-    hover_map: Option<Res<HoverMap>>,
-    ui_nodes: Query<(), With<Node>>,
+    ui: UiUnderPointer,
     mut picker: CursorPick,
     windows: Query<&Window, With<PrimaryWindow>>,
     players: Query<(&Transform, Option<&ControlledBy>), (With<Player>, Without<Dead>)>,
@@ -85,7 +75,7 @@ pub fn update_hover_label(
         .ok()
         .and_then(Window::cursor_position)
         .filter(|_| running && mouse_player.is_some())
-        .filter(|_| !pointer_over_ui(hover_map.as_deref(), &ui_nodes));
+        .filter(|_| !ui.over_button());
     let fallback_height = mouse_player.map_or(0.0, |(t, _)| t.translation.y);
     let picked =
         cursor

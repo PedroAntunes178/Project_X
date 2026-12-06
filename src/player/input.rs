@@ -39,6 +39,7 @@ use bevy::picking::hover::HoverMap;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
+use bevy::ui_widgets::Button;
 use bevy::window::PrimaryWindow;
 
 use crate::camera::api::CursorCamera;
@@ -321,11 +322,36 @@ fn ground_on_plane(ray: Ray3d, height: f32) -> Option<ClickTarget> {
     Some(ClickTarget::Ground(ray.get_point(distance)))
 }
 
-/// True while the mouse is over a UI node (button, window...): clicks there are for the UI.
-fn pointer_over_ui(hover_map: Option<&HoverMap>, nodes: &Query<(), With<Node>>) -> bool {
-    hover_map
-        .and_then(|map| map.get(&PointerId::Mouse))
-        .is_some_and(|hovered| hovered.keys().any(|entity| nodes.contains(*entity)))
+/// Is the mouse over a part of the UI you can press (a `SystemParam`)? Clicks there are for the
+/// UI. Everything else (the HUD panels, the skill bar, the minimap, labels) lets clicks through
+/// to the world below, so you can walk to a spot under the skill bar.
+///
+/// "Can press" means the node under the mouse, or one of its parents, is a `bevy::ui_widgets::Button` (the
+/// hovered node may be the button's text).
+#[derive(SystemParam)]
+pub struct UiUnderPointer<'w, 's> {
+    /// What Bevy's picking finds under each pointer (UI nodes and more).
+    hover_map: Option<Res<'w, HoverMap>>,
+    pressable: Query<'w, 's, (), With<Button>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl UiUnderPointer<'_, '_> {
+    /// True while the mouse is over a button (or something in one).
+    pub fn over_button(&self) -> bool {
+        let Some(hovered) = self
+            .hover_map
+            .as_deref()
+            .and_then(|map| map.get(&PointerId::Mouse))
+        else {
+            return false;
+        };
+        hovered.keys().any(|&entity| {
+            std::iter::once(entity)
+                .chain(self.parents.iter_ancestors(entity))
+                .any(|e| self.pressable.contains(e))
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -351,6 +377,26 @@ pub struct ClickMarker {
     scale: SecondOrder<f32>,
 }
 
+/// Holding the walk-only button follows the cursor: a new walk when the spot under the cursor
+/// has moved this far (meters) from the last one...
+const FOLLOW_REPATH: f32 = 0.5;
+/// ...but at most this often (seconds), so the path isn't planned again every frame.
+const FOLLOW_INTERVAL: f32 = 0.1;
+
+/// Seconds since the last walk sent while following the cursor, and where it went.
+#[derive(Debug, Default)]
+pub(super) struct Following {
+    since: f32,
+    last: Option<Vec3>,
+}
+
+/// While following the cursor: walk again towards `point`? Only once it has moved
+/// [`FOLLOW_REPATH`] from the `last` walk's destination, and [`FOLLOW_INTERVAL`] has passed.
+pub fn follow_again(last: Option<Vec3>, point: Vec3, since: f32) -> bool {
+    let moved = last.is_none_or(|last| last.distance(point) > FOLLOW_REPATH);
+    moved && since >= FOLLOW_INTERVAL
+}
+
 /// How long the click marker stays, in seconds.
 const MARKER_LIFETIME: f32 = 0.8;
 /// When it starts shrinking.
@@ -366,11 +412,13 @@ const MARKER_SHRINK_AT: f32 = 0.45;
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn mouse_input(
     mut commands: Commands,
+    time: Res<Time>,
     buttons: Res<ButtonInput<MouseButton>>,
     settings: Res<Settings>,
-    hover_map: Option<Res<HoverMap>>,
-    ui_nodes: Query<(), With<Node>>,
+    ui: UiUnderPointer,
     mut picker: CursorPick,
+    // `Local`: kept between runs of this system (holding the walk-only button).
+    mut following: Local<Following>,
     all_players: Query<
         (
             Entity,
@@ -391,11 +439,20 @@ pub(super) fn mouse_input(
 ) {
     let moving = buttons.just_pressed(settings.move_button);
     let other = buttons.just_pressed(settings.select_button());
-    if !moving && !other {
+    let walk_only = settings.other_button == OtherButtonAction::Walk;
+    // Holding the walk-only button (after pressing it in the world) follows the cursor.
+    let held = walk_only
+        && !other
+        && following.last.is_some()
+        && buttons.pressed(settings.select_button());
+    if !held {
+        following.last = None;
+    }
+    if !moving && !other && !held {
         return;
     }
-    if pointer_over_ui(hover_map.as_deref(), &ui_nodes) {
-        debug!("click ignored: the pointer is over the UI");
+    if !held && ui.over_button() {
+        debug!("click ignored: the pointer is over a button");
         return;
     }
     // The mouse belongs to the keyboard player (in single-player: the only player).
@@ -412,12 +469,23 @@ pub(super) fn mouse_input(
     let (moves, attacks, throws, selects) = &mut writers;
 
     // The other button: walk only looks through monsters and things, so it asks for the
-    // ground alone; the rest use the same pick as the move button.
-    if other && settings.other_button == OtherButtonAction::Walk {
+    // ground alone; the rest use the same pick as the move button. Holding it keeps walking
+    // towards the cursor.
+    if (other || held) && walk_only {
+        following.since += time.delta_secs();
         let Some(point) = picker.pick_ground(fallback_height) else {
             return;
         };
-        debug!("walk-only click at {point}");
+        if held {
+            if !follow_again(following.last, point, following.since) {
+                return;
+            }
+        } else {
+            debug!("walk-only click at {point}");
+            spawn_click_marker(&mut commands, &old_markers, point);
+        }
+        following.since = 0.0;
+        following.last = Some(point);
         for &(player, ..) in &players {
             moves.write(MoveToIntent {
                 entity: player,
@@ -425,7 +493,6 @@ pub(super) fn mouse_input(
             });
             commands.entity(player).remove::<PendingInteraction>();
         }
-        spawn_click_marker(&mut commands, &old_markers, point);
         return;
     }
 
@@ -1075,6 +1142,18 @@ mod tests {
             .id();
         app.update();
         assert!(app.world().get_entity(marker).is_err());
+    }
+
+    #[test]
+    fn following_the_cursor_walks_again_only_when_it_moved_and_not_too_often() {
+        let last = Some(Vec3::ZERO);
+        // The cursor moved a meter, a while ago: walk there.
+        assert!(follow_again(last, Vec3::X, 0.2));
+        // Too soon after the last walk.
+        assert!(!follow_again(last, Vec3::X, 0.05));
+        // Barely moved: keep the walk we have.
+        assert!(!follow_again(last, Vec3::X * 0.2, 1.0));
+        assert!(follow_again(None, Vec3::X * 0.2, 1.0));
     }
 
     #[test]

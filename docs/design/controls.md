@@ -24,10 +24,12 @@ show the controller's buttons while it is in use.
 - **The other button** (right if you move with left) does what settings say:
   - **Walk only** (the default): walk to the ground under the cursor, looking through monsters
     and things, to slip past monsters or walk right up to one without attacking it. The
-    selection stays.
+    selection stays. Holding the button keeps walking towards the cursor until you let go.
   - **Select:** select without moving or acting.
   - **Attack here:** stand still and attack once towards the click (at a monster near the
     cursor, at it).
+- **Clicks go through the HUD:** only buttons catch the mouse. The skill bar, the health
+  panel and the minimap let clicks (and the outline) through to the world below them.
 - **You must be able to get there:** a short walk must lead to the thing, so there's no opening
   chests through walls or from the foot of a cliff. Walks stop beside chests, stations and NPCs
   instead of inside them.
