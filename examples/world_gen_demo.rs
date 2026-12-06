@@ -11,7 +11,8 @@
 //! - the floor as a map mesh: islands in their separator (deep liquid, rock or void), terraced
 //!   heights (higher ground is lighter and raised), bridges (brown) and fords (light blue)
 //!   between the islands;
-//! - one dot per floor point, coloured by terrain (legend on screen), at its height;
+//! - one dot per floor point (except the abyss and deep liquid), coloured by terrain (legend on
+//!   screen), at its height;
 //! - grid lines between neighbours on the same level, coloured by height (grey low → orange
 //!   high); a level change without a ramp (a cliff) has no line;
 //! - **rooms**: a ring on every point of the room's outline and a big ring at its centre, in
@@ -465,7 +466,9 @@ fn draw_floor(
     for id in grid.ids() {
         let point = grid.point(id);
         let position = grid.world_pos(id);
-        if point.terrain == Terrain::Void {
+        // The abyss and the deep liquid (the sea) are left to the map mesh: dots there would
+        // hide the islands.
+        if matches!(point.terrain, Terrain::Void | Terrain::Liquid) {
             continue;
         }
         let radius = match point.terrain {
@@ -484,7 +487,7 @@ fn draw_floor(
         }
         for &other in &grid.neighbors[id.index()] {
             let neighbour = grid.point(other);
-            let both_solid = neighbour.terrain != Terrain::Void;
+            let both_solid = !matches!(neighbour.terrain, Terrain::Void | Terrain::Liquid);
             if other > id && both_solid && neighbour.height == point.height {
                 gizmos.line(position, grid.world_pos(other), height_color(point.height));
             } else if other > id && grid.can_step(id, other) {
