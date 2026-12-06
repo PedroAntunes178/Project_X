@@ -8,6 +8,7 @@
 use bevy::prelude::*;
 
 use super::difficulty::layout_hazard_scale;
+use super::grid::Terrain;
 use super::ids::{BiomeId, ItemId, ModelId, SoundId};
 use super::registry::{Definition, Registry};
 
@@ -168,8 +169,32 @@ impl Default for Palette {
     }
 }
 
+/// What lies between a biome's islands (and fills the dips inside them).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Separator {
+    /// Deep liquid (`Terrain::Liquid`): water, icy water, magma... the palette decides the
+    /// look. Where it is shallow between two islands, they can be joined by a ford.
+    Liquid,
+    /// Big cliffs of solid rock (`Terrain::Wall`).
+    Rock,
+    /// Nothing at all (`Terrain::Void`).
+    Void,
+}
+
+impl Separator {
+    /// The terrain kind the separator is made of.
+    pub fn terrain(self) -> Terrain {
+        match self {
+            Separator::Liquid => Terrain::Liquid,
+            Separator::Rock => Terrain::Wall,
+            Separator::Void => Terrain::Void,
+        }
+    }
+}
+
 /// How the floors of a biome are shaped. Read by `world_gen` (see its module docs for the
-/// steps): noise decides where the land is, rooms are placed on it, and walkways found by
+/// steps): one noise value per point decides the land, the separator and the heights, rooms
+/// are placed on the land, the islands are joined by bridges and fords, and walkways found by
 /// pathfinding connect the rooms.
 ///
 /// Every biome uses the same generator; only these numbers differ. Start from one of the
@@ -180,11 +205,13 @@ impl Default for Palette {
 /// get the rules for a specific floor (some hazards grow with depth).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayoutRules {
+    /// What lies between the islands, and in the dips inside them.
+    pub separator: Separator,
     /// Size of the land's noise features, in meters. Small: many small islands and inlets;
     /// large: one or two big, smooth islands.
     pub noise_scale: f32,
-    /// Land threshold (`0..1`): noise above it is ground. Higher = less land, more separate
-    /// islands (walkways bridge the gaps).
+    /// Land threshold (`0..1`, the "sea level"): noise above it is land, below it the
+    /// separator. Higher = less land, more separate islands (bridges and fords join them).
     pub land_threshold: f32,
     /// Number of rooms on a floor of the first floor's size. Bigger (deeper) floors get
     /// proportionally more.
@@ -196,8 +223,8 @@ pub struct LayoutRules {
     /// Walkway width: 1 = a single line of points, 2 or more = a wider path. Bridges and fords
     /// are always one point wide.
     pub walkway_width: (u32, u32),
-    /// Share of the land covered by liquid: rivers (bands) and ponds, crossed by walkways as
-    /// fords or bridges.
+    /// Share of the land covered by rivers (bands) and ponds of liquid, crossed by walkways as
+    /// fords or bridges. 0 = none.
     pub liquid: f32,
     /// Share of the land that is chasms (`Terrain::Void` holes), crossed by bridges.
     pub chasms: f32,
@@ -209,9 +236,13 @@ pub struct LayoutRules {
     /// Share of the open land (outside rooms and walkways) that is solid rock (`Terrain::Wall`).
     /// 1 = caves: rooms and tunnels cut into rock.
     pub rock: f32,
-    /// Height levels above the lowest one: 0 = flat (the default). With levels, every room
-    /// gets a level and walkways climb between them on `Ramp`s.
+    /// Height levels above the lowest one (0 = flat). The land's noise value sets each point's
+    /// level: terraces with cliffs between them. Every room is flattened to one level, and
+    /// walkways climb between levels on `Ramp`s.
     pub height_levels: (u8, u8),
+    /// Redistribution of the heights before they are cut into levels: above 1, wide lowlands
+    /// and rarer, steeper hills; 1 = evenly spread.
+    pub height_power: f32,
     /// Chance that a floor has a secret room / a locked room.
     pub secret_room_chance: f32,
     pub locked_room_chance: f32,
@@ -220,48 +251,52 @@ pub struct LayoutRules {
 }
 
 impl LayoutRules {
-    /// Ruined rooms on grassy islands: rivers and ponds, broken walls around the rooms, a few
+    /// Ruined rooms on grassy, terraced islands in a sea, broken walls around the rooms, a few
     /// loops.
     pub const RUINS: Self = Self {
-        noise_scale: 18.0,
-        land_threshold: 0.36,
+        separator: Separator::Liquid,
+        noise_scale: 22.0,
+        land_threshold: 0.47,
         rooms: (6, 9),
         room_size: (2.0, 3.5),
         extra_loops: (1, 2),
         walkway_width: (1, 1),
-        liquid: 0.12,
-        chasms: 0.03,
+        liquid: 0.0,
+        chasms: 0.0,
         room_walls: 0.55,
         obstacles: 0.04,
         rock: 0.0,
-        height_levels: (0, 0),
+        height_levels: (3, 3),
+        height_power: 1.2,
         secret_room_chance: 0.3,
         locked_room_chance: 0.25,
         props: 0.3,
     };
 
-    /// Caves: rooms and narrow tunnels cut into solid rock, underground lakes and chasms
-    /// crossed by bridges.
+    /// Caves: rooms and narrow tunnels cut into islands of solid rock, in a sea.
     pub const CAVERNS: Self = Self {
-        noise_scale: 14.0,
-        land_threshold: 0.33,
+        separator: Separator::Liquid,
+        noise_scale: 22.0,
+        land_threshold: 0.47,
         rooms: (5, 8),
         room_size: (2.0, 3.5),
         extra_loops: (0, 1),
         walkway_width: (1, 2),
-        liquid: 0.1,
-        chasms: 0.1,
+        liquid: 0.0,
+        chasms: 0.0,
         room_walls: 0.0,
         obstacles: 0.03,
         rock: 1.0,
-        height_levels: (0, 0),
+        height_levels: (2, 2),
+        height_power: 1.5,
         secret_room_chance: 0.2,
         locked_room_chance: 0.2,
         props: 0.2,
     };
 
-    /// One big open room ringed by the abyss (the Tower Arena).
+    /// One big open room ringed by its separator (the Tower Arena).
     pub const ARENA: Self = Self {
+        separator: Separator::Liquid,
         noise_scale: 40.0,
         land_threshold: 0.3,
         rooms: (1, 1),
@@ -273,7 +308,8 @@ impl LayoutRules {
         room_walls: 0.0,
         obstacles: 0.05,
         rock: 0.0,
-        height_levels: (0, 0),
+        height_levels: (1, 1),
+        height_power: 1.2,
         secret_room_chance: 0.0,
         locked_room_chance: 0.0,
         props: 0.2,
@@ -313,6 +349,9 @@ impl LayoutRules {
             return Err(format!(
                 "noise scale must be at least 4 m, land threshold within 0..1: {self:?}"
             ));
+        }
+        if !(0.3..=4.0).contains(&self.height_power) {
+            return Err(format!("height power must be within 0.3..=4: {self:?}"));
         }
         let fractions = [
             self.liquid,
@@ -406,8 +445,12 @@ mod tests {
     #[test]
     fn layout_rules_validate_and_scale_with_depth() {
         assert_eq!(LayoutRules::DEFAULT.validate(), Ok(()));
-        let deep = LayoutRules::DEFAULT.at_depth(40);
-        assert!(deep.chasms > LayoutRules::DEFAULT.chasms);
+        let chasms = LayoutRules {
+            chasms: 0.05,
+            ..LayoutRules::DEFAULT
+        };
+        let deep = chasms.at_depth(40);
+        assert!(deep.chasms > chasms.chasms);
         assert!(deep.validate().is_ok(), "scaling must stay valid: {deep:?}");
         let broken = LayoutRules {
             rooms: (4, 2),

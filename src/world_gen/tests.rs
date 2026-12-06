@@ -13,7 +13,7 @@ use super::{build_floor, build_layout, city, generate_floor, hub, systems};
 use crate::content::BaseContentPlugin;
 use crate::content::biomes::{FROST_CAVERNS, TOWER_ARENA, VERDANT_RUINS};
 use crate::core::CorePlugin;
-use crate::core::biomes::{BiomeDef, LayoutRules, Palette};
+use crate::core::biomes::{BiomeDef, LayoutRules, Palette, Separator};
 use crate::core::grid::{
     FloorGrid, PointId, SpawnKind, StationKind, StationQuality, Terrain, validate_floor,
 };
@@ -25,12 +25,12 @@ use crate::core::registry::{RegisterContent, Registry};
 use crate::core::rng::RunRng;
 use crate::core::tower::{FloorKind, TOTAL_FLOORS, TowerPlan, generate_plan};
 
-/// Test-only biomes: the two presets with height levels switched on (every base biome is
-/// flat).
-const TERRACED_RUINS: BiomeId = BiomeId("test_terraced_ruins");
-const TERRACED_CAVES: BiomeId = BiomeId("test_terraced_caves");
+/// Test-only biomes, for what no base biome does: flat ruins in the abyss, and caves on islands
+/// separated by big cliffs of rock.
+const FLAT_RUINS: BiomeId = BiomeId("test_flat_ruins");
+const ROCK_CAVES: BiomeId = BiomeId("test_rock_caves");
 
-/// A world with the base content, plus (with `extra_biomes`) the terraced test biomes.
+/// A world with the base content, plus (with `extra_biomes`) the test biomes.
 fn content_world(extra_biomes: bool) -> App {
     let mut app = App::new();
     app.add_plugins((
@@ -41,16 +41,18 @@ fn content_world(extra_biomes: bool) -> App {
     if extra_biomes {
         for (id, layout) in [
             (
-                TERRACED_RUINS,
+                FLAT_RUINS,
                 LayoutRules {
-                    height_levels: (1, 3),
+                    separator: Separator::Void,
+                    height_levels: (0, 0),
                     ..LayoutRules::RUINS
                 },
             ),
             (
-                TERRACED_CAVES,
+                ROCK_CAVES,
                 LayoutRules {
-                    height_levels: (1, 2),
+                    separator: Separator::Rock,
+                    height_levels: (1, 3),
                     ..LayoutRules::CAVERNS
                 },
             ),
@@ -142,8 +144,8 @@ fn every_floor_of_a_thousand_seeds_is_fair_on_the_first_try() {
 }
 
 #[test]
-fn terraced_floors_are_fair_too() {
-    for biome in [TERRACED_RUINS, TERRACED_CAVES] {
+fn flat_floors_and_other_separators_are_fair_too() {
+    for biome in [FLAT_RUINS, ROCK_CAVES] {
         for_many_seeds(300, true, |world, seed| {
             let rng = RunRng::new(seed);
             let plan = plan_with_biome(world, seed, biome);
@@ -248,8 +250,16 @@ fn normal_floors_have_rooms_walkways_secrets_and_life() {
             layout.room_of[stairs[0].index()],
             layout.room_with(RoomRole::Stairs)
         );
-        // Flat by default.
-        assert!(grid.points.iter().all(|p| p.height == 0));
+        // Every room is flat.
+        for room in &layout.rooms {
+            assert!(
+                room.points
+                    .iter()
+                    .filter(|&&p| layout.is_walkable(p))
+                    .all(|&p| layout.height(p) == room.level),
+                "a room on one level"
+            );
+        }
         assert!(
             count(grid, |k| matches!(k, SpawnKind::Monster(_))) >= 2,
             "monsters"
@@ -282,7 +292,7 @@ fn doors_sit_in_walls_where_the_walkway_enters() {
     let app = content_world(true);
     let world = app.world();
     let mut doors_seen = 0;
-    for biome in [VERDANT_RUINS, FROST_CAVERNS, TERRACED_RUINS] {
+    for biome in [VERDANT_RUINS, FROST_CAVERNS, FLAT_RUINS] {
         for seed in 0..40 {
             let plan = plan_with_biome(world, seed, biome);
             for depth in 1..plan.total_floors {
@@ -390,7 +400,7 @@ fn walkways_cross_water_abyss_and_heights() {
     let world = app.world();
     let (mut bridges, mut fords, mut ramps) = (0, 0, 0);
     for seed in 0..40 {
-        for biome in [VERDANT_RUINS, TERRACED_RUINS] {
+        for biome in [VERDANT_RUINS, FLAT_RUINS] {
             let plan = plan_with_biome(world, seed, biome);
             for depth in 1..=plan.total_floors {
                 let content = FloorContent::read(world, &plan, depth);
@@ -625,14 +635,20 @@ fn every_layout_preset_is_fair_for_500_seeds() {
 /// What a floor looks like, in numbers (for comparing layout rules).
 #[derive(Debug, Default, Clone, Copy)]
 struct Measures {
-    /// Shares of the land (every point that isn't abyss, plus chasm holes).
+    /// Share of all points that are land (not the separator, the abyss or a chasm).
     land: f32,
+    /// Share of all points that are separator made of rock.
+    sea_rock: f32,
+    /// Shares of the land (plus chasm holes): walls, rivers and ponds, chasms, ramps.
     wall: f32,
     liquid: f32,
     holes: f32,
     ramps: f32,
+    /// Bridge and ford points, and walkway points, as shares of the land.
     bridges: f32,
     walkways: f32,
+    /// Average height level of the land.
+    mean_level: f32,
     /// Walls on room outlines, as a share of the outlines.
     room_walls: f32,
     rooms: f32,
@@ -645,33 +661,33 @@ struct Measures {
     locked: f32,
 }
 
-/// Void points the abyss outside can't reach through other void points: chasm holes.
-fn interior_void(grid: &FloorGrid) -> usize {
-    let mut seen = vec![false; grid.len()];
-    let mut queue = std::collections::VecDeque::from([0usize]);
-    seen[0] = true;
-    while let Some(p) = queue.pop_front() {
-        for n in &grid.neighbors[p] {
-            if !seen[n.index()] && grid.terrain(*n) == Terrain::Void {
-                seen[n.index()] = true;
-                queue.push_back(n.index());
-            }
-        }
-    }
-    grid.ids()
-        .filter(|&p| grid.terrain(p) == Terrain::Void && !seen[p.index()])
-        .count()
-}
-
 fn measure_layout(layout: &Layout) -> Measures {
     let grid = &layout.grid;
-    let holes = interior_void(grid);
-    let solid = grid
-        .ids()
-        .filter(|&p| grid.terrain(p) != Terrain::Void)
+    let points = 0..layout.len();
+    // Chasms: abyss that isn't the separator or the outline.
+    let holes = points
+        .clone()
+        .filter(|&i| layout.terrain(i) == Terrain::Void && !layout.sea[i] && !layout.outline[i])
         .count();
+    let solid = points.clone().filter(|&i| layout.is_land(i)).count();
     let land = (solid + holes) as f32;
+    let on_land = |terrain: Terrain| {
+        points
+            .clone()
+            .filter(|&i| layout.terrain(i) == terrain && !layout.sea[i])
+            .count() as f32
+            / land
+    };
     let share = |terrain: Terrain| grid.points_with(terrain).count() as f32 / land;
+    let sea_rock = points
+        .clone()
+        .filter(|&i| layout.sea[i] && layout.terrain(i) == Terrain::Wall)
+        .count();
+    let levels: usize = points
+        .clone()
+        .filter(|&i| layout.is_land(i))
+        .map(|i| layout.height(i) as usize)
+        .sum();
     let (mut outline, mut walled) = (0, 0);
     for r in 0..layout.rooms.len() {
         if layout.rooms[r].is_sealed() {
@@ -687,12 +703,14 @@ fn measure_layout(layout: &Layout) -> Measures {
         .count();
     Measures {
         land: solid as f32 / grid.len() as f32,
-        wall: share(Terrain::Wall),
-        liquid: share(Terrain::Liquid),
+        sea_rock: sea_rock as f32 / grid.len() as f32,
+        wall: on_land(Terrain::Wall),
+        liquid: on_land(Terrain::Liquid),
         holes: holes as f32 / land,
         ramps: share(Terrain::Ramp),
         bridges: share(Terrain::Bridge) + share(Terrain::ShallowLiquid),
         walkways: layout.walkway.iter().filter(|&&w| w).count() as f32 / land,
+        mean_level: levels as f32 / solid.max(1) as f32,
         room_walls: walled as f32 / outline.max(1) as f32,
         rooms: layout.rooms.len() as f32,
         room_points: layout.rooms.iter().map(|r| r.points.len()).sum::<usize>() as f32
@@ -722,6 +740,8 @@ fn average(world: &World, seeds: u64, rules: LayoutRules) -> Measures {
             "seed {seed}: {rules:?}"
         );
         sum.land += m.land;
+        sum.sea_rock += m.sea_rock;
+        sum.mean_level += m.mean_level;
         sum.wall += m.wall;
         sum.liquid += m.liquid;
         sum.holes += m.holes;
@@ -740,6 +760,8 @@ fn average(world: &World, seeds: u64, rules: LayoutRules) -> Measures {
     let n = seeds as f32;
     Measures {
         land: sum.land / n,
+        sea_rock: sum.sea_rock / n,
+        mean_level: sum.mean_level / n,
         wall: sum.wall / n,
         liquid: sum.liquid / n,
         holes: sum.holes / n,
@@ -800,29 +822,21 @@ fn biomes_from_the_same_seed_look_different() {
         for (sum, layout) in sums.iter_mut().zip(&layouts) {
             let m = measure_layout(layout);
             sum.wall += m.wall;
-            sum.liquid += m.liquid;
-            sum.holes += m.holes;
+            sum.top_level += m.top_level;
             sum.rooms += m.rooms;
         }
     }
     let [ruins, caverns, arena] = sums;
-    // Ruins: rivers and ponds. Caverns: rock all around, chasms. Arena: one big room.
-    assert!(
-        ruins.liquid > caverns.liquid,
-        "liquid {ruins:?} vs {caverns:?}"
-    );
+    // Ruins: three levels. Caverns: rock all around, two levels. Arena: one big room.
     assert!(
         caverns.wall > 2.0 * ruins.wall,
         "walls {caverns:?} vs {ruins:?}"
     );
     assert!(
-        caverns.holes > ruins.holes,
-        "chasms {caverns:?} vs {ruins:?}"
+        ruins.top_level > caverns.top_level,
+        "levels {ruins:?} vs {caverns:?}"
     );
-    assert!(
-        arena.rooms < ruins.rooms && arena.liquid < ruins.liquid,
-        "{arena:?}"
-    );
+    assert!(arena.rooms < ruins.rooms, "{arena:?}");
 }
 
 #[test]
@@ -831,6 +845,7 @@ fn every_layout_parameter_changes_the_floor() {
     let world = app.world();
     // A plain base, so each parameter shows on its own.
     let base = LayoutRules {
+        separator: Separator::Liquid,
         noise_scale: 18.0,
         land_threshold: 0.4,
         rooms: (6, 6),
@@ -843,6 +858,7 @@ fn every_layout_parameter_changes_the_floor() {
         obstacles: 0.0,
         rock: 0.0,
         height_levels: (0, 0),
+        height_power: 1.2,
         secret_room_chance: 0.0,
         locked_room_chance: 0.0,
         props: 0.3,
@@ -948,6 +964,31 @@ fn every_layout_parameter_changes_the_floor() {
             ..base
         },
         &|m| m.top_level + m.ramps,
+    );
+    // Steeper hills (a higher power) leave more of the land low.
+    let terraced = LayoutRules {
+        height_levels: (3, 3),
+        ..base
+    };
+    let gentle = m(LayoutRules {
+        height_power: 0.6,
+        ..terraced
+    });
+    let steep = m(LayoutRules {
+        height_power: 2.0,
+        ..terraced
+    });
+    assert!(
+        gentle.mean_level > steep.mean_level * 1.2 + 0.01,
+        "height power: {gentle:?} vs {steep:?}"
+    );
+    changed(
+        "separator",
+        LayoutRules {
+            separator: Separator::Rock,
+            ..base
+        },
+        &|m| m.sea_rock,
     );
     changed(
         "secret rooms",
@@ -1081,7 +1122,11 @@ fn the_hub_has_two_houses_you_can_walk_into() {
     let open = grid.flood_fill(start, |id| grid.is_walkable(id));
     for building in &layout.structures {
         assert!(building.kept);
-        assert!(building.inside.len() >= 6, "{} points inside", building.inside.len());
+        assert!(
+            building.inside.len() >= 6,
+            "{} points inside",
+            building.inside.len()
+        );
         assert!(building.inside.iter().all(|p| open.contains(p)));
         let walls = building
             .outline
@@ -1100,9 +1145,15 @@ fn the_hub_has_two_houses_you_can_walk_into() {
 fn normal_floors_often_have_a_ruin() {
     let app = content_world(false);
     let floors = layouts_of_kind(app.world(), 0..20, FloorKind::Normal);
-    let with_ruins = floors.iter().filter(|(l, _)| !l.structures.is_empty()).count();
+    let with_ruins = floors
+        .iter()
+        .filter(|(l, _)| !l.structures.is_empty())
+        .count();
     let ruins: usize = floors.iter().map(|(l, _)| l.structures.len()).sum();
-    println!("{with_ruins} of {} normal floors have ruins ({ruins} ruins)", floors.len());
+    println!(
+        "{with_ruins} of {} normal floors have ruins ({ruins} ruins)",
+        floors.len()
+    );
     assert!(
         with_ruins * 2 > floors.len(),
         "only {with_ruins} of {} normal floors have a ruin",
@@ -1121,21 +1172,31 @@ fn city_npcs_stand_inside_their_buildings() {
     let mut housed = 0;
     let mut npcs = 0;
     for (layout, _) in &floors {
-        assert!(layout.structures.len() >= 3, "{} buildings", layout.structures.len());
+        assert!(
+            layout.structures.len() >= 3,
+            "{} buildings",
+            layout.structures.len()
+        );
         for spawn in &layout.grid.spawns {
             let SpawnKind::Npc(_) = spawn.kind else {
                 continue;
             };
             npcs += 1;
-            if layout.structures.iter().any(|s| s.inside.contains(&spawn.point)) {
+            if layout
+                .structures
+                .iter()
+                .any(|s| s.inside.contains(&spawn.point))
+            {
                 housed += 1;
             }
         }
     }
     println!("{housed} of {npcs} city NPCs stand inside a building");
-    assert!(housed * 10 >= npcs * 8, "only {housed} of {npcs} NPCs are housed");
+    assert!(
+        housed * 10 >= npcs * 8,
+        "only {housed} of {npcs} NPCs are housed"
+    );
 }
-
 
 #[test]
 fn furniture_blocks_the_way_through_it() {
@@ -1147,8 +1208,11 @@ fn furniture_blocks_the_way_through_it() {
     for (layout, content) in &floors {
         let grid = &layout.grid;
         for building in &layout.structures {
-            buildings += 1;
-            blocked += building.furniture.len();
+            // Kept buildings are furnished; abandoned ruins have little left.
+            if building.kept {
+                buildings += 1;
+                blocked += building.furniture.len();
+            }
             let blueprint = content
                 .structures
                 .iter()
@@ -1160,7 +1224,11 @@ fn furniture_blocks_the_way_through_it() {
                     || grid.neighbors[p.index()].contains(&building.door)
             };
             for &(cell, letter) in &blueprint.plan.cells {
-                let blocks = blueprint.def.furniture.iter().any(|f| f.letter == letter && f.blocks);
+                let blocks = blueprint
+                    .def
+                    .furniture
+                    .iter()
+                    .any(|f| f.letter == letter && f.blocks);
                 if !blocks {
                     continue;
                 }
@@ -1171,7 +1239,8 @@ fn furniture_blocks_the_way_through_it() {
                             continue;
                         }
                         let (pa, pb) = (grid.point(a).pos, grid.point(b).pos);
-                        let t = ((at - pa).dot(pb - pa) / (pb - pa).length_squared()).clamp(0.0, 1.0);
+                        let t =
+                            ((at - pa).dot(pb - pa) / (pb - pa).length_squared()).clamp(0.0, 1.0);
                         let gap = at.distance(pa + (pb - pa) * t);
                         steps += 1;
                         if gap < 1.0 {
@@ -1183,10 +1252,16 @@ fn furniture_blocks_the_way_through_it() {
         }
     }
     println!(
-        "{blocked} furniture points in {buildings} buildings; {through} of {steps} steps through \
-         furniture"
+        "{blocked} furniture points in {buildings} kept buildings; {through} of {steps} steps \
+         through furniture"
     );
-    assert!(blocked > buildings / 2, "{blocked} furniture points in {buildings} buildings");
+    assert!(
+        blocked > buildings / 2,
+        "{blocked} furniture points in {buildings} kept buildings"
+    );
     // Only kept open where blocking would cut the room in two (rare).
-    assert!(through * 20 < steps, "{through} of {steps} steps go through furniture");
+    assert!(
+        through * 20 < steps,
+        "{through} of {steps} steps go through furniture"
+    );
 }

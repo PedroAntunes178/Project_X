@@ -4,11 +4,13 @@
 //!
 //! Keys: `N` next floor (sends `DescendRequested`, like the stairs), `P` previous floor
 //! (`TravelRequested`), `B` cycle the shown floor's biome (same seed, so you see what each
-//! biome's layout rules do with it), `H` toggle height levels on every biome (flat is the
-//! default; on: 1–2 levels above the ground), `R` new run (new seed), `Left`/`Right` orbit,
-//! `Up`/`Down` tilt, mouse wheel zoom.
+//! biome's layout rules do with it), `H` flatten every biome (no height levels) and back, `R`
+//! new run (new seed), `Left`/`Right` orbit, `Up`/`Down` tilt, mouse wheel zoom.
 //!
 //! What you see:
+//! - the floor as a map mesh: islands in their separator (deep liquid, rock or void), terraced
+//!   heights (higher ground is lighter and raised), bridges (brown) and fords (light blue)
+//!   between the islands;
 //! - one dot per floor point, coloured by terrain (legend on screen), at its height;
 //! - grid lines between neighbours on the same level, coloured by height (grey low → orange
 //!   high); a level change without a ramp (a cliff) has no line;
@@ -20,7 +22,7 @@
 //!   plants (lime); the stairs are a magenta pole.
 //!
 //! `SEED=42` replays a tower; `FLOOR=10` starts on that floor; `BIOME=frost_caverns` (with
-//! `FLOOR=`) gives that floor another biome; `HEIGHTS=1` starts with heights on;
+//! `FLOOR=`) gives that floor another biome; `FLAT=1` starts with every biome flat;
 //! `SCREENSHOT=out.png` saves a screenshot and quits.
 
 use bevy::asset::RenderAssetUsages;
@@ -74,37 +76,39 @@ fn main() {
             screenshot_and_quit,
         ),
     );
-    if std::env::var("HEIGHTS").is_ok_and(|v| v != "0") {
-        let mut heights = Heights(false);
-        toggle_heights(app.world_mut(), &mut heights);
-        app.insert_resource(heights);
-    } else {
-        app.insert_resource(Heights(false));
+    let mut flat = Flat::default();
+    if std::env::var("FLAT").is_ok_and(|v| v != "0") {
+        toggle_flat(app.world_mut(), &mut flat);
     }
+    app.insert_resource(flat);
     app.run();
 }
 
-/// Are height levels switched on (`H`)?
-#[derive(Resource)]
-struct Heights(bool);
+/// Is every biome flattened (`H`)? `levels` keeps each biome's own height levels, to switch
+/// back.
+#[derive(Resource, Default)]
+struct Flat {
+    on: bool,
+    levels: Vec<(BiomeId, (u8, u8))>,
+}
 
-/// Height levels used when `H` switches them on.
-const DEMO_HEIGHT_LEVELS: (u8, u8) = (1, 2);
-
-/// Switches every biome between its own height levels and `DEMO_HEIGHT_LEVELS`. Registries
-/// can't change a definition in place, so this builds a new biome registry and swaps it in
-/// (the original levels of all base biomes are flat).
-fn toggle_heights(world: &mut World, heights: &mut Heights) {
-    heights.0 = !heights.0;
+/// Switches every biome between flat (no height levels) and its own levels. Registries can't
+/// change a definition in place, so this builds a new biome registry and swaps it in.
+fn toggle_flat(world: &mut World, flat: &mut Flat) {
+    flat.on = !flat.on;
     let old = world.resource::<Registry<BiomeDef>>();
+    if flat.levels.is_empty() {
+        flat.levels = old.iter().map(|b| (b.id, b.layout.height_levels)).collect();
+    }
     let mut new = Registry::<BiomeDef>::default();
     for biome in old.iter() {
         let mut biome = biome.clone();
-        biome.layout.height_levels = if heights.0 {
-            DEMO_HEIGHT_LEVELS
-        } else {
-            (0, 0)
-        };
+        let own = flat
+            .levels
+            .iter()
+            .find(|(id, _)| *id == biome.id)
+            .map_or((0, 0), |&(_, levels)| levels);
+        biome.layout.height_levels = if flat.on { (0, 0) } else { own };
         new.register(biome);
     }
     world.insert_resource(new);
@@ -202,7 +206,7 @@ fn floor_keys(
     }
 }
 
-/// `H`: toggle height levels, then rebuild the shown floor. An exclusive system (`&mut World`),
+/// `H`: flatten every biome or give back its levels, then rebuild the shown floor. An exclusive system (`&mut World`),
 /// because it swaps a whole registry.
 fn heights_key(world: &mut World) {
     if !world
@@ -214,8 +218,8 @@ fn heights_key(world: &mut World) {
     let Some(depth) = world.get_resource::<RunState>().map(|r| r.depth) else {
         return;
     };
-    world.resource_scope(|world, mut heights: Mut<Heights>| {
-        toggle_heights(world, &mut heights);
+    world.resource_scope(|world, mut flat: Mut<Flat>| {
+        toggle_flat(world, &mut flat);
     });
     world.write_message(TravelRequested { depth });
 }
@@ -427,7 +431,11 @@ fn draw_layout(grid: &FloorGrid, layout: &FloorLayout, gizmos: &mut Gizmos) {
         });
         for i in 0..4 {
             gizmos.line(corners[i], corners[(i + 1) % 4], color);
-            gizmos.line(corners[i] + Vec3::Y * 0.1, corners[(i + 1) % 4] + Vec3::Y * 0.1, color);
+            gizmos.line(
+                corners[i] + Vec3::Y * 0.1,
+                corners[(i + 1) % 4] + Vec3::Y * 0.1,
+                color,
+            );
         }
         gizmos.cross(grid.world_pos(building.door) + y, 1.2, color);
     }
@@ -529,7 +537,7 @@ fn draw_floor(
 fn update_text(
     grid: Option<Res<FloorGrid>>,
     layout: Option<Res<FloorLayout>>,
-    heights: Res<Heights>,
+    flat: Res<Flat>,
     run: Option<Res<RunState>>,
     rng: Option<Res<RunRng>>,
     biomes: Res<Registry<BiomeDef>>,
@@ -539,7 +547,7 @@ fn update_text(
     let (Some(grid), Some(run), Some(rng)) = (grid, run, rng) else {
         return;
     };
-    if !grid.is_changed() && !run.is_changed() && !heights.is_changed() {
+    if !grid.is_changed() && !run.is_changed() && !flat.is_changed() {
         return;
     }
     let plan = run.plan.floor(grid.depth);
@@ -549,8 +557,17 @@ fn update_text(
         .map_or("-".to_string(), |b| {
             let l = &b.layout;
             format!(
-                "{}  (rooms {:?}, liquid {:.2}, chasms {:.2}, rock {:.2}, room walls {:.2}, heights {:?})",
-                b.name, l.rooms, l.liquid, l.chasms, l.rock, l.room_walls, l.height_levels
+                "{}  (separator {:?}, sea level {:.2}, rooms {:?}, rivers {:.2}, chasms {:.2}, rock {:.2}, room walls {:.2}, heights {:?} at power {:.1})",
+                b.name,
+                l.separator,
+                l.land_threshold,
+                l.rooms,
+                l.liquid,
+                l.chasms,
+                l.rock,
+                l.room_walls,
+                l.height_levels,
+                l.height_power
             )
         });
     let name = |id| monsters.get(id).map_or("?", |m: &MonsterDef| m.name);
@@ -610,11 +627,18 @@ fn update_text(
         lines.push(format!("Buildings: {}", buildings.join(", ")));
     }
     lines.push(format!(
+        "Bridge points: {}, ford points: {}, ramps: {}, highest level: {}",
+        grid.points_with(Terrain::Bridge).count(),
+        grid.points_with(Terrain::ShallowLiquid).count(),
+        grid.points_with(Terrain::Ramp).count(),
+        grid.points.iter().map(|p| p.height).max().unwrap_or(0),
+    ));
+    lines.push(format!(
         "Heights: {}",
-        if heights.0 {
-            "on (H to turn off)"
+        if flat.on {
+            "flat (H for each biome's own)"
         } else {
-            "flat (H to turn on)"
+            "each biome's own (H to flatten)"
         }
     ));
     lines.push(String::new());
@@ -633,7 +657,7 @@ fn update_text(
         .push("red lair, purple station, teal plain, dark red arena. White lines: walkways".into());
     lines.push("Buildings: orange outline kept, brown abandoned, cross = doorway".into());
     lines.push(
-        "N next floor  P previous  B next biome  H heights  R new seed  arrows orbit/tilt  wheel zoom".into(),
+        "N next floor  P previous  B next biome  H flatten  R new seed  arrows orbit/tilt  wheel zoom".into(),
     );
     text.0 = lines.join("\n");
 }

@@ -61,6 +61,12 @@ pub struct Layout {
     pub reserved: Vec<bool>,
     /// Points on the hexagon's outline: always abyss.
     pub outline: Vec<bool>,
+    /// What lies between the islands (`LayoutRules::separator`): deep liquid, rock or void.
+    /// Abyss (`Void`) unless the floor's generator says otherwise.
+    pub separator: Terrain,
+    /// Points of the separator: the sea around and between the islands, and the dips inside
+    /// them. Bridges and fords built over it stay in it (they aren't land).
+    pub sea: Vec<bool>,
     /// Building footprints (cities, hub): groups of points kept free for buildings.
     pub footprints: Vec<Vec<usize>>,
     /// Buildings placed so far (`structures.rs`).
@@ -91,6 +97,8 @@ impl Layout {
             walkway: vec![false; len],
             reserved: vec![false; len],
             outline,
+            separator: Terrain::Void,
+            sea: vec![false; len],
             footprints: Vec::new(),
             structures: Vec::new(),
             max_level,
@@ -144,9 +152,15 @@ impl Layout {
             .map_or(0, PointId::index)
     }
 
-    /// Land: anything that isn't abyss.
+    /// Land: anything that isn't abyss or the separator (nor a bridge or ford over it).
     pub fn is_land(&self, i: usize) -> bool {
-        self.terrain(i) != Terrain::Void
+        self.terrain(i) != Terrain::Void && !self.sea[i]
+    }
+
+    /// Turns a point into the separator, at the lowest level.
+    pub fn set_separator(&mut self, i: usize) {
+        self.set(i, self.separator, 0);
+        self.sea[i] = true;
     }
 
     /// A room's outline: its points with a neighbour outside the room.
@@ -295,7 +309,8 @@ impl Layout {
     }
 
     /// Turns walkable points nobody can reach (even with every secret found and every door
-    /// opened) into abyss, drops spawns on them, and turns doors that lead nowhere into walls.
+    /// opened) into the separator, drops spawns on them, and turns doors that lead nowhere into
+    /// walls.
     /// A last safety net: the steps before it should leave nothing to remove.
     /// Returns how many points were removed.
     pub fn prune_unreachable(&mut self) -> usize {
@@ -306,7 +321,7 @@ impl Layout {
         let mut removed = 0;
         for (i, &reached) in reachable.iter().enumerate() {
             if self.is_walkable(i) && !reached {
-                self.set(i, Terrain::Void, 0);
+                self.set_separator(i);
                 self.walkway[i] = false;
                 removed += 1;
             }

@@ -40,6 +40,7 @@ use bevy::prelude::*;
 use api::{MovementSystems, PlayerInputSystems};
 
 use crate::core::states::{AppState, PauseState};
+use crate::world_gen::api::FloorBuildSystems;
 
 pub use health::BaseMaxHealth;
 pub use input::{ClickMarker, ClickTarget, CursorPick, PendingInteraction, ThrowMode};
@@ -94,7 +95,8 @@ impl Plugin for PlayerPlugin {
                         .chain()
                         .after(PlayerInputSystems),
                     input::animate_click_markers,
-                    spawn::place_players_on_new_floor,
+                    // In the frame the new floor is built, not the one after.
+                    spawn::place_players_on_new_floor.after(FloorBuildSystems),
                     health::sync_max_health,
                     dodge::add_dodgers,
                 )

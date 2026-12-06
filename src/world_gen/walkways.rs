@@ -4,17 +4,20 @@
 //!    rooms decides: a *spanning tree* (the cheapest set of walkways that connects every room,
 //!    found with Kruskal's algorithm) plus a few of the cheapest leftover pairs as extra loops,
 //!    so the floor isn't a pure tree of dead ends.
-//! 2. **Building them.** Each walkway follows the cheapest path. What it crosses decides what
-//!    gets built: nothing on land, a `Bridge` over the abyss, a ford (`ShallowLiquid`) or a
-//!    bridge over liquid, a `Ramp` where it climbs a level. Later walkways get a discount on
-//!    existing ones, so paths merge into a network instead of running side by side.
+//! 2. **Building them.** Each walkway follows the cheapest path. Between islands it crosses the
+//!    separator only on the bridges and fords already built (`crossings.rs`). What else it
+//!    crosses decides what gets built: nothing on land, a ford (`ShallowLiquid`) or a bridge
+//!    over a river, a tunnel through rock, a `Ramp` where it climbs a level. Later walkways get
+//!    a discount on existing ones, so paths merge into a network instead of running side by
+//!    side.
 //! 3. **Locked and secret rooms** get exactly one walkway, from their inside to the nearest
 //!    open walkway or room. Where it leaves the room is the door (`LockedDoor` or
 //!    `SecretWall`); the rest of the room's outline becomes wall. Other walkways never cross
 //!    these rooms.
-//! 4. **Leftovers.** Anything walkable that still can't be reached (a bit of land cut off by a
-//!    river, a corner closed in by walls) is connected the same way, or removed if it's too
-//!    small to matter. That's what keeps "land you can see but never reach" off the floor.
+//! 4. **Leftovers.** Anything walkable that still can't be reached (a terrace cut off by
+//!    cliffs, a corner closed in by walls) is connected the same way, or removed if it's too
+//!    small to matter. That's what keeps "land you can see but never reach" off the floor. As a
+//!    last resort, these may bridge the separator anywhere.
 
 use bevy::prelude::*;
 use chacha20::ChaCha8Rng;
@@ -55,6 +58,9 @@ fn walkway_cost(layout: &Layout, step: Step, own: Option<usize>) -> Option<f32> 
     }
     if layout.reserved[q] && layout.room_of[q].is_none() {
         return None;
+    }
+    if layout.sea[q] && !layout.is_walkable(q) {
+        return None; // between islands, only over the bridges and fords
     }
     Some(match layout.terrain(q) {
         Terrain::Void => VOID_COST,
@@ -186,8 +192,9 @@ fn connect_sealed(layout: &mut Layout, room: usize) {
         }
         walkway_cost(l, s, Some(room))
     };
+    // Never a bridge or ford: their islands may not be reachable yet.
     let is_target = |p: usize, _| {
-        let open_walkway = layout.walkway[p] && layout.is_walkable(p);
+        let open_walkway = layout.walkway[p] && layout.is_walkable(p) && !layout.sea[p];
         let open_room = layout.room_of[p].is_some_and(|r| !layout.rooms[r].is_sealed());
         (open_walkway || open_room) && layout.room_of[p] != Some(room)
     };
@@ -253,8 +260,12 @@ fn connect_sealed(layout: &mut Layout, room: usize) {
 
 /// A room no walkway reached (rare): one walkway to whatever is reachable.
 fn connect_leftover_room(layout: &mut Layout, room: usize) {
-    let is_target =
-        |p: usize, _| layout.walkway[p] && layout.is_walkable(p) && layout.room_of[p] != Some(room);
+    let is_target = |p: usize, _| {
+        layout.walkway[p]
+            && layout.is_walkable(p)
+            && !layout.sea[p]
+            && layout.room_of[p] != Some(room)
+    };
     let cost_fn = |l: &Layout, s: Step| walkway_cost(l, s, None);
     let search = Search::run(
         layout,
@@ -422,14 +433,14 @@ pub fn connect_leftovers(layout: &mut Layout, start: usize, prefer: Option<&[boo
     }
 }
 
-/// Removes a cut-off piece: abyss at the edge of the land, rock inside it.
+/// Removes a cut-off piece: the separator at the edge of the land, rock inside it.
 fn remove(layout: &mut Layout, piece: &[usize]) {
     let at_edge = piece
         .iter()
         .any(|&p| layout.neighbors(p).any(|n| !layout.is_land(n)) || layout.outline[p]);
     for &p in piece {
         if at_edge {
-            layout.set(p, Terrain::Void, 0);
+            layout.set_separator(p);
         } else {
             layout.set_terrain(p, Terrain::Wall);
         }

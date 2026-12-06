@@ -1,18 +1,19 @@
 //! Boss floors: the boss's hand-made arena, stamped at the far end of the floor, and a
-//! procedural approach (noise islands, rooms and walkways, as on normal floors) leading from
-//! the player start to it.
+//! procedural approach (noise islands, rooms, bridges, fords and walkways, as on normal floors)
+//! leading from the player start to it.
 //!
 //! Layout (looking down, the arena "south"):
 //!
 //! ```text
 //!   [start]  . . . rooms and walkways . . .   <- the start room is the one farthest away
 //!         . . . . [room] . . . .
-//!                   =                         <- a walkway bridges the abyss around the arena
+//!                   =                         <- a bridge or ford crosses the separator to it
 //!               [ E E E ]                     <- the arena, turned so its entrances face the
 //!               [  ...B ]                        approach
 //! ```
 //!
-//! The arena is a sealed room: walkways may end at its entrances but never cross it.
+//! The arena is an island of its own and a sealed room: bridges, fords and walkways may end at
+//! its entrances but never cross it.
 
 use bevy::prelude::*;
 use rand::RngExt;
@@ -22,8 +23,9 @@ use crate::core::rng::RunRng;
 
 use super::api::RoomRole;
 use super::content::FloorContent;
+use super::crossings::join_islands;
 use super::features::build_walls;
-use super::land::{NoiseSeed, assign_heights, shape_land};
+use super::land::{NoiseSeed, settle_liquids, shape_land};
 use super::layout::{Layout, Room};
 use super::normal::{ensure_a_room, floor_radius, room_count};
 use super::rooms::{assign_early_roles, assign_late_roles, place_rooms};
@@ -33,7 +35,7 @@ use super::stream_label;
 use super::structures::build_ruins;
 use super::walkways::{connect_leftovers, connect_rooms, widen};
 
-/// Abyss kept free of land around the arena, in meters (walkways bridge it).
+/// Separator kept free of land around the arena, in meters (a bridge or ford crosses it).
 const ARENA_GAP: f32 = 2.0 * POINT_SPACING;
 /// Room for the approach in front of the arena, in meters.
 const APPROACH: f32 = 34.0;
@@ -75,8 +77,14 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
         .collect();
 
     // The approach's land and rooms, then the arena as a sealed room entered at its entrances.
+    // The template's empty cells are the separator too.
     let seed = NoiseSeed::draw(&mut rng);
-    shape_land(&mut layout, rules, radius, &keep_out, seed);
+    let shape = shape_land(&mut layout, rules, radius, &keep_out, seed);
+    for &p in &stamped.points {
+        if layout.terrain(p) == Terrain::Void && !layout.outline[p] {
+            layout.set_separator(p);
+        }
+    }
     let wanted = (room_count(rules, radius, &mut rng) as f32 * APPROACH_ROOMS).ceil() as usize;
     place_rooms(
         &mut layout,
@@ -117,9 +125,8 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
 
     let arena_pos = layout.pos(centre);
     let start_room = assign_early_roles(&mut layout, rules, Some(arena_pos), &mut rng);
-    if levels > 0 {
-        assign_heights(&mut layout, start_room, &mut rng);
-    }
+    join_islands(&mut layout, &shape, rules.land_threshold, radius, &mut rng);
+    settle_liquids(&mut layout);
     connect_rooms(&mut layout, rules, &mut rng);
     widen(
         &mut layout,

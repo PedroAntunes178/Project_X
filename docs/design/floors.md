@@ -33,19 +33,23 @@ changes it.
 Liquids look different in each biome but behave the same: they are barriers and do no damage.
 
 ## Land, separator and heights
-One smooth noise value per point (fractal noise sampled at the point's position) shapes the whole
-floor:
-- **Land and separator:** above the biome's threshold is land. Below it is the biome's
-  **separator**, whatever lies between islands.
+One smooth noise value per point (fractal simplex noise sampled at the point's position) shapes
+the whole floor:
+- **Land and separator:** above the biome's threshold (its sea level) is land. Below it is the
+  biome's **separator**, whatever lies between islands.
   - Each biome has its own separator: water in the Verdant Ruins, icy water in the Frost Caverns.
     Other biomes may use corrupt data, void or big cliffs.
+  - Islands too small to matter (under 20 points) sink into the separator.
 - **Lakes:** a dip below the threshold inside an island is the separator too. It makes a lake
   only in a biome whose separator is water.
 - **Edges:** the value fades towards the edge of the floor, so every floor ends in its separator.
-- **Heights:** the same value sets the land's height.
+- **Heights:** the same value sets the land's height, on every biome.
   - It is reshaped first, so lowlands are wide and flat and hills are rarer and steeper.
   - Then it is cut into levels, up to the biome's highest level. One level is a 1.6 m cliff.
-- **Rivers:** a biome can add bands of liquid across the land, crossed by fords and bridges.
+  - Crumbs of a level (patches under 12 points) take the level around them, except on the
+    shore, so coasts stay low.
+- **Rivers:** a biome can add bands of liquid across the land, crossed by fords and bridges, but
+  no current biome has them.
 - **Chasms** (holes of void in the land) are possible, but no current biome has them.
 
 Walking between levels needs a ramp; anywhere else, a level change is a cliff that blocks
@@ -64,18 +68,26 @@ A floor reads like a place, not a field split by barriers.
    - plain rooms.
 
    Ruined rooms have broken walls around them.
-2. **Walkways** connect the rooms. Pathfinding on the point graph finds the cheapest set of paths
-   that reaches every room, plus a few extra loops. What a path crosses decides what is built:
+2. **Islands** are joined only across their shortest gaps, before any walkway is laid:
+   - The fewest and shortest crossings link every island (a minimum spanning tree of the gaps).
+   - Extra crossings are added so the floor isn't one long chain: one or two on the first
+     floor's size, proportionally more on bigger floors.
+   - The same two islands may be joined more than once, by crossings well apart (16 m or more)
+     and not much longer than their shortest gap (6 m at most).
+   - A crossing is a **bridge** over the separator, at the level of its lower bank, or a
+     **ford** where the separator is shallow liquid: liquid whose value is only a little below
+     the sea level. Where both fit, the ford wins unless the bridge is more than 6 m shorter.
+   - A ford is a sandbank: its path plus the shallows around it. Islands that sank for being
+     too small come back where a ford reaches them, as stepping stones.
+3. **Walkways** connect the rooms. Pathfinding on the point graph finds the cheapest set of paths
+   that reaches every room, plus a few extra loops. Between islands they cross only on the
+   bridges and fords. What else a path crosses decides what is built:
    - nothing on land;
    - a ramp up a level;
-   - a ford or a bridge over liquid;
-   - a bridge over the separator;
+   - a ford or a bridge over a river;
    - a tunnel through rock.
 
    Bridges are two points wide, and slopes may stretch over several cells.
-3. **Islands** are joined only across their shortest gaps. The fewest and shortest bridges link
-   every island (a minimum spanning tree of the gaps). One or two random extra bridges are added,
-   so the floor isn't one long chain.
 4. **Locked and secret rooms** have exactly one walkway.
    - Its door (a locked door or a secret wall) sits in the room's wall where the walkway comes in.
    - It has wall on both sides and flat ground in front.
@@ -87,16 +99,17 @@ A floor reads like a place, not a field split by barriers.
 Each biome has its own generation rules: one generator, different numbers. Every number visibly
 changes the floor, and hazards (obstacles, chasms) grow with depth. The rules cover:
 - the separator, the noise scale and the land threshold;
-- height levels;
+- height levels and how steep the hills are;
 - room count and size, extra loops and walkway width;
 - rivers, chasms, room walls, obstacles and rock;
 - secret and locked room chances;
 - prop density.
 
 The biomes:
-- **Verdant Ruins:** grassy islands in a sea, with lakes, rivers and ruined rooms.
+- **Verdant Ruins:** grassy islands in a sea, with lakes and ruined rooms, three levels above
+  the lowest.
 - **Frost Caverns:** icy islands in icy water, with caves and tunnels cut into ice and rock, and
-  icy lakes.
+  icy lakes. Two levels above the lowest, with rarer, steeper hills than the Ruins.
 - **Tower Arena:** one big room ringed by its separator.
 
 ## Hand-made floors
@@ -105,8 +118,10 @@ City templates and boss arenas are text templates painted onto the grid:
 - Ramps and bridges that fall between points are repaired by the same connecting step as
   walkways.
 - Cities mark **building footprints** where buildings stand.
-- A boss floor stamps the arena at the far end and builds the approach (islands, rooms, walkways)
-  leading to its entrances.
+- A city stands in its biome's separator.
+- A boss floor stamps the arena at the far end, as an island of its own, and builds the approach
+  (islands, rooms, crossings, walkways) leading to its entrances. Crossings reach the arena only
+  at its entrances.
 
 The tutorial island is generated, not hand-made ([tutorial.md](tutorial.md)).
 
