@@ -417,13 +417,27 @@ fn spawn_settings_content(
                         small.width(120.0),
                     ));
                 });
-                // The other button selects; it follows the move button, so it's just a note.
-                let select_name = match settings.select_button() {
+                // The other button follows the move button; what it does is a choice.
+                let other_name = match settings.select_button() {
                     MouseButton::Right => "Right click",
                     _ => "Left click",
                 };
+                right.spawn(theme::row(10.0)).with_children(|row| {
+                    row.spawn((
+                        theme::body(other_name),
+                        Node {
+                            width: px(110),
+                            ..default()
+                        },
+                    ));
+                    row.spawn(button_with(
+                        settings.other_button.label(),
+                        UiAction::CycleOtherButton,
+                        small.width(120.0),
+                    ));
+                });
                 right.spawn(theme::small(format!(
-                    "{select_name} selects; {} interacts with the selection.",
+                    "Clicking selects too; {} uses the selection.",
                     key_name(settings.keys.interact)
                 )));
 
@@ -569,6 +583,9 @@ pub fn handle_settings_actions(
                     MouseButton::Left => MouseButton::Right,
                     _ => MouseButton::Left,
                 };
+            }
+            UiAction::CycleOtherButton => {
+                settings.other_button = settings.other_button.next();
             }
             UiAction::Rebind(key_action) => {
                 // Clicking the waiting button again cancels.

@@ -5,9 +5,12 @@
 //! glTF file fails to load, the placeholder is shown after all.
 //!
 //! glTF models can also take the floor's biome colours ([`palette`]) and have flickering fires
-//! ([`flame`]).
+//! ([`flame`]). Other modules can ask for an outline around a model ([`api::Outline`], drawn by
+//! [`outline`]).
 
+pub mod api;
 pub mod flame;
+pub mod outline;
 pub mod palette;
 
 use std::collections::HashMap;
@@ -29,6 +32,8 @@ impl Plugin for ArtPlugin {
         app.init_resource::<PlaceholderCache>()
             .init_resource::<ModelPalette>()
             .init_resource::<palette::TintCache>()
+            .init_resource::<outline::OutlineCache>()
+            .register_type::<api::Outline>()
             .add_systems(
                 Update,
                 (
@@ -39,6 +44,9 @@ impl Plugin for ArtPlugin {
                     palette::tint_new_meshes,
                     flame::light_new_flames,
                     flame::flicker_flames,
+                    // After the visuals are attached, so a new model's meshes get hulls.
+                    outline::remove_outline_hulls,
+                    outline::build_outline_hulls,
                 )
                     .chain(),
             );

@@ -5,18 +5,28 @@
 //! `FixedUpdate`. Keeping input this thin is what will let co-op send the same intents over the
 //! network later.
 //!
-//! ## What a click does
+//! ## What a click picks
 //! The cursor is turned into a ray from the camera and cast against every mesh under it
-//! (terrain, creatures, chests...). The closest hit decides what the **move button** does:
-//! - ground (anything that isn't a creature or interactable) → `MoveToIntent` to that spot;
-//! - a hostile or passive creature → `AttackIntent` (combat walks into range itself);
-//! - something `Interactable` → walk there, then `InteractIntent` once within its radius;
+//! (terrain, creatures, chests...). On top of that, a click *near* a monster or a usable thing
+//! counts as clicking it: the nearest one on screen within a generous radius wins, monsters
+//! before things ([`super::pick`]). Only when nothing is near does the click land on the ground
+//! the ray hit. The UI outlines what a click would pick before the click (`ui::hover`).
+//!
+//! ## What a click does
+//! The **move button** (left by default):
+//! - ground → `MoveToIntent` to that spot, and the selection is cleared;
+//! - a hostile or passive creature → select it and `AttackIntent` (combat walks into range);
+//! - something `Interactable` → select it, walk there, then `InteractIntent` once within its
+//!   radius;
 //! - in throw mode (F) → `ThrowItemIntent` at whatever was clicked.
 //!
-//! The other mouse button **selects** (`SelectIntent`): a creature or interactable becomes the
-//! player's [`Selection`], the ground (or Esc) clears it. The interact key (Space) then acts on
-//! the selection (`QuickInteractIntent`, resolved in [`quick_interact`]), and spells and throws
-//! aim at a selected monster instead of the cursor.
+//! The **other button** does what `Settings::other_button` says ([`OtherButtonAction`]): select
+//! only, walk only (to slip past monsters; the selection stays), or attack where you click
+//! without walking.
+//!
+//! A creature or interactable becomes the player's [`Selection`]; Esc clears it. The interact
+//! key (Space) then acts on the selection (`QuickInteractIntent`, resolved in
+//! [`quick_interact`]), and spells and throws aim at a selected monster instead of the cursor.
 //!
 //! The visible meshes are usually *children* of the gameplay entity (the `art` module attaches
 //! them), so a hit is traced up the hierarchy (`ChildOf`) to find what was really clicked.
@@ -29,6 +39,7 @@ use bevy::picking::hover::HoverMap;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings};
 use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
+use bevy::ui_widgets::Button;
 use bevy::window::PrimaryWindow;
 
 use crate::camera::api::CursorCamera;
@@ -45,13 +56,16 @@ use crate::core::messages::{
 use crate::core::motion::{MotionParams, SecondOrder};
 use crate::core::party::{ControlledBy, PlayerDevice};
 use crate::core::registry::Registry;
-use crate::core::settings::Settings;
+use crate::core::settings::{OtherButtonAction, Settings};
 use crate::core::states::AppState;
 use crate::effects::api::{ThrowItemIntent, UseItemIntent};
 
 use super::api::{InteractionOutOfReach, QuickInteractIntent, SelectIntent, Selection};
 use super::gamepad::{Candidate, assist_target};
 use super::movement::{WalkPath, facing_direction};
+use super::pick::{
+    PICK_HEIGHT_MONSTER, PICK_HEIGHT_THING, PickCandidate, generous_pick, pick_radius,
+};
 use super::reach::within_reach;
 
 // ---------------------------------------------------------------------------------------------
@@ -157,25 +171,46 @@ pub struct CursorPick<'w, 's> {
         ),
     >,
     positions: Query<'w, 's, &'static GlobalTransform>,
+    /// Everything a click near the cursor may pick: monsters and usable things still alive.
+    candidates: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static GlobalTransform,
+            Option<&'static Faction>,
+            Has<Interactable>,
+            Option<&'static InheritedVisibility>,
+        ),
+        (
+            Without<Player>,
+            Without<Dead>,
+            Or<(With<Faction>, With<Interactable>)>,
+        ),
+    >,
 }
 
 impl CursorPick<'_, '_> {
-    /// The ray from the camera through the mouse cursor, if the cursor is in the window.
-    pub fn cursor_ray(&self) -> Option<Ray3d> {
+    /// The cursor (window coordinates, logical pixels) and the camera showing the picture under
+    /// it, if the cursor is in the window.
+    fn cursor_view(&self) -> Option<(Vec2, &Camera, &GlobalTransform)> {
         let cursor = self.windows.single().ok()?.cursor_position()?;
         let (camera, camera_transform, _) = self
             .cameras
             .iter()
             .find(|(_, _, under_cursor)| *under_cursor)
             .or_else(|| self.cameras.iter().find(|(camera, ..)| camera.is_active))?;
+        Some((cursor, camera, camera_transform))
+    }
+
+    /// The ray from the camera through the mouse cursor, if the cursor is in the window.
+    pub fn cursor_ray(&self) -> Option<Ray3d> {
+        let (cursor, camera, camera_transform) = self.cursor_view()?;
         camera.viewport_to_world(camera_transform, cursor).ok()
     }
 
-    /// What the cursor points at. `fallback_height`: if the ray hits no mesh at all (clicking
-    /// into the abyss, or before the terrain is built), use the point where it crosses this
-    /// horizontal plane, so the click still means "walk that way".
-    pub fn pick(&mut self, fallback_height: f32) -> Option<ClickTarget> {
-        let ray = self.cursor_ray()?;
+    /// The ray-cast hits under the cursor, near to far, each traced up to what it means.
+    fn hits(&mut self, ray: Ray3d) -> Vec<(HitKind, Vec3)> {
         // Look at every hit along the ray (not just the first): the first may be the player's
         // own body or the click marker, which we look through.
         let settings = MeshRayCastSettings::default().never_early_exit();
@@ -185,18 +220,87 @@ impl CursorPick<'_, '_> {
             .iter()
             .map(|(entity, hit)| (*entity, hit.point))
             .collect();
-        let classified = hits
-            .into_iter()
-            .map(|(entity, point)| (self.classify(entity), point));
+        hits.into_iter()
+            .map(|(entity, point)| (self.classify(entity), point))
+            .collect()
+    }
+
+    /// What a click would pick: the monster or thing nearest the cursor on screen within the
+    /// generous radius ([`super::pick`]), else the ground under the cursor.
+    ///
+    /// `fallback_height`: if the ray hits no mesh at all (before the terrain is built, or
+    /// clicking off the floor), use the point where it crosses this horizontal plane, so the
+    /// click still means "walk that way".
+    pub fn pick(&mut self, fallback_height: f32) -> Option<ClickTarget> {
+        let ray = self.cursor_ray()?;
+        let hits = self.hits(ray);
         let positions = &self.positions;
-        let target = first_target(classified, |e| {
+        let exact = first_target(hits, |e| {
             positions.get(e).ok().map(GlobalTransform::translation)
         });
-        target.or_else(|| {
-            let distance =
-                ray.intersect_plane(Vec3::Y * fallback_height, InfinitePlane3d::new(Vec3::Y))?;
-            Some(ClickTarget::Ground(ray.get_point(distance)))
-        })
+        let under_cursor = match exact {
+            Some(ClickTarget::Creature(entity, _) | ClickTarget::Interactable(entity, _)) => {
+                Some(entity)
+            }
+            _ => None,
+        };
+        let (cursor, camera, camera_transform) = self.cursor_view()?;
+        let radius = pick_radius(camera.logical_viewport_size().map_or(720.0, |size| size.y));
+        let candidates: Vec<PickCandidate> = self
+            .candidates
+            .iter()
+            .filter_map(|(entity, transform, faction, interactable, visible)| {
+                // Hidden things (under the fog of war) can't be picked.
+                if visible.is_some_and(|v| !v.get()) {
+                    return None;
+                }
+                let monster = is_creature(faction);
+                if !monster && !interactable {
+                    return None;
+                }
+                let feet = transform.translation();
+                let height = if monster {
+                    PICK_HEIGHT_MONSTER
+                } else {
+                    PICK_HEIGHT_THING
+                } * transform.scale().y.clamp(0.5, 4.0);
+                // Behind the camera or off the picture: `world_to_viewport` fails, skip it.
+                let on_screen = |point| camera.world_to_viewport(camera_transform, point).ok();
+                Some(PickCandidate {
+                    entity,
+                    monster,
+                    feet: on_screen(feet)?,
+                    top: on_screen(feet + Vec3::Y * height)?,
+                    under_cursor: under_cursor == Some(entity),
+                    depth: camera_transform.translation().distance(feet),
+                })
+            })
+            .collect();
+        if let Some(entity) = generous_pick(cursor, radius, &candidates) {
+            let at = self
+                .positions
+                .get(entity)
+                .map_or(Vec3::ZERO, GlobalTransform::translation);
+            let monster = candidates.iter().any(|c| c.entity == entity && c.monster);
+            return Some(if monster {
+                ClickTarget::Creature(entity, at)
+            } else {
+                ClickTarget::Interactable(entity, at)
+            });
+        }
+        exact
+            .filter(|target| matches!(target, ClickTarget::Ground(_)))
+            .or_else(|| ground_on_plane(ray, fallback_height))
+    }
+
+    /// The ground under the cursor, looking through monsters and things (the other mouse
+    /// button's "walk only"). Falls back to a horizontal plane like [`Self::pick`].
+    pub fn pick_ground(&mut self, fallback_height: f32) -> Option<Vec3> {
+        let ray = self.cursor_ray()?;
+        self.hits(ray)
+            .into_iter()
+            .find_map(|(kind, point)| (kind == HitKind::Ground).then_some(point))
+            .or_else(|| ground_on_plane(ray, fallback_height).map(ClickTarget::point))
     }
 
     /// Traces a hit mesh up its parents (`ChildOf`) to the entity that gives it meaning.
@@ -212,11 +316,42 @@ impl CursorPick<'_, '_> {
     }
 }
 
-/// True while the mouse is over a UI node (button, window...): clicks there are for the UI.
-fn pointer_over_ui(hover_map: Option<&HoverMap>, nodes: &Query<(), With<Node>>) -> bool {
-    hover_map
-        .and_then(|map| map.get(&PointerId::Mouse))
-        .is_some_and(|hovered| hovered.keys().any(|entity| nodes.contains(*entity)))
+/// Where `ray` crosses the horizontal plane at `height`, as a ground click.
+fn ground_on_plane(ray: Ray3d, height: f32) -> Option<ClickTarget> {
+    let distance = ray.intersect_plane(Vec3::Y * height, InfinitePlane3d::new(Vec3::Y))?;
+    Some(ClickTarget::Ground(ray.get_point(distance)))
+}
+
+/// Is the mouse over a part of the UI you can press (a `SystemParam`)? Clicks there are for the
+/// UI. Everything else (the HUD panels, the skill bar, the minimap, labels) lets clicks through
+/// to the world below, so you can walk to a spot under the skill bar.
+///
+/// "Can press" means the node under the mouse, or one of its parents, is a `bevy::ui_widgets::Button` (the
+/// hovered node may be the button's text).
+#[derive(SystemParam)]
+pub struct UiUnderPointer<'w, 's> {
+    /// What Bevy's picking finds under each pointer (UI nodes and more).
+    hover_map: Option<Res<'w, HoverMap>>,
+    pressable: Query<'w, 's, (), With<Button>>,
+    parents: Query<'w, 's, &'static ChildOf>,
+}
+
+impl UiUnderPointer<'_, '_> {
+    /// True while the mouse is over a button (or something in one).
+    pub fn over_button(&self) -> bool {
+        let Some(hovered) = self
+            .hover_map
+            .as_deref()
+            .and_then(|map| map.get(&PointerId::Mouse))
+        else {
+            return false;
+        };
+        hovered.keys().any(|&entity| {
+            std::iter::once(entity)
+                .chain(self.parents.iter_ancestors(entity))
+                .any(|e| self.pressable.contains(e))
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -242,6 +377,26 @@ pub struct ClickMarker {
     scale: SecondOrder<f32>,
 }
 
+/// Holding the walk-only button follows the cursor: a new walk when the spot under the cursor
+/// has moved this far (meters) from the last one...
+const FOLLOW_REPATH: f32 = 0.5;
+/// ...but at most this often (seconds), so the path isn't planned again every frame.
+const FOLLOW_INTERVAL: f32 = 0.1;
+
+/// Seconds since the last walk sent while following the cursor, and where it went.
+#[derive(Debug, Default)]
+pub(super) struct Following {
+    since: f32,
+    last: Option<Vec3>,
+}
+
+/// While following the cursor: walk again towards `point`? Only once it has moved
+/// [`FOLLOW_REPATH`] from the `last` walk's destination, and [`FOLLOW_INTERVAL`] has passed.
+pub fn follow_again(last: Option<Vec3>, point: Vec3, since: f32) -> bool {
+    let moved = last.is_none_or(|last| last.distance(point) > FOLLOW_REPATH);
+    moved && since >= FOLLOW_INTERVAL
+}
+
 /// How long the click marker stays, in seconds.
 const MARKER_LIFETIME: f32 = 0.8;
 /// When it starts shrinking.
@@ -251,16 +406,19 @@ const MARKER_SHRINK_AT: f32 = 0.45;
 // Systems (Update)
 // ---------------------------------------------------------------------------------------------
 
-/// Clicks with the move button (from `Settings`): walk, attack, interact or throw. Clicks with
-/// the other button: select what was clicked (or clear the selection on the ground).
+/// Clicks with the move button (from `Settings`): walk, attack, interact or throw, and select
+/// what was clicked (the ground clears the selection). Clicks with the other button do what
+/// `Settings::other_button` says: select, walk only, or attack where you click.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn mouse_input(
     mut commands: Commands,
+    time: Res<Time>,
     buttons: Res<ButtonInput<MouseButton>>,
     settings: Res<Settings>,
-    hover_map: Option<Res<HoverMap>>,
-    ui_nodes: Query<(), With<Node>>,
+    ui: UiUnderPointer,
     mut picker: CursorPick,
+    // `Local`: kept between runs of this system (holding the walk-only button).
+    mut following: Local<Following>,
     all_players: Query<
         (
             Entity,
@@ -280,12 +438,21 @@ pub(super) fn mouse_input(
     ),
 ) {
     let moving = buttons.just_pressed(settings.move_button);
-    let selecting = buttons.just_pressed(settings.select_button());
-    if !moving && !selecting {
+    let other = buttons.just_pressed(settings.select_button());
+    let walk_only = settings.other_button == OtherButtonAction::Walk;
+    // Holding the walk-only button (after pressing it in the world) follows the cursor.
+    let held = walk_only
+        && !other
+        && following.last.is_some()
+        && buttons.pressed(settings.select_button());
+    if !held {
+        following.last = None;
+    }
+    if !moving && !other && !held {
         return;
     }
-    if pointer_over_ui(hover_map.as_deref(), &ui_nodes) {
-        debug!("click ignored: the pointer is over the UI");
+    if !held && ui.over_button() {
+        debug!("click ignored: the pointer is over a button");
         return;
     }
     // The mouse belongs to the keyboard player (in single-player: the only player).
@@ -299,26 +466,73 @@ pub(super) fn mouse_input(
         .iter()
         .min_by_key(|(entity, ..)| *entity)
         .map_or(0.0, |(_, transform, _)| transform.translation.y);
+    let (moves, attacks, throws, selects) = &mut writers;
+
+    // The other button: walk only looks through monsters and things, so it asks for the
+    // ground alone; the rest use the same pick as the move button. Holding it keeps walking
+    // towards the cursor.
+    if (other || held) && walk_only {
+        following.since += time.delta_secs();
+        let Some(point) = picker.pick_ground(fallback_height) else {
+            return;
+        };
+        if held {
+            if !follow_again(following.last, point, following.since) {
+                return;
+            }
+        } else {
+            debug!("walk-only click at {point}");
+            spawn_click_marker(&mut commands, &old_markers, point);
+        }
+        following.since = 0.0;
+        following.last = Some(point);
+        for &(player, ..) in &players {
+            moves.write(MoveToIntent {
+                entity: player,
+                destination: point,
+            });
+            commands.entity(player).remove::<PendingInteraction>();
+        }
+        return;
+    }
+
     let Some(target) = picker.pick(fallback_height) else {
         debug!("click ignored: no camera, or the cursor is outside the window");
         return;
     };
     debug!("clicked {target:?}");
-    let (moves, attacks, throws, selects) = &mut writers;
+    // What the click selects: a creature or thing, or nothing (the ground clears it).
+    let selected = match target {
+        ClickTarget::Creature(entity, _) | ClickTarget::Interactable(entity, _) => Some(entity),
+        ClickTarget::Ground(_) => None,
+    };
 
-    if selecting {
-        let selected = match target {
-            ClickTarget::Creature(entity, _) | ClickTarget::Interactable(entity, _) => Some(entity),
-            ClickTarget::Ground(_) => None,
-        };
-        for &(player, ..) in &players {
-            selects.write(SelectIntent {
-                player,
-                target: selected,
-            });
+    if other {
+        match settings.other_button {
+            OtherButtonAction::Select => {
+                for &(player, ..) in &players {
+                    selects.write(SelectIntent {
+                        player,
+                        target: selected,
+                    });
+                }
+            }
+            OtherButtonAction::AttackHere => {
+                // Stand still and attack towards the click (a monster near the cursor: at it).
+                for &(player, transform, _) in &players {
+                    moves.write(MoveToIntent {
+                        entity: player,
+                        destination: transform.translation,
+                    });
+                    attacks.write(AttackIntent {
+                        attacker: player,
+                        target: AttackTarget::Point(target.point()),
+                    });
+                    commands.entity(player).remove::<PendingInteraction>();
+                }
+            }
+            OtherButtonAction::Walk => {} // handled above
         }
-    }
-    if !moving {
         return;
     }
 
@@ -333,6 +547,12 @@ pub(super) fn mouse_input(
             commands.entity(player).remove::<ThrowMode>();
             continue;
         }
+        // The move button selects what it clicks too (the ground clears the selection), so
+        // Space and the spells follow it.
+        selects.write(SelectIntent {
+            player,
+            target: selected,
+        });
         match target {
             ClickTarget::Ground(point) => {
                 moves.write(MoveToIntent {
@@ -364,18 +584,27 @@ pub(super) fn mouse_input(
     if let ClickTarget::Ground(point) = target
         && players.iter().any(|(_, _, throw)| throw.is_none())
     {
-        remove_click_markers(&mut commands, &old_markers);
-        commands.spawn((
-            Name::new("Click marker"),
-            ClickMarker {
-                age: 0.0,
-                scale: SecondOrder::new(MotionParams::BOUNCY, 0.0),
-            },
-            Model(CLICK_MARKER),
-            Transform::from_translation(point).with_scale(Vec3::ZERO),
-            DespawnOnExit(AppState::InRun),
-        ));
+        spawn_click_marker(&mut commands, &old_markers, point);
     }
+}
+
+/// Shows the click marker at `point`, replacing any still showing.
+fn spawn_click_marker(
+    commands: &mut Commands,
+    old_markers: &Query<Entity, With<ClickMarker>>,
+    point: Vec3,
+) {
+    remove_click_markers(commands, old_markers);
+    commands.spawn((
+        Name::new("Click marker"),
+        ClickMarker {
+            age: 0.0,
+            scale: SecondOrder::new(MotionParams::BOUNCY, 0.0),
+        },
+        Model(CLICK_MARKER),
+        Transform::from_translation(point).with_scale(Vec3::ZERO),
+        DespawnOnExit(AppState::InRun),
+    ));
 }
 
 /// Removes the click markers still showing (a new click replaces them).
@@ -913,6 +1142,18 @@ mod tests {
             .id();
         app.update();
         assert!(app.world().get_entity(marker).is_err());
+    }
+
+    #[test]
+    fn following_the_cursor_walks_again_only_when_it_moved_and_not_too_often() {
+        let last = Some(Vec3::ZERO);
+        // The cursor moved a meter, a while ago: walk there.
+        assert!(follow_again(last, Vec3::X, 0.2));
+        // Too soon after the last walk.
+        assert!(!follow_again(last, Vec3::X, 0.05));
+        // Barely moved: keep the walk we have.
+        assert!(!follow_again(last, Vec3::X * 0.2, 1.0));
+        assert!(follow_again(None, Vec3::X * 0.2, 1.0));
     }
 
     #[test]

@@ -1,16 +1,22 @@
-//! The name of the thing under the mouse ("Iron Mail", "3 gold", "Chest"), shown next to the
-//! cursor. Added after the first playtest, where a dropped item looked like a rock (bug 6):
-//! pointing at something you can click now says what it is.
+//! What a click would pick, shown before the click: an outline around it (red on monsters, gold
+//! on things) and its name next to the cursor ("Goblin", "Iron Mail", "3 gold", "Chest").
+//! Pointing near something counts, the same as clicking near it.
 //!
-//! It asks the player module's [`CursorPick`] what the cursor points at (the same ray cast a
-//! click uses), and shows the `Name` of anything `Interactable` there.
+//! It asks the player module's [`CursorPick`] what a click would pick (the very same pick a
+//! click uses), puts the art module's [`Outline`] on it, and shows its `Name`.
+//!
+//! Only the mouse player's pick is shown (in co-op, controller players aim with their
+//! selection instead), and nothing while the game is paused, a window is open or the mouse is
+//! over a button. The HUD lets the mouse through, like it lets clicks through.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::core::components::Player;
+use crate::art::api::Outline;
+use crate::core::components::{Dead, Player};
+use crate::core::party::ControlledBy;
 use crate::core::states::{AppState, PauseState};
-use crate::player::api::{ClickTarget, CursorPick};
+use crate::player::api::{ClickTarget, CursorPick, UiUnderPointer};
 
 use super::theme;
 
@@ -42,33 +48,65 @@ pub fn spawn_hover_label(mut commands: Commands) {
     ));
 }
 
-/// Moves the label next to the cursor and shows the name of the interactable thing under it,
-/// or hides it (also while paused or a window is open: the mouse is busy with the UI then).
+/// Outlines what a click would pick and shows its name next to the cursor, or hides both.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn update_hover_label(
+    mut commands: Commands,
     pause: Res<State<PauseState>>,
+    ui: UiUnderPointer,
     mut picker: CursorPick,
     windows: Query<&Window, With<PrimaryWindow>>,
-    players: Query<&Transform, With<Player>>,
+    players: Query<(&Transform, Option<&ControlledBy>), (With<Player>, Without<Dead>)>,
     names: Query<&Name>,
+    outlines: Query<&Outline>,
+    // `Local`: a value this system keeps between runs. Here, what it outlined last frame, so it
+    // only ever takes away its own outline.
+    mut outlined: Local<Option<(Entity, Outline)>>,
     mut labels: Query<(&mut Node, &mut Visibility, &Children), With<HoverLabel>>,
     mut texts: Query<&mut Text>,
 ) {
-    let Ok((mut node, mut visibility, children)) = labels.single_mut() else {
-        return;
-    };
+    // The mouse player (in single-player: the only one), if they can act.
+    let mouse_player = players
+        .iter()
+        .find(|(_, device)| device.is_none_or(|d| d.0.uses_keyboard()));
     let running = *pause.get() == PauseState::Running;
     let cursor = windows
         .single()
         .ok()
         .and_then(Window::cursor_position)
-        .filter(|_| running);
-    let fallback_height = players.iter().next().map_or(0.0, |t| t.translation.y);
-    let name = cursor
-        .and_then(|_| picker.pick(fallback_height))
-        .and_then(|target| match target {
-            ClickTarget::Interactable(entity, _) => names.get(entity).ok(),
-            ClickTarget::Ground(_) | ClickTarget::Creature(..) => None,
-        });
+        .filter(|_| running && mouse_player.is_some())
+        .filter(|_| !ui.over_button());
+    let fallback_height = mouse_player.map_or(0.0, |(t, _)| t.translation.y);
+    let picked =
+        cursor
+            .and_then(|_| picker.pick(fallback_height))
+            .and_then(|target| match target {
+                ClickTarget::Creature(entity, _) => Some((entity, Outline::Monster)),
+                ClickTarget::Interactable(entity, _) => Some((entity, Outline::Thing)),
+                ClickTarget::Ground(_) => None,
+            });
+
+    // The outline: on the picked entity, and off whatever it outlined before.
+    if *outlined != picked {
+        if let Some((old, _)) = *outlined {
+            commands.entity(old).try_remove::<Outline>();
+        }
+        if let Some((entity, outline)) = picked {
+            commands.entity(entity).try_insert(outline);
+        }
+        *outlined = picked;
+    } else if let Some((entity, outline)) = picked
+        && outlines.get(entity).ok() != Some(&outline)
+    {
+        // Someone took it away meanwhile: put it back.
+        commands.entity(entity).try_insert(outline);
+    }
+
+    // The name.
+    let Ok((mut node, mut visibility, children)) = labels.single_mut() else {
+        return;
+    };
+    let name = picked.and_then(|(entity, _)| names.get(entity).ok());
     let (Some(cursor), Some(name)) = (cursor, name) else {
         visibility.set_if_neq(Visibility::Hidden);
         return;

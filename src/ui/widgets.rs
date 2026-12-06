@@ -74,6 +74,8 @@ pub enum UiAction {
     LeaveGame(Entity),
     // Settings.
     ToggleMoveButton,
+    /// What the mouse button that doesn't move does: select, walk only, attack here.
+    CycleOtherButton,
     Rebind(KeyAction),
     ResetKeys,
     /// Change a volume slider by `steps` tenths.
