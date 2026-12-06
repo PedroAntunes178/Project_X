@@ -142,14 +142,23 @@ pub fn slot_weight(slot: &InventorySlot, registry: &Registry<ItemDef>) -> f32 {
 }
 
 /// Total carried weight: the bag plus the equipped weapon, armor and backpack.
-/// (You carry what you wear too, so a heavy armor counts.)
+/// (You carry what you wear too, so a heavy armor counts.) Never negative.
+///
+/// The sums start from `0.0` with `fold` instead of using `sum()`: Rust's `sum()` of an empty
+/// list of floats is `-0.0` (the IEEE 754 identity for addition), which an empty inventory
+/// showed as "Carrying -0.0 kg".
 pub fn carried_weight(inv: &Inventory, equipment: &Equipment, registry: &Registry<ItemDef>) -> f32 {
-    let bag: f32 = inv.slots.iter().map(|s| slot_weight(s, registry)).sum();
-    let worn: f32 = equipped_items(equipment)
+    let bag = inv
+        .slots
+        .iter()
+        .map(|s| slot_weight(s, registry))
+        .fold(0.0, |total, weight| total + weight);
+    let worn = equipped_items(equipment)
         .filter_map(|inst| registry.get(inst.item))
         .map(|def| def.weight)
-        .sum();
-    bag + worn
+        .fold(0.0, |total, weight| total + weight);
+    // No item should weigh less than nothing, but if one did, the load still isn't negative.
+    (bag + worn).max(0.0)
 }
 
 /// The equipped items, in the order weapon, armor, backpack (empty slots skipped).
@@ -328,6 +337,16 @@ pub(crate) mod tests {
         assert!(remove(&mut inv, KEY, 1));
         assert!(remove(&mut inv, HERB, 18));
         assert!(inv.slots.is_empty());
+    }
+
+    #[test]
+    fn empty_load_weighs_plus_zero() {
+        let registry = registry();
+        let weight = carried_weight(&Inventory::default(), &Equipment::default(), &registry);
+        // `-0.0 == 0.0` in Rust, so check the sign too: "-0.0 kg" was shown.
+        assert_eq!(weight, 0.0);
+        assert!(weight.is_sign_positive());
+        assert_eq!(format!("{weight:.1}"), "0.0");
     }
 
     #[test]

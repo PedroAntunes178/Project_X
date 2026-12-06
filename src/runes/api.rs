@@ -14,7 +14,7 @@
 //! [`RunesRefused`] (with a [`RunesRefusal`] the UI can turn into a message).
 //!
 //! All of these are *bookkeeping*: they take no gameplay time, so the runes module handles them
-//! in `Update` (in [`RunesSystems`]), and they work while a window freezes single-player. Harm
+//! in `Update` (in [`RunesSystems`]), and they work while a window freezes the game. Harm
 //! they cause (backfire damage, a mishap status) goes through `DamageRequested`/`ApplyStatus`,
 //! which land on the next gameplay tick (after the window closes, in single-player).
 //!

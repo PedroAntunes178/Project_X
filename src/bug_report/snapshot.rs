@@ -1,7 +1,7 @@
 //! Reads the game state when F9 is pressed and turns it into `state.ron` and `report.md`.
 //!
-//! Everything is captured *at the moment F9 is pressed*: in co-op the game keeps running while
-//! you type, and the report should describe the moment of the bug, not the moment you hit Enter.
+//! Everything is captured *at the moment F9 is pressed*, so the report describes the moment of
+//! the bug, not the moment you hit Enter.
 
 use std::fmt::Write as _;
 

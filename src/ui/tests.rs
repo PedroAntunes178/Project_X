@@ -24,7 +24,7 @@ use crate::core::messages::RunEnded;
 use crate::core::party::{ControlledBy, Party, PartyMember, PlayerDevice, PlayerSlot, WindowOwner};
 use crate::core::settings::Settings;
 use crate::core::states::{AppState, PauseState, RunState};
-use crate::inventory::api::EquipIntent;
+use crate::inventory::api::{DropIntent, EquipIntent};
 use crate::persistence::api::SelectProfileRequested;
 use crate::progression::api::SkillLeveledUp;
 
@@ -160,10 +160,10 @@ fn inventory_window_opens_freezes_and_closes() {
     assert_eq!(pause_state(&app), PauseState::Running);
 }
 
-#[test]
-fn co_op_inventories_belong_to_their_player_and_freeze_the_game() {
+/// A co-op run: Player 1 on the keyboard, Player 2 on a (made-up) controller.
+/// Returns the app, the two players and the controller.
+fn coop_app() -> (App, Entity, Entity, Entity) {
     let mut app = app_in(AppState::InRun);
-    // Two players: Player 1 on the keyboard, Player 2 on a (made-up) controller.
     let pad = app.world_mut().spawn_empty().id();
     let first = spawn_player(&mut app);
     let second = spawn_player(&mut app);
@@ -184,6 +184,12 @@ fn co_op_inventories_belong_to_their_player_and_freeze_the_game() {
         ],
     });
     settle(&mut app);
+    (app, first, second, pad)
+}
+
+#[test]
+fn co_op_inventories_belong_to_their_player_and_freeze_the_game() {
+    let (mut app, first, second, _) = coop_app();
 
     // I opens the keyboard player's inventory; it stops the game for everyone (since task 34).
     press(&mut app, KeyCode::KeyI);
@@ -214,6 +220,112 @@ fn co_op_inventories_belong_to_their_player_and_freeze_the_game() {
     app.world_mut().entity_mut(second).insert(Dead);
     settle(&mut app);
     assert_eq!(count::<InventoryWindow>(&mut app), 0);
+}
+
+#[test]
+fn a_controller_players_window_ignores_the_keyboard_and_mouse() {
+    let (mut app, first, second, _) = coop_app();
+    // Bevy's UI reads the mouse through `PointerInputSettings` (the picking plugin, which these
+    // headless tests don't have).
+    app.init_resource::<bevy::picking::input::PointerInputSettings>();
+    let mouse_on = |app: &App| {
+        app.world()
+            .resource::<bevy::picking::input::PointerInputSettings>()
+            .is_mouse_enabled
+    };
+
+    // Player 2's controller opens Player 2's inventory.
+    app.world_mut()
+        .write_message(ToggleInventory { player: second });
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 1);
+    assert!(
+        !mouse_on(&app),
+        "the mouse doesn't click in Player 2's window"
+    );
+
+    // Player 1's Esc and I don't close it (Esc used to close the top window, whoever's it was).
+    press(&mut app, KeyCode::Escape);
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 1);
+    assert_eq!(pause_state(&app), PauseState::Frozen);
+
+    // Player 2 closes it (their controller's B is a tap of Esc, see `gamepad.rs`).
+    app.world_mut()
+        .write_message(ToggleInventory { player: second });
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 0);
+    assert!(mouse_on(&app), "the mouse is back");
+
+    // Player 1's own window takes the keyboard: Esc closes it.
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    let owners: Vec<Entity> = app
+        .world_mut()
+        .query_filtered::<&WindowOwner, With<InventoryWindow>>()
+        .iter(app.world())
+        .map(|owner| owner.0)
+        .collect();
+    assert_eq!(owners, vec![first]);
+    assert!(mouse_on(&app));
+    press(&mut app, KeyCode::Escape);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 0);
+}
+
+/// UI nodes without a parent: screens and windows (and anything orphaned by mistake).
+fn root_nodes(app: &mut App) -> usize {
+    app.world_mut()
+        .query_filtered::<(), (With<Node>, Without<ChildOf>)>()
+        .iter(app.world())
+        .count()
+}
+
+#[test]
+fn closing_the_inventory_while_it_rebuilds_leaves_nothing_behind() {
+    let mut app = app_in(AppState::InRun);
+    let player = spawn_player(&mut app);
+    settle(&mut app);
+    let roots_before = root_nodes(&mut app);
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 1);
+
+    // Equipping (or anything else) changes what the window shows: it rebuilds its content at
+    // most every 0.25 s. Close it (I) in the very frame that rebuild is due.
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    app.world_mut()
+        .get_mut::<Inventory>(player)
+        .unwrap()
+        .set_changed();
+    press(&mut app, KeyCode::KeyI);
+    settle(&mut app);
+    assert_eq!(count::<InventoryWindow>(&mut app), 0);
+    // The rebuilt content used to be spawned under the window's despawned panel: Bevy warned
+    // ("relationship ... relates to an entity that does not exist") and left the nodes behind
+    // without a parent.
+    assert_eq!(root_nodes(&mut app), roots_before);
+}
+
+#[test]
+fn the_drop_button_sends_a_drop_intent() {
+    let mut app = app_in(AppState::InRun);
+    let player = spawn_player(&mut app);
+    activate(
+        &mut app,
+        UiAction::Drop {
+            player,
+            inventory_slot: 0,
+        },
+    );
+    let sent: Vec<DropIntent> = app
+        .world_mut()
+        .resource_mut::<Messages<DropIntent>>()
+        .drain()
+        .collect();
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].entity, sent[0].inventory_slot), (player, 0));
 }
 
 #[test]

@@ -1,11 +1,15 @@
 //! The controller's menu buttons: B (back), Start (pause) and Select (map, held: inventory).
 //!
-//! The rest of the game already reacts to keys for these: Esc closes the top window or pauses
-//! (`pause.rs`), goes back in the main menu (`menu.rs`), and closes the map and the bug report
-//! (their own modules); the map and inventory keys open those windows. Rather than teach every
-//! one of those systems about controllers, [`gamepad_menu_keys`] turns these controller buttons
-//! into a tap of the matching key, right after Bevy has read the input (`PreUpdate`). Every
-//! system that reads keys then sees an ordinary key press, with the player's own bindings.
+//! The rest of the game already reacts to keys for B and Start: Esc closes the top window or
+//! pauses (`pause.rs`), goes back in the main menu (`menu.rs`), and closes the map and the bug
+//! report (their own modules). Rather than teach every one of those systems about controllers,
+//! [`gamepad_menu_keys`] turns these controller buttons into a tap of the matching key, right
+//! after Bevy has read the input (`PreUpdate`). Every system that reads keys then sees an
+//! ordinary key press, with the player's own bindings.
+//!
+//! Select is different: the map and the inventory are one player's windows, so a key tap would
+//! lose whose controller it was. Select asks for that controller's player's map
+//! (`ToggleMapRequested`) or inventory ([`ToggleInventory`]) instead.
 //!
 //! Gameplay buttons (spells, interact, quick slots) don't go through here: the `player` module
 //! turns them into intents, like every other input.
@@ -22,6 +26,7 @@ use crate::core::messages::PauseRequested;
 use crate::core::party::{ControlledBy, WindowOwner, has_window_open};
 use crate::core::settings::{PAD_BACK, PAD_PAUSE, Settings};
 use crate::core::states::{AppState, GameMode, PauseState};
+use crate::map::api::ToggleMapRequested;
 
 use super::inventory::ToggleInventory;
 use super::lobby::Lobby;
@@ -46,7 +51,7 @@ fn tap(keys: &mut ButtonInput<KeyCode>, key: KeyCode) {
 ///   or close the top window.
 /// - **B** taps it only where "back" makes sense: in menus, the pause menu or an open window.
 ///   During play B clears the selection instead (the `player` module), and never pauses.
-/// - **Select** taps the map key when released quickly, and opens that controller's player's
+/// - **Select** opens or closes that controller's player's map when released quickly, and their
 ///   inventory once held for [`LONG_PRESS_SECS`] (only in a run, and not while typing).
 ///
 /// Co-op: each controller belongs to one player. Its B and Start act on a window only when
@@ -69,6 +74,7 @@ pub fn gamepad_menu_keys(
     lobby: Option<Res<Lobby>>,
     mut pause: MessageWriter<PauseRequested>,
     mut inventory: MessageWriter<ToggleInventory>,
+    mut map: MessageWriter<ToggleMapRequested>,
 ) {
     let Some(mut keys) = keys else {
         return;
@@ -154,8 +160,12 @@ pub fn gamepad_menu_keys(
             held.0[index].2 = true;
         }
         if gamepad.just_released(map_button) || !gamepad.pressed(map_button) {
-            if !fired && now - since < LONG_PRESS_SECS && usable {
-                tap(&mut keys, settings.keys.map);
+            if !fired
+                && now - since < LONG_PRESS_SECS
+                && usable
+                && let Some(player) = player_of(entity)
+            {
+                map.write(ToggleMapRequested { player });
             }
             held.0.remove(index);
         }

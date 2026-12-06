@@ -11,6 +11,7 @@
 //! | `EquipIntent`         | bag slot → equipment (swaps with what was equipped)             |
 //! | `UnequipIntent`       | equipment → bag                                                 |
 //! | `AssignQuickSlotIntent` | quick slot 1-4 bound to an item (or cleared)                  |
+//! | `DropIntent`          | a bag slot → the ground next to the character, as a `DroppedItem` |
 //! | `InteractIntent` on a `DroppedItem` | picked back up                                    |
 //!
 //! Every tick it also re-checks requirements against the character's current stats and keeps
@@ -44,9 +45,9 @@ pub use crate::core::equipment::{
 };
 pub use crate::core::items::UNARMED;
 
-/// An item lying on the floor, waiting to be picked up (bag full or too heavy). Clicking it
-/// sends `InteractIntent`, which brings it back into the bag if it fits now.
-/// Cleared when a new floor is generated.
+/// An item lying on the floor, waiting to be picked up: dropped from the inventory, or left
+/// there because the bag was full or too heavy. Clicking it sends `InteractIntent`, which brings
+/// it into the clicker's bag (anyone's) if it fits now. Cleared when a new floor is generated.
 #[derive(Component, Debug, Clone)]
 pub struct DroppedItem {
     pub item: ItemId,
@@ -73,6 +74,7 @@ impl Plugin for InventoryPlugin {
                     systems::remove_consumed_items,
                     systems::receive_gold,
                     systems::handle_equip_intents,
+                    systems::handle_drop_intents,
                     systems::handle_quick_slot_intents,
                     // Gear before items: picking up checks capacity, which depends on whether
                     // the backpack is active and on gear Strength bonuses.

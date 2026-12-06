@@ -6,7 +6,7 @@
 //! gameplay side doesn't depend on the UI: tests run conversations without any window.
 //!
 //! Everything here is bookkeeping, so it runs in `Update` and keeps working while the dialogue
-//! window freezes single-player.
+//! window freezes the game.
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
@@ -518,8 +518,8 @@ pub(super) fn rune_teacher_replies(
 
 // ------------------------------------------------------------------------------ ending
 
-/// Ends conversations that can't go on: the NPC is gone (new floor), the player died, or (in
-/// co-op, where the game keeps running) walked away.
+/// Ends conversations that can't go on: the NPC is gone (new floor), the player died or walked
+/// away. The game is frozen while the dialogue box is open, so this mostly catches a floor change.
 #[allow(clippy::type_complexity)]
 pub(super) fn end_stale_conversations(
     mut commands: Commands,

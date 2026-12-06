@@ -174,6 +174,10 @@ fn wait_for_depth(app: &mut App, depth: u32) {
         if app.world().resource::<RunState>().depth == depth
             && app.world().resource::<FloorGrid>().depth == depth
         {
+            // One more frame: the player module places the players (and gets the downed ones
+            // back up) when it reads `FloorGenerated`, which may be in the frame after the floor
+            // was built (the two systems aren't ordered against each other).
+            app.update();
             break;
         }
         app.update();

@@ -386,12 +386,14 @@ fn clicking_an_npc_opens_a_conversation_and_goodbye_ends_it() {
     assert_eq!(log.started[0].npc, merchant);
     // The dialogue box is open, and it is a modal window.
     app.update();
-    let windows = app
+    let owners: Vec<Entity> = app
         .world_mut()
-        .query_filtered::<&DialogueWindow, With<ModalWindow>>()
+        .query_filtered::<&crate::core::party::WindowOwner, (With<DialogueWindow>, With<ModalWindow>)>()
         .iter(app.world())
-        .count();
-    assert_eq!(windows, 1);
+        .map(|owner| owner.0)
+        .collect();
+    // One window, the talker's: in co-op only their device drives it.
+    assert_eq!(owners, vec![player]);
 
     pick(&mut app, player, "Goodbye.");
     assert_eq!(node_of(&app, player), None);

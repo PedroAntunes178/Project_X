@@ -20,7 +20,7 @@ use crate::core::ids::ItemId;
 pub use super::rules::{HealQuote, boss_hint, heal_fee, heal_quote, rough_floor};
 
 /// The NPCs module's systems. They all run in `Update` during a run (dialogue is bookkeeping:
-/// it keeps working while the dialogue box freezes single-player).
+/// it keeps working while the dialogue box freezes the game).
 ///
 /// A module that reacts to the requests NPCs send can order itself `.after(NpcsSystems)`, e.g.
 /// the shop opening on `OpenShopRequested` after the dialogue window has been closed.

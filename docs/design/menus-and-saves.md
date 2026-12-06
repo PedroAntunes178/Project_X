@@ -13,8 +13,16 @@
   letters like ī and ņ.
 
 ## Profiles and saves
-- **Profiles:** there are 3 slots. Each has its own past life, stats and settings, plus one
-  resumable run.
+- **Profiles:** as many as you like. Each has its own name, past life, stats and settings, plus
+  one resumable run.
+- **Two kinds,** chosen when a profile is made and never changed:
+  - a **single-player profile** plays alone;
+  - a **co-op profile** plays with others, on one screen or online ([coop.md](coop.md),
+    [online.md](online.md)). Its character select waits for a second player.
+
+  A co-op party's joint past life stays in co-op profiles and never reaches a single-player run.
+- **The profile menu** lists single-player and co-op profiles apart, the most recently played
+  first. It makes, renames and deletes profiles; deleting asks first.
 - **Saving** happens only on floor entry. A save holds the seed, the depth, the player state, the
   floor memory and potion knowledge. Floors are rebuilt from the seed.
 - **Where:** saves live in the system's usual folder for app data. An update must still read the
