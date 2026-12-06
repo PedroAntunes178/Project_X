@@ -28,6 +28,7 @@ pub mod api;
 mod boss;
 mod city;
 mod content;
+mod crossings;
 mod features;
 mod hub;
 mod land;
@@ -77,6 +78,7 @@ impl Plugin for WorldGenPlugin {
                 Update,
                 (systems::read_floor_requests, systems::build_pending_floor)
                     .chain()
+                    .in_set(api::FloorBuildSystems)
                     .run_if(in_state(AppState::InRun)),
             )
             .add_systems(OnExit(AppState::InRun), systems::forget_floor);

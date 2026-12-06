@@ -1,9 +1,15 @@
-//! The noise-driven part of a floor: where the land is, chasms, rivers and ponds, and (if the
-//! biome wants them) height levels.
+//! The noise-driven part of a floor: the land, the separator around and between the islands,
+//! the land's height levels, and (if the biome wants them) chasms, rivers and ponds.
 //!
-//! Each feature samples smooth noise at every grid point's position (`noise.rs`). A point's
-//! noise value only depends on where it is, so neighbouring points get similar values and the
-//! shapes come out as smooth blobs and bands.
+//! **One value per point** shapes the whole floor: smooth noise (`noise::land_noise`) sampled
+//! at the point's position, lowered towards the edge of the floor. A point's value only depends
+//! on where it is, so neighbouring points get similar values and the shapes come out as smooth
+//! blobs:
+//! - above the biome's land threshold (the "sea level") is land, below it the biome's
+//!   separator (a dip inside an island too: a lake, in a liquid biome);
+//! - islands too small to matter sink;
+//! - the same value sets the land's height: rescaled from the sea level (0) to the floor's
+//!   highest point (1), bent by `LayoutRules::height_power` and cut into terraced levels.
 //!
 //! Shares (`LayoutRules::liquid`, `chasms`, `rock`) are turned into thresholds by sorting: the
 //! points with the highest noise values get the feature until the share is reached. So 10%
@@ -14,10 +20,10 @@ use chacha20::ChaCha8Rng;
 use rand::RngExt;
 
 use crate::core::biomes::LayoutRules;
-use crate::core::grid::Terrain;
+use crate::core::grid::{POINT_SPACING, Terrain};
 
 use super::layout::Layout;
-use super::noise::fractal_noise;
+use super::noise::{fractal_noise, land_noise};
 
 /// Noise channels (independent noise fields from one seed).
 const LAND: u64 = 1;
@@ -27,11 +33,16 @@ const POND: u64 = 4;
 pub const ROCK: u64 = 5;
 pub const WALLS: u64 = 6;
 
-/// How much the land fades towards the edge of the floor: near the edge the noise needs to be
-/// this much higher to count as land, so floors end in abyss.
-const EDGE_FADE: f32 = 0.35;
+/// How much the land's value is lowered at the edge of the floor, so every floor ends in its
+/// separator.
+const EDGE_FADE: f32 = 0.45;
 /// Where the fade starts, as a share of the floor's radius.
-const FADE_FROM: f32 = 0.55;
+const FADE_FROM: f32 = 0.7;
+/// Islands with fewer points than this sink into the separator.
+pub const MIN_ISLAND: usize = 20;
+/// Patches of one height level with fewer points than this take the level around them, so
+/// terraces don't break up into crumbs of cliff (patches on the shore keep theirs).
+const MIN_TERRACE: usize = 12;
 
 /// The noise seeds of one floor, drawn once from the layout stream.
 #[derive(Debug, Clone, Copy)]
@@ -42,33 +53,98 @@ impl NoiseSeed {
         Self(rng.random())
     }
 
-    /// Fractal noise of `channel` at `pos`, with features about `scale` meters wide.
+    /// Fractal value noise of `channel` at `pos`, with features about `scale` meters wide.
     pub fn at(self, channel: u64, pos: Vec2, scale: f32) -> f32 {
         fractal_noise(self.0, channel, pos.x / scale, pos.y / scale)
     }
+
+    /// The land's noise at `pos`, with features about `scale` meters wide.
+    pub fn land(self, pos: Vec2, scale: f32) -> f32 {
+        land_noise(self.0, LAND, pos.x / scale, pos.y / scale)
+    }
 }
 
-/// Makes the land: `Ground` where the land noise (fading towards the edge of the floor) is above
-/// `rules.land_threshold`, abyss elsewhere. `radius` is the floor's size in meters; points in
-/// `keep_out` stay abyss. Then carves chasms and lays rivers and ponds on the land.
+/// What shaping the land leaves for later steps (bridges and fords).
+pub struct Shape {
+    /// Each point's land value, edge fade included. `f32::MIN` where land never goes (the
+    /// floor's last ring and beyond, kept-out points, the outline).
+    pub value: Vec<f32>,
+    /// Islands that were too small and sank. A ford that reaches one raises it again.
+    pub sunk: Vec<Vec<usize>>,
+}
+
+/// Shapes the floor inside `radius` meters: land where the value is above
+/// `rules.land_threshold`, the separator elsewhere (points in `keep_out` too), terraced heights
+/// on the land, then chasms, rivers and ponds on the land. Reserved points (hand-made stamps)
+/// stay as they are, and the outline stays abyss.
 pub fn shape_land(
     layout: &mut Layout,
     rules: &LayoutRules,
     radius: f32,
     keep_out: &[bool],
     seed: NoiseSeed,
-) {
-    for (i, &kept_out) in keep_out.iter().enumerate() {
-        let pos = layout.pos(i);
-        let edge = pos.length() / radius;
-        if layout.outline[i] || kept_out || edge >= 1.0 {
+) -> Shape {
+    layout.separator = rules.separator.terrain();
+    let n = layout.len();
+
+    // 1. One value per point, lowered towards the edge. The last ring of points is always
+    //    separator, so the land never touches the floor's edge.
+    let value: Vec<f32> = (0..n)
+        .map(|i| {
+            let pos = layout.pos(i);
+            if layout.outline[i] || keep_out[i] || pos.length() > radius - POINT_SPACING {
+                return f32::MIN;
+            }
+            let fade = smoothstep(FADE_FROM, 1.0, pos.length() / radius) * EDGE_FADE;
+            seed.land(pos, rules.noise_scale) - fade
+        })
+        .collect();
+
+    // 2. Land and separator.
+    let sea_level = rules.land_threshold;
+    for (i, &v) in value.iter().enumerate() {
+        if layout.outline[i] || layout.reserved[i] {
             continue;
         }
-        let fade = smoothstep(FADE_FROM, 1.0, edge) * EDGE_FADE;
-        if seed.at(LAND, pos, rules.noise_scale) - fade > rules.land_threshold {
+        if v > sea_level {
             layout.set(i, Terrain::Ground, 0);
+            layout.sea[i] = false;
+        } else {
+            layout.set_separator(i);
         }
     }
+
+    // 3. Small islands sink.
+    let ours = |layout: &Layout, i: usize| layout.is_land(i) && !layout.reserved[i];
+    let land: Vec<bool> = (0..n).map(|i| ours(layout, i)).collect();
+    let mut sunk = Vec::new();
+    for island in layout.components(&land) {
+        if island.len() < MIN_ISLAND {
+            for &p in &island {
+                layout.set_separator(p);
+            }
+            sunk.push(island);
+        }
+    }
+
+    // 4. Terraced heights: sea level → 0, the floor's highest point → 1, bent by the power
+    //    curve and cut into levels 0..=max_level.
+    let levels = layout.max_level;
+    let top = (0..n)
+        .filter(|&i| ours(layout, i))
+        .map(|i| value[i])
+        .fold(sea_level + 0.01, f32::max);
+    for (i, &v) in value.iter().enumerate() {
+        if !ours(layout, i) {
+            continue;
+        }
+        let h = ((v - sea_level) / (top - sea_level))
+            .clamp(0.0, 1.0)
+            .powf(rules.height_power);
+        let level = ((h * (levels as f32 + 1.0)) as u8).min(levels);
+        layout.set(i, Terrain::Ground, level);
+    }
+    merge_small_terraces(layout);
 
     // Chasms: holes in the land, smaller blobs than the islands.
     let our_land = |layout: &Layout| -> Vec<usize> {
@@ -98,6 +174,55 @@ pub fn shape_land(
     for i in liquid {
         layout.set(i, Terrain::Liquid, 0);
     }
+    settle_liquids(layout);
+    Shape { value, sunk }
+}
+
+/// Patches of one level smaller than `MIN_TERRACE` points take the most common level around
+/// them. Patches on the shore keep their level, so coasts stay low. Repeated a few times, since
+/// a merged patch can make a neighbour's patch whole again.
+fn merge_small_terraces(layout: &mut Layout) {
+    let ours = |layout: &Layout, i: usize| layout.is_land(i) && !layout.reserved[i];
+    for _ in 0..3 {
+        let mut patches = Vec::new();
+        for level in 0..=layout.max_level {
+            let mask: Vec<bool> = (0..layout.len())
+                .map(|i| ours(layout, i) && layout.height(i) == level)
+                .collect();
+            patches.extend(layout.components(&mask));
+        }
+        let mut changed = false;
+        for patch in patches.into_iter().filter(|p| p.len() < MIN_TERRACE) {
+            let level = layout.height(patch[0]);
+            let mut counts = vec![0usize; layout.max_level as usize + 1];
+            let mut shore = false;
+            for &p in &patch {
+                for q in layout.neighbors(p) {
+                    if !ours(layout, q) {
+                        shore = true;
+                    } else if layout.height(q) != level {
+                        counts[layout.height(q) as usize] += 1;
+                    }
+                }
+            }
+            if shore {
+                continue;
+            }
+            // Most common level around; ties go to the lower one.
+            let around = (0..counts.len())
+                .filter(|&l| counts[l] > 0)
+                .max_by_key(|&l| (counts[l], std::cmp::Reverse(l)));
+            if let Some(around) = around {
+                for &p in &patch {
+                    layout.set(p, Terrain::Ground, around as u8);
+                }
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// The `share` of `points` with the highest `score`.
@@ -115,97 +240,6 @@ pub fn top_share(points: &[usize], share: f32, score: impl Fn(usize) -> f32) -> 
 fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
     let t = ((x - from) / (to - from)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-/// Height levels (only when `layout.max_level > 0`): every room gets a level, rooms that touch
-/// differ by at most one (so walkways between them need at most one ramp), and all other land
-/// takes the level of the nearest room. Liquids then settle at their lowest bank.
-///
-/// Rooms with `fixed` levels (a boss arena) keep theirs; points in `layout.reserved` keep their
-/// heights.
-pub fn assign_heights(layout: &mut Layout, start_room: usize, rng: &mut ChaCha8Rng) {
-    if layout.max_level == 0 || layout.rooms.is_empty() {
-        return;
-    }
-    // 1. Which room is nearest to each point (counting steps along the grid).
-    let groups: Vec<&[usize]> = layout.rooms.iter().map(|r| r.points.as_slice()).collect();
-    let owner = layout.nearest_group(&groups, |_| false);
-
-    // 2. Which rooms touch (their nearest-room areas meet).
-    let count = layout.rooms.len();
-    let mut touches = vec![Vec::new(); count];
-    for a in 0..layout.len() {
-        for b in layout.neighbors(a) {
-            if let (Some(ra), Some(rb)) = (owner[a], owner[b])
-                && ra != rb
-                && !touches[ra].contains(&rb)
-            {
-                touches[ra].push(rb);
-            }
-        }
-    }
-
-    // 3. Levels, room by room outwards from the first one: a random level within one of every
-    //    neighbour that already has one. Arenas keep the level they were stamped at.
-    let max = layout.max_level;
-    let mut level: Vec<Option<u8>> = layout
-        .rooms
-        .iter()
-        .map(|r| (r.role == super::api::RoomRole::Arena).then_some(r.level))
-        .collect();
-    let first = level.iter().position(Option::is_some).unwrap_or(start_room);
-    let mut order = vec![first];
-    let mut queued = vec![false; count];
-    queued[first] = true;
-    let mut next = 0;
-    while order.len() < count {
-        if next == order.len() {
-            // A room that touches none of the others so far: start again from it.
-            let lonely = (0..count).find(|&r| !queued[r]).unwrap_or(0);
-            queued[lonely] = true;
-            order.push(lonely);
-        }
-        let room = order[next];
-        next += 1;
-        for &other in &touches[room] {
-            if !queued[other] {
-                queued[other] = true;
-                order.push(other);
-            }
-        }
-    }
-    for &room in &order {
-        if level[room].is_some() {
-            continue;
-        }
-        let (mut low, mut high) = (0, max);
-        for &other in &touches[room] {
-            if let Some(l) = level[other] {
-                low = low.max(l.saturating_sub(1));
-                high = high.min(l + 1);
-            }
-        }
-        level[room] = Some(if low <= high {
-            rng.random_range(low..=high)
-        } else {
-            low.min(max) // neighbours too far apart: there will be a cliff
-        });
-    }
-    for (room, l) in level.iter().enumerate() {
-        layout.rooms[room].level = l.unwrap_or(0);
-    }
-
-    // 4. Every land point takes its room's level.
-    for (i, &nearest) in owner.iter().enumerate() {
-        if layout.reserved[i] || !layout.is_land(i) {
-            continue;
-        }
-        if let Some(room) = nearest {
-            let terrain = layout.terrain(i);
-            layout.set(i, terrain, layout.rooms[room].level);
-        }
-    }
-    settle_liquids(layout);
 }
 
 /// Each lake or river sits at the height of its lowest bank, so water never floats above the

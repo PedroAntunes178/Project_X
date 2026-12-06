@@ -105,10 +105,9 @@ pub fn register(app: &mut App) {
         weight: 1,
         palette: VERDANT_PALETTE,
         block_set: "models/terrain_blocks.glb",
-        // Ruined rooms on grassy islands, rivers and ponds between them, lots of ruin props.
+        // Ruined rooms on grassy, terraced islands in a sea, lots of ruin props.
         layout: LayoutRules {
             rooms: (6, 9),
-            liquid: 0.14,
             props: 0.4,
             ..LayoutRules::RUINS
         },
@@ -127,7 +126,7 @@ pub fn register(app: &mut App) {
         weight: 1,
         palette: FROST_PALETTE,
         block_set: "models/terrain_blocks.glb",
-        // Caves and tunnels cut into ice and rock, icy lakes and chasms crossed by bridges.
+        // Caves and tunnels cut into islands of ice and rock, in icy water.
         layout: LayoutRules::CAVERNS,
         terrain_style: "ice_caves",
         music: Some(MUSIC_FROST_CAVERNS),

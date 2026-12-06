@@ -654,15 +654,18 @@ mod tests {
                     .product();
                 1.0 - through
             };
-            let void = |p: PointId| grid.terrain(p) == Terrain::Void;
+            // The abyss and the deep liquid between islands (the separator) are skipped: a
+            // glimpse of open water through the clouds gives nothing away (see
+            // `docs/design/exploration.md`), only the land and what stands on it must stay hidden.
+            let skipped = |p: PointId| matches!(grid.terrain(p), Terrain::Void | Terrain::Liquid);
             for quad in &grid.quads {
-                if quad.iter().any(|&p| void(p)) {
+                if quad.iter().any(|&p| skipped(p)) {
                     continue; // the island's edge: checked through its land points below
                 }
                 let middle = quad.iter().map(|&p| grid.point(p).pos).sum::<Vec2>() / 4.0;
                 worst = worst.min(hidden(middle));
             }
-            for id in grid.ids().filter(|&p| !void(p)) {
+            for id in grid.ids().filter(|&p| !skipped(p)) {
                 worst = worst.min(hidden(grid.point(id).pos));
             }
         }

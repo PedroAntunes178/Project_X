@@ -80,7 +80,8 @@ pub fn place_start(layout: &mut Layout, room: usize, rng: &mut ChaCha8Rng) -> us
 
 /// Turns a point of `room` (any room if `None`) into the stairs down: openly reachable (no
 /// secrets or keys), flat around, as far from the start as possible. Falls back to any openly
-/// reachable ground.
+/// reachable ground in the room (a small walled room may have no spot that's flat all around),
+/// then anywhere.
 pub fn place_stairs(layout: &mut Layout, room: Option<usize>, start: usize, rng: &mut ChaCha8Rng) {
     let open = layout.reachable_openly(start);
     let good = |p: usize| {
@@ -91,13 +92,19 @@ pub fn place_stairs(layout: &mut Layout, room: Option<usize>, start: usize, rng:
                 .neighbors(p)
                 .all(|q| layout.is_walkable(q) && layout.height(q) == layout.height(p))
     };
+    let ground = |p: usize| {
+        p != start && open[p] && layout.terrain(p) == Terrain::Ground && !layout.reserved[p]
+    };
     let in_room: Vec<usize> = match room {
-        Some(room) => layout.rooms[room]
-            .points
-            .iter()
-            .copied()
-            .filter(|&p| good(p))
-            .collect(),
+        Some(room) => {
+            let points = &layout.rooms[room].points;
+            let flat: Vec<usize> = points.iter().copied().filter(|&p| good(p)).collect();
+            if flat.is_empty() {
+                points.iter().copied().filter(|&p| ground(p)).collect()
+            } else {
+                flat
+            }
+        }
         None => (0..layout.len()).filter(|&p| good(p)).collect(),
     };
     let candidates = if in_room.is_empty() {

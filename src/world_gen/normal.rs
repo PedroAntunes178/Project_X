@@ -1,10 +1,13 @@
-//! Normal floors: noise-shaped islands with rooms on them, connected by walkways.
+//! Normal floors: noise-shaped islands in the biome's separator, with rooms on them, joined by
+//! bridges and fords and connected by walkways.
 //!
 //! The steps, in order (each in its own file):
 //! 1. a hex-derived grid big enough for the floor (`FloorGrid::hex_quads`);
-//! 2. land, chasms, rivers and ponds from noise (`land.rs`);
-//! 3. rooms, and which is the start, locked or secret (`rooms.rs`);
-//! 4. height levels, if the biome has them (`land.rs`);
+//! 2. land, separator and terraced heights from one noise value per point, then chasms,
+//!    rivers and ponds if the biome has them (`land.rs`);
+//! 3. rooms, each flattened to one level, and which is the start, locked or secret
+//!    (`rooms.rs`);
+//! 4. bridges and fords between the islands (`crossings.rs`);
 //! 5. walkways between the rooms, doors of locked and secret rooms (`walkways.rs`);
 //! 6. the player start, then walls, rock and obstacles (`features.rs`), then reconnecting
 //!    anything they cut off (`walkways.rs`);
@@ -22,8 +25,9 @@ use crate::core::rng::RunRng;
 
 use super::api::RoomRole;
 use super::content::FloorContent;
+use super::crossings::join_islands;
 use super::features::build_walls;
-use super::land::{NoiseSeed, assign_heights, shape_land};
+use super::land::{NoiseSeed, settle_liquids, shape_land};
 use super::layout::Layout;
 use super::rooms::{add_room, assign_early_roles, assign_late_roles, place_rooms};
 use super::spawns::{Populate, place_stairs, place_start, populate};
@@ -47,12 +51,14 @@ pub fn build(content: &FloorContent, run_rng: &RunRng, attempt: u32) -> Layout {
     let seed = NoiseSeed::draw(&mut rng);
     let keep_out = vec![false; layout.len()];
 
-    shape_land(&mut layout, rules, radius, &keep_out, seed);
+    let shape = shape_land(&mut layout, rules, radius, &keep_out, seed);
     let wanted = room_count(rules, radius, &mut rng);
     place_rooms(&mut layout, rules, wanted, radius, &keep_out, &mut rng);
     ensure_a_room(&mut layout);
     let start_room = assign_early_roles(&mut layout, rules, None, &mut rng);
-    assign_heights(&mut layout, start_room, &mut rng);
+    join_islands(&mut layout, &shape, rules.land_threshold, radius, &mut rng);
+    // Rooms may have changed the banks of a lake.
+    settle_liquids(&mut layout);
 
     connect_rooms(&mut layout, rules, &mut rng);
     widen(

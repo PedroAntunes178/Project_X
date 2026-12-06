@@ -2,8 +2,8 @@
 //!
 //! A room is a roughly elliptical patch of points around a centre point. Rooms are placed at
 //! random, never overlapping (with a gap so their walls don't merge), preferring spots that are
-//! mostly land. A room is always solid ground, so a room placed at the edge of an island
-//! widens the island a little.
+//! mostly land. A room is always solid, flat ground at one level (the most common level of the
+//! land under it), so a room placed at the edge of an island widens the island a little.
 //!
 //! Roles are given in two rounds:
 //! - **before the walkways** (`assign_early_roles`): the start room, and which rooms are locked
@@ -33,8 +33,8 @@ const RELAXED_LAND_SHARE: f32 = 0.2;
 const ATTEMPTS_PER_ROOM: usize = 80;
 
 /// Places up to `count` rooms (sizes from `rules.room_size`) on points within `radius` meters
-/// of the centre that aren't in `keep_out`. Rooms become `Ground` (level 0 for now) and are
-/// added to `layout.rooms` with the `Plain` role. Returns how many were placed.
+/// of the centre that aren't in `keep_out`. Rooms become flat `Ground` (see `add_room`) and
+/// are added to `layout.rooms` with the `Plain` role. Returns how many were placed.
 pub fn place_rooms(
     layout: &mut Layout,
     rules: &LayoutRules,
@@ -144,18 +144,41 @@ pub fn place_rooms(
     placed
 }
 
-/// Adds a room: its points become plain ground (at the room's level) and belong to it.
+/// Adds a room: its points become plain ground and belong to it. The room is flattened to the
+/// most common level of the land under it (ties: the lower level), and so is the ring of land
+/// around it: a flat step outside every doorway, before any ramp.
 pub fn add_room(layout: &mut Layout, role: RoomRole, centre: usize, points: Vec<usize>) -> usize {
     let index = layout.rooms.len();
+    let mut counts = vec![0usize; layout.max_level as usize + 1];
     for &p in &points {
-        layout.set(p, Terrain::Ground, 0);
+        if layout.is_land(p) {
+            counts[layout.height(p).min(layout.max_level) as usize] += 1;
+        }
+    }
+    let level = (0..counts.len())
+        .max_by_key(|&l| (counts[l], std::cmp::Reverse(l)))
+        .unwrap_or(0) as u8;
+    for &p in &points {
+        layout.set(p, Terrain::Ground, level);
+        layout.sea[p] = false;
         layout.room_of[p] = Some(index);
+    }
+    for &p in &points {
+        for q in layout.neighbors(p).collect::<Vec<_>>() {
+            let free_land = layout.room_of[q].is_none()
+                && layout.is_land(q)
+                && layout.terrain(q) == Terrain::Ground
+                && !layout.reserved[q];
+            if free_land {
+                layout.set(q, Terrain::Ground, level);
+            }
+        }
     }
     layout.rooms.push(Room {
         role,
         centre,
         points,
-        level: 0,
+        level,
         anchors: vec![centre],
         door: None,
         links: 0,
@@ -167,7 +190,8 @@ pub fn add_room(layout: &mut Layout, role: RoomRole, centre: usize, points: Vec<
 ///
 /// The start is the room farthest from `away_from` if given (boss floors: far from the arena),
 /// else a random room. A locked or secret room needs a real inside (its centre surrounded by
-/// room), and enough other rooms must stay open for the start and the stairs.
+/// room) and room for a door (see `has_doorway`), and enough other rooms must stay open for
+/// the start and the stairs.
 /// Returns the start room.
 pub fn assign_early_roles(
     layout: &mut Layout,
@@ -207,7 +231,9 @@ pub fn assign_early_roles(
         }
         let candidates: Vec<usize> = plain
             .into_iter()
-            .filter(|&r| layout.interior(r).contains(&layout.rooms[r].centre))
+            .filter(|&r| {
+                layout.interior(r).contains(&layout.rooms[r].centre) && has_doorway(layout, r)
+            })
             .collect();
         if candidates.is_empty() {
             continue;
@@ -223,6 +249,28 @@ pub fn assign_early_roles(
         layout.rooms[smaller].role = role;
     }
     start
+}
+
+/// Could the room get a door? Somewhere on its outline, a point with outline on both sides
+/// and plain land in front of it, on the room's level (what `walkways::connect_sealed` needs).
+/// Rooms on the shore often have none.
+fn has_doorway(layout: &Layout, room: usize) -> bool {
+    let perimeter = layout.perimeter(room);
+    let level = layout.rooms[room].level;
+    perimeter.iter().any(|&p| {
+        let beside = layout
+            .neighbors(p)
+            .filter(|n| perimeter.contains(n))
+            .count();
+        beside >= 2
+            && layout.neighbors(p).any(|q| {
+                layout.room_of[q].is_none()
+                    && layout.is_land(q)
+                    && layout.terrain(q) == Terrain::Ground
+                    && layout.height(q) == level
+                    && !layout.reserved[q]
+            })
+    })
 }
 
 /// The roles that depend on the walkways, now that the floor is connected and the player start

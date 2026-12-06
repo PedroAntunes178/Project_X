@@ -12,6 +12,12 @@ use crate::core::structures::WallSlot;
 
 pub use super::generate_floor;
 
+/// The systems (in `Update`) that read floor requests and build the new floor, which then sends
+/// `FloorGenerated`. Systems that react to a new floor in the same frame order `.after` it
+/// (the player module places the players).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FloorBuildSystems;
+
 /// The stairs down to the next floor. The `chests` module handles clicks on them: it checks the
 /// Tower Key on floor 0 and sends `DescendRequested`.
 #[derive(Component, Debug, Default, Reflect)]
@@ -119,7 +125,8 @@ impl PlacedStructure {
 
     /// A world position (x, z) in the building's own space.
     pub fn to_local(&self, world: Vec2) -> Vec2 {
-        let turned = self.rotation().inverse() * Vec3::new(world.x - self.centre.x, 0.0, world.y - self.centre.y);
+        let turned = self.rotation().inverse()
+            * Vec3::new(world.x - self.centre.x, 0.0, world.y - self.centre.y);
         Vec2::new(turned.x, turned.z)
     }
 

@@ -1,4 +1,5 @@
-//! Cities: calm, mostly flat islands built from hand-made templates. Each city picks a
+//! Cities: calm, mostly flat islands built from hand-made templates, standing in the separator
+//! of the biome they belong to. Each city picks a
 //! template, turns and mirrors it at random and puts a building on each footprint (`H`): the
 //! tavern, market hall, healer's house and rune study first, with their NPC inside, then
 //! houses (`structures.rs`). NPCs without a building and the stations are shuffled over the
@@ -8,7 +9,7 @@
 use rand::RngExt;
 use rand::seq::SliceRandom;
 
-use crate::core::grid::{SpawnKind, StationKind, StationQuality, npc};
+use crate::core::grid::{SpawnKind, StationKind, StationQuality, Terrain, npc};
 use crate::core::rng::RunRng;
 
 use super::content::FloorContent;
@@ -106,7 +107,14 @@ pub fn build(content: &FloorContent, run_rng: &RunRng) -> Layout {
         .transformed(rng.random_range(0..4), rng.random());
 
     let mut grid_rng = run_rng.for_floor(content.depth, "grid");
-    let (layout, stamped) = town::paint(&stamp, content, &mut grid_rng, &mut rng);
+    let (mut layout, stamped) = town::paint(&stamp, content, &mut grid_rng, &mut rng);
+    // Around the template (and in its empty cells) lies the biome's separator.
+    layout.separator = content.rules.separator.terrain();
+    for p in 0..layout.len() {
+        if layout.terrain(p) == Terrain::Void && !layout.outline[p] {
+            layout.set_separator(p);
+        }
+    }
     let mut layout = town::finish(layout, &stamped, content, &mut rng);
 
     // NPCs with a building stand inside it; everyone else gets a stall.
