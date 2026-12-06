@@ -35,7 +35,15 @@ weapon and armor, throw potions, and dash or roll out of the way.
 ## Attacking
 - **Click a monster,** or select it and press Space, to walk up and attack it. The attack
   repeats while the target lives and you give no other order ([controls.md](controls.md)).
-- **Fighting back:** a player with no order who gets hit attacks back until given another order.
+- **Fighting back:** a player with no order who is hit by a monster attacks it (and selects it)
+  until given another order.
+  - "No order" means not walking, attacking, casting, walking up to something to use it, or
+    dodging. Windows freeze the game, so nobody is hit while one is open.
+  - Only real hits count (an attack, a spell, a thrown potion); poison and burning ticks don't.
+  - It is an ordinary attack, so a new order replaces it (a click elsewhere, a dodge). When the
+    monster dies the player stands idle again, and the next monster to hit them is fought back
+    too.
+  - Downed players never fight back. It works the same for controller players.
 - **Spells** come from runes inscribed into your weapon and armor ([runes.md](runes.md)).
   **Throws** send potions ([items.md](items.md#potions)).
 - **No mana or stamina:** attacks and abilities use cooldowns only.

@@ -11,8 +11,10 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     pub keys: Keybindings,
     /// Clicking the ground with this button walks there (Left or Right for left-handed players).
-    /// The other button selects (see [`Settings::select_button`]).
+    /// The other mouse button ([`Settings::select_button`]) does what `other_button` says.
     pub move_button: MouseButton,
+    /// What the other mouse button does: select, walk only, or attack where you click.
+    pub other_button: OtherButtonAction,
     /// Volume sliders. `#[serde(default)]`: settings files saved before audio existed still load.
     #[serde(default)]
     pub audio: AudioSettings,
@@ -57,8 +59,47 @@ impl AudioSettings {
     }
 }
 
+/// What the mouse button that doesn't move does. The move button already walks, attacks, uses
+/// and selects, so this one is for what it can't do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
+pub enum OtherButtonAction {
+    /// Select what was clicked without moving or acting (the ground clears the selection).
+    Select,
+    /// Walk to the ground under the cursor, looking through monsters and things: to slip past
+    /// monsters, or walk right next to one without attacking it. The selection stays.
+    #[default]
+    Walk,
+    /// Stand still and attack towards the click, once (at a monster near the cursor, at it).
+    AttackHere,
+}
+
+impl OtherButtonAction {
+    /// Every choice, in the order the settings button cycles through them.
+    pub const ALL: [OtherButtonAction; 3] = [
+        OtherButtonAction::Select,
+        OtherButtonAction::Walk,
+        OtherButtonAction::AttackHere,
+    ];
+
+    /// The name the settings screen shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            OtherButtonAction::Select => "Select",
+            OtherButtonAction::Walk => "Walk only",
+            OtherButtonAction::AttackHere => "Attack here",
+        }
+    }
+
+    /// The next choice (wrapping around), for the settings button.
+    pub fn next(self) -> Self {
+        let index = Self::ALL.iter().position(|a| *a == self).unwrap_or(0);
+        Self::ALL[(index + 1) % Self::ALL.len()]
+    }
+}
+
 impl Settings {
-    /// The mouse button that selects: whichever of left and right doesn't move.
+    /// The mouse button that doesn't move: whichever of left and right isn't the move button.
+    /// What it does is [`Settings::other_button`].
     pub fn select_button(&self) -> MouseButton {
         match self.move_button {
             MouseButton::Right => MouseButton::Left,
@@ -72,6 +113,7 @@ impl Default for Settings {
         Self {
             keys: Keybindings::default(),
             move_button: MouseButton::Left,
+            other_button: OtherButtonAction::default(),
             audio: AudioSettings::default(),
             gamepad: GamepadSettings::default(),
         }
@@ -361,6 +403,28 @@ mod tests {
         keys.map = KeyCode::ShiftRight;
         assert_eq!(keys.upgrade_dodge_binding(), Some(KeyCode::KeyR));
         assert!(!keys.is_dodge(KeyCode::ShiftLeft));
+    }
+
+    #[test]
+    fn the_other_button_defaults_and_cycles() {
+        // Files saved before the setting existed get the default.
+        let settings: Settings = ron::from_str("(move_button: Left)").unwrap();
+        assert_eq!(settings.other_button, OtherButtonAction::Walk);
+        let mut action = OtherButtonAction::Select;
+        for expected in [
+            OtherButtonAction::Walk,
+            OtherButtonAction::AttackHere,
+            OtherButtonAction::Select,
+        ] {
+            action = action.next();
+            assert_eq!(action, expected);
+        }
+        let changed = Settings {
+            other_button: OtherButtonAction::AttackHere,
+            ..default()
+        };
+        let text = ron::to_string(&changed).unwrap();
+        assert_eq!(ron::from_str::<Settings>(&text).unwrap(), changed);
     }
 
     #[test]

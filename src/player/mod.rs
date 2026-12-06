@@ -8,6 +8,8 @@
 //! - [`input`]: mouse and keyboard → intents (`MoveToIntent`, `AttackIntent`, `InteractIntent`,
 //!   `UseAbilityIntent`, `UseItemIntent`, `ThrowItemIntent`, `SelectIntent`,
 //!   `QuickInteractIntent`), plus the click marker and each player's `Selection`.
+//! - [`pick`]: the generous pick: a click near a monster or thing counts as clicking it.
+//! - [`fight_back`]: an idle player who is hit by a monster attacks it.
 //! - [`movement`]: `MoveToIntent` → A* path → walking at `MoveSpeed`. Used by monsters too.
 //! - [`dodge`]: Shift (or B) → a dash or a roll along the floor's points (task 36).
 //! - [`devices`]: local co-op: which device drives which player (claiming, an unplugged
@@ -27,10 +29,12 @@
 pub mod api;
 pub mod devices;
 pub mod dodge;
+pub mod fight_back;
 pub mod gamepad;
 pub mod health;
 pub mod input;
 pub mod movement;
+pub mod pick;
 pub mod reach;
 pub mod spawn;
 pub mod training;
@@ -39,6 +43,7 @@ use bevy::prelude::*;
 
 use api::{MovementSystems, PlayerInputSystems};
 
+use crate::combat::api::CombatSystems;
 use crate::core::states::{AppState, PauseState};
 
 pub use health::BaseMaxHealth;
@@ -129,6 +134,10 @@ impl Plugin for PlayerPlugin {
                         input::finish_interactions,
                         training::train_agility_near_enemies,
                     )
+                        .after(MovementSystems),
+                    // After combat, so it sees this tick's hits.
+                    fight_back::fight_back
+                        .after(CombatSystems)
                         .after(MovementSystems),
                 )
                     .run_if(in_state(PauseState::Running)),
@@ -436,11 +445,10 @@ mod tests {
             app.world().get::<api::Selection>(player),
             Some(&api::Selection { target: chest })
         );
-        app.world_mut()
-            .write_message(api::QuickInteractIntent {
-                player,
-                attack_nearest: false,
-            });
+        app.world_mut().write_message(api::QuickInteractIntent {
+            player,
+            attack_nearest: false,
+        });
         let mut interactions = Vec::new();
         for _ in 0..60 * 5 {
             app.update();
@@ -456,11 +464,10 @@ mod tests {
         let player = player(&mut app);
         // Far away: Space does nothing (and doesn't walk there).
         let (_far, _) = spawn_chest(&mut app, 0, 5);
-        app.world_mut()
-            .write_message(api::QuickInteractIntent {
-                player,
-                attack_nearest: false,
-            });
+        app.world_mut().write_message(api::QuickInteractIntent {
+            player,
+            attack_nearest: false,
+        });
         for _ in 0..10 {
             app.update();
             assert!(messages::<InteractIntent>(&app).is_empty());
@@ -469,11 +476,10 @@ mod tests {
         // Right next to the player: used at once.
         let (near, _) = spawn_chest(&mut app, 0, 1);
         app.update();
-        app.world_mut()
-            .write_message(api::QuickInteractIntent {
-                player,
-                attack_nearest: false,
-            });
+        app.world_mut().write_message(api::QuickInteractIntent {
+            player,
+            attack_nearest: false,
+        });
         let mut interactions = Vec::new();
         for _ in 0..3 {
             app.update();
@@ -497,15 +503,76 @@ mod tests {
             target: Some(monster),
         });
         app.update();
-        app.world_mut()
-            .write_message(api::QuickInteractIntent {
-                player,
-                attack_nearest: false,
-            });
+        app.world_mut().write_message(api::QuickInteractIntent {
+            player,
+            attack_nearest: false,
+        });
         app.update();
         let attacks: Vec<AttackIntent> = messages(&app);
         assert_eq!(attacks.len(), 1);
         assert_eq!(attacks[0].target, AttackTarget::Entity(monster));
+    }
+
+    #[test]
+    fn an_idle_player_who_is_hit_fights_back() {
+        use crate::combat::api::AttackOrder;
+        use crate::core::components::Dead;
+        use crate::core::messages::{AttackIntent, AttackTarget, DamageDealt, DamageKind};
+        let mut app = app();
+        let player = player(&mut app);
+        let goblin = app
+            .world_mut()
+            .spawn((Transform::from_xyz(4.0, 0.0, 4.0), Faction::Hostile))
+            .id();
+        // The goblin hits the player; returns the attacks the player was ordered to make.
+        let hit = |app: &mut App, kind| {
+            app.world_mut().write_message(DamageDealt {
+                source: Some(goblin),
+                target: player,
+                amount: 3.0,
+                kind,
+            });
+            app.update();
+            messages::<AttackIntent>(app)
+        };
+
+        // Idle: attack the goblin, and select it.
+        let attacks = hit(&mut app, DamageKind::Attack);
+        assert_eq!(attacks.len(), 1);
+        assert_eq!(attacks[0].attacker, player);
+        assert_eq!(attacks[0].target, AttackTarget::Entity(goblin));
+        assert_eq!(
+            app.world().get::<api::Selection>(player),
+            Some(&api::Selection { target: goblin })
+        );
+
+        // A poison tick isn't a hit.
+        assert!(hit(&mut app, DamageKind::Status).is_empty());
+
+        // Already attacking (something else): keep at it.
+        app.world_mut()
+            .entity_mut(player)
+            .insert(AttackOrder::new(AttackTarget::Point(Vec3::X)));
+        assert!(hit(&mut app, DamageKind::Attack).is_empty());
+        app.world_mut().entity_mut(player).remove::<AttackOrder>();
+
+        // Walking somewhere: the walk goes on.
+        let destination = app
+            .world()
+            .resource::<FloorGrid>()
+            .world_pos(FloorGrid::lattice_id(6, 0, 5));
+        app.world_mut().write_message(MoveToIntent {
+            entity: player,
+            destination,
+        });
+        app.update();
+        assert!(app.world().get::<WalkPath>(player).unwrap().is_walking());
+        assert!(hit(&mut app, DamageKind::Attack).is_empty());
+        app.world_mut().get_mut::<WalkPath>(player).unwrap().clear();
+
+        // Downed players never fight back.
+        app.world_mut().entity_mut(player).insert(Dead);
+        assert!(hit(&mut app, DamageKind::Attack).is_empty());
     }
 
     #[test]
@@ -585,10 +652,7 @@ mod tests {
     }
 
     /// Runs `ticks` fixed steps and collects the dodge messages.
-    fn run_ticks(
-        app: &mut App,
-        ticks: usize,
-    ) -> (Vec<api::DodgeStarted>, Vec<api::DodgeRefused>) {
+    fn run_ticks(app: &mut App, ticks: usize) -> (Vec<api::DodgeStarted>, Vec<api::DodgeRefused>) {
         let (mut started, mut refused) = (Vec::new(), Vec::new());
         for _ in 0..ticks {
             app.update();
@@ -613,7 +677,10 @@ mod tests {
         run_ticks(&mut app, 60);
         assert!(app.world().get::<api::Dodging>(player).is_none(), "over");
         let moved = position(&app, player) - start;
-        assert!((moved.length() - roll.distance).abs() < 0.1, "moved {moved}");
+        assert!(
+            (moved.length() - roll.distance).abs() < 0.1,
+            "moved {moved}"
+        );
         assert!(moved.normalize().dot(Vec3::Z) > 0.99);
 
         // About a second after it started: still cooling down, so nothing happens.

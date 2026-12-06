@@ -1,5 +1,5 @@
-//! The selection marker: a ring on the ground under what each player has selected (with the
-//! mouse button that doesn't move). The hint saying what the interact key will do ("Goblin -
+//! The selection marker: a ring on the ground under what each player has selected (by clicking
+//! it, or with a controller's targeting). The hint saying what the interact key will do ("Goblin -
 //! Space: attack - Esc: clear") is in each player's HUD panel (`hud.rs`), with that player's
 //! own keys or buttons; [`hint_text`] writes it.
 //!

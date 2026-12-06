@@ -13,21 +13,35 @@ show the controller's buttons while it is in use.
   - click a monster to select it, walk up and attack it;
   - click something you can use (a chest, NPC, station, door, stairs, loot or plant) to select it,
     walk there and use it.
-- **Easy to click:** a click near a monster or thing counts as clicking it; the nearest one
-  within a generous radius is picked. Whatever a click would pick is outlined before you click.
+- **Easy to click:** a click near a monster or thing counts as clicking it. Each one is a short
+  line on screen from its feet to about head height, and the nearest one within a radius around
+  the cursor (about 4.5% of the picture's height) is picked. Monsters win over things a little
+  (their distance counts as 70%), and whatever the cursor is right on always wins. Only when
+  nothing is near does the click land on the ground. This works the same in every part of a
+  split screen.
+- **The outline:** whatever a click would pick is outlined before you click: a bright line with a
+  dark rim, red on monsters and gold on things, so it reads on every biome.
+- **The other button** (right if you move with left) does what settings say:
+  - **Walk only** (the default): walk to the ground under the cursor, looking through monsters
+    and things, to slip past monsters or walk right up to one without attacking it. The
+    selection stays.
+  - **Select:** select without moving or acting.
+  - **Attack here:** stand still and attack once towards the click (at a monster near the
+    cursor, at it).
 - **You must be able to get there:** a short walk must lead to the thing, so there's no opening
   chests through walls or from the foot of a cliff. Walks stop beside chests, stations and NPCs
   instead of inside them.
-- **Names and markers:** pointing at something you can click shows its name. Items on the ground
+- **Names and markers:** pointing at something you can click shows its name next to the
+  outline. Items on the ground
   show their own model or a loot bag, with a small marker floating above.
 - **Selecting:**
-  - The move button selects what it clicks, as above. The other button (right by default)
-    selects without moving or acting.
+  - The move button selects what it clicks, as above, so Space and the spells follow it.
   - A ring shows under the selection (red on monsters, gold on things), and a hint says what
     Space will do.
-  - Click empty ground or press Esc to clear it; Esc then doesn't pause.
+  - Click empty ground with the move button or press Esc to clear it; Esc then doesn't pause.
   - Each player has their own selection. It clears when the target dies or disappears, or the
-    floor changes.
+    floor changes. A monster you fight back becomes your selection
+    ([combat.md](combat.md#attacking)).
 - **Space, the quick action:**
   - with a selected monster, walk up and attack it;
   - with anything else selected, walk there and use it;
@@ -49,7 +63,7 @@ show the controller's buttons while it is in use.
   | Space | the quick action: use or attack the selection, or the nearest thing |
   | Shift | dash or roll towards the cursor ([combat.md](combat.md#dash-or-roll)) |
   | M | map |
-  | other mouse button | select (right if you move with left) |
+  | other mouse button | walk only, select or attack here (right if you move with left) |
   | I | inventory and character window |
   | Esc | close the open window, else clear the selection, else pause |
   | F9 | bug report |

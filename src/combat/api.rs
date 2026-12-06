@@ -11,6 +11,13 @@ use crate::core::messages::AbilitySlot;
 pub use super::abilities::{SlotAvailability, slot_availability};
 pub use super::rules::can_hurt;
 
+/// What an entity is doing in a fight: ordered to attack (`AttackOrder`), in the middle of a
+/// swing (`Windup`), or casting (`Casting`). Other modules may read them to tell whether an
+/// entity is busy fighting (a player who is hit fights back only when idle); only combat adds
+/// and removes them (send `AttackIntent` or `UseAbilityIntent` instead).
+pub use super::abilities::Casting;
+pub use super::attack::{AttackOrder, Windup};
+
 /// Every combat system runs in this set (in `FixedUpdate`), so other modules can order
 /// against it, e.g. `.before(CombatSystems)` to apply statuses before attacks are checked.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]

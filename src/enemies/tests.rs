@@ -482,6 +482,8 @@ fn a_skeleton_next_to_the_player_stands_still_and_keeps_hitting() {
     let mut app = fight(&[(SKELETON, 4, 10)], None);
     let player = the_player(&mut app);
     let skeleton = monster(&mut app, SKELETON);
+    // The player fights back when hit; a sturdy skeleton outlasts the test.
+    *app.world_mut().get_mut::<Health>(skeleton).unwrap() = Health::new(1.0e6);
     run_secs(&mut app, 3.0); // walk in and settle
 
     let mut walked = 0.0;

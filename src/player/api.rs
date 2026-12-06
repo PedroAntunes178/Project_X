@@ -17,12 +17,13 @@ pub struct PlayerInputSystems;
 
 pub use super::reach::{REACH_SLACK, can_get_to, within_reach};
 
-/// What the mouse cursor points at (a `SystemParam`), the same ray cast a click uses. The UI
-/// uses it to name the thing under the mouse.
+/// What a click at the mouse cursor would pick (a `SystemParam`): the monster or thing nearest
+/// the cursor within a generous radius, else the ground. The UI uses it to outline and name
+/// what a click would pick.
 pub use super::input::{ClickTarget, CursorPick};
 
-/// What a player has selected (with the mouse button that doesn't move, right by default): a
-/// monster, chest, NPC, station, loot or plant. On the *player* entity, so each player in co-op
+/// What a player has selected (by clicking it, with a controller's targeting, or by fighting
+/// back): a monster, chest, NPC, station, loot or plant. On the *player* entity, so each player in co-op
 /// has their own. The player module adds and removes it (from [`SelectIntent`]) and drops it when
 /// the target dies, despawns or the floor changes; the UI draws a marker under `target`.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Reflect)]
@@ -30,8 +31,8 @@ pub struct Selection {
     pub target: Entity,
 }
 
-/// Select `target` for `player`, or clear the selection (`None`). Written by input: the mouse
-/// select button and Esc, and on a controller the next-target button, right-stick flicks and B.
+/// Select `target` for `player`, or clear the selection (`None`). Written by input: mouse
+/// clicks and Esc, and on a controller the next-target button, right-stick flicks and B.
 #[derive(Message, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SelectIntent {
     pub player: Entity,
